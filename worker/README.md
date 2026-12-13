@@ -17,7 +17,7 @@ Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sand
 | `src/index.js` | Worker: API, Stripe, Google, Resend, podpisy |
 | `produkty.json` | `platne`, `logowanie`, `podglad`, `produkty` (kursy), `pakiety` (`dni` = okres), opcjonalnie `abonamenty`; ceny w groszach |
 | `tools/tresc.cjs` | z `$TRESC/content` (domyślnie `../../kursy-tresc`) robi `src/tresc.gen.js` i listę plików `src/pliki.txt` |
-| `tools/wyslij_pliki.sh` | obrazki i załączniki zamkniętych lekcji → KV (`plik:<slug>/img|pliki/<nazwa>`, jedno `kv bulk put`; R2 opcjonalnie) |
+| `tools/wyslij_pliki.sh` | obrazki i załączniki zamkniętych lekcji → KV (`plik:<slug>/img|pliki/<nazwa>`, jedno `kv bulk put`); tylko nowe i zmienione pliki według skrótów w kluczu `pliki-manifest` (limit 1000 zapisów KV dziennie); `WSZYSTKIE=1` wgrywa wszystko |
 | `tools/sekrety_test.sh` | ustawia `SEKRET` (losowy) i testowy `STRIPE_KEY` z `.dev.vars` |
 | `tests/worker.js` | testy (atrapy Stripe, KV, Google, Resend; przykładowy kurs w `tests/fixture/`) |
 | `../src/app/09b-konto.js` | strona: przycisk konta, logowanie, oferta w zablokowanej lekcji i na stronie kursu, powrót z Checkout |
