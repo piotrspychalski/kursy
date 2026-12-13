@@ -18,7 +18,7 @@ function arkusz() {
 let zamknijArkusz = () => document.body.classList.remove('arkusz');
 
 const SKROTY = [
-  ['Shift + N', 'następna lekcja (zalicza bieżącą)'],
+  ['Shift + N', 'następna lekcja (zalicza bieżącą, jeśli jest tekstowa)'],
   ['Shift + P', 'poprzednia lekcja'],
   ['→ / ←', 'w lekcji z filmem: 5 s do przodu / do tyłu; w pozostałych: następna / poprzednia lekcja'],
   ['L / J', '10 s do przodu / do tyłu'],

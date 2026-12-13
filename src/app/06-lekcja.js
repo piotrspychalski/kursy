@@ -54,6 +54,7 @@ function powiekszanieObrazkow(el) {
 }
 
 // Płatna lekcja, której treści przeglądarka jeszcze nie ma (publiczny k/<slug>.js ma tylko tytuł; treść dociąga konto po zakupie)
+let autoUkoncz = null; // obserwator końca lekcji tekstowej (samo zaliczanie), jeden na raz
 const zamknieta = (k, l) => !!l.platna && !l.html && !l.quiz && !zrodloWideo(k, l.id);
 
 function lekcja(k, l) {
@@ -107,13 +108,37 @@ function lekcja(k, l) {
   wplecioneWideo(k, app);
   powiekszanieObrazkow(app);
   if (l.quiz) quiz(k, l, $('#quiz', app));
+  let reczne = false;
   $('#ukoncz', app).addEventListener('change', e => {
+    reczne = true;
     e.target.checked ? Postep.ukoncz(k.slug, l.id) : Postep.cofnij(k.slug, l.id);
     odswiezZnaki(k, l);
   });
   $('#skrotyBtn', app).addEventListener('click', pokazSkroty);
-  // „Dalej” zalicza bieżącą lekcję (tekst i wideo); quiz zalicza się po sprawdzeniu odpowiedzi
-  $$('[data-ukoncz]', app).forEach(a => a.addEventListener('click', () => { if (l.type !== 'quiz' && !zamk) Postep.ukoncz(k.slug, l.id); }));
+  // „Dalej” (i Shift+N) zalicza lekcję tekstową. Film zalicza się dopiero po obejrzeniu 90% (07-wideo.js), bo tak liczy
+  // go certyfikat; wyjątek: lekcja wideo bez filmu („Wideo w przygotowaniu”). Quiz zalicza się po sprawdzeniu odpowiedzi.
+  const dalejZalicza = !zamk && (l.type === 'text' || (l.type === 'video' && !zrodloWideo(k, l.id)));
+  $$('[data-ukoncz]', app).forEach(a => a.addEventListener('click', () => { if (dalejZalicza) Postep.ukoncz(k.slug, l.id); }));
+  // Lekcja tekstowa zalicza się sama: koniec lekcji jest na ekranie i minął czas szybkiego czytania
+  // (ok. 360 słów/min, od 5 do 45 s). Ręczne odznaczenie „Lekcja ukończona” wyłącza to do następnego wejścia.
+  if (autoUkoncz) autoUkoncz.disconnect();
+  autoUkoncz = null;
+  if (l.type === 'text' && !zamk && !p.done.includes(l.id) && typeof IntersectionObserver !== 'undefined') {
+    const koniec = $('.koniec', app), slowa = ($('.tresc', app)?.textContent || '').split(/\s+/).filter(Boolean).length;
+    const od = Date.now(), min = Math.min(45, Math.max(5, slowa / 6)) * 1000;
+    let zegar = null;
+    const obs = autoUkoncz = new IntersectionObserver(([e]) => {
+      clearTimeout(zegar);
+      if (!e.isIntersecting) return;
+      zegar = setTimeout(() => {
+        if (autoUkoncz !== obs || reczne || !document.body.contains(koniec)) return;
+        obs.disconnect();
+        Postep.ukoncz(k.slug, l.id);
+        odswiezZnaki(k, l);
+      }, Math.max(0, od + min - Date.now()));
+    });
+    obs.observe(koniec);
+  }
   arkusz();
   pokazBiezaca();
 }
