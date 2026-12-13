@@ -203,7 +203,7 @@ test('po zakupie: dostęp, automatyczne logowanie, treść z podpisanymi filmami
   const r = await zapytanie(env, 'GET', adres.pathname + adres.search);
   assert.equal(r.status, 200);
   assert.equal(await r.text(), 'OBRAZEK');
-  assert.equal((await zapytanie(env, 'GET', adres.pathname + adres.search.replace(/p=./, 'p=Z'))).status, 403);
+  assert.equal((await zapytanie(env, 'GET', adres.pathname + adres.search.replace(/p=(.)/, (_, c) => 'p=' + (c === 'Z' ? 'Y' : 'Z')))).status, 403);
   assert.equal((await zapytanie(env, 'GET', '/api/plik/test-platny/img/inny.png' + adres.search)).status, 403);
   // Załącznik: podpisany adres, pobieranie jako plik
   const zal = new URL(t.d.lekcje['01-02'].files[0].url);
