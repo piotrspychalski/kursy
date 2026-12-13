@@ -20,7 +20,7 @@ const UWAGI = (() => {
   function okno() {
     if (d) return d;
     d = document.createElement('dialog');
-    d.id = 'uwagi'; d.className = 'skroty uwagi'; d.setAttribute('aria-labelledby', 'uwagiTytul');
+    d.id = 'uwagi'; d.className = 'uwagi'; d.setAttribute('aria-labelledby', 'uwagiTytul');
     d.innerHTML = `<form class="uw-form" novalidate>
       <h2 id="uwagiTytul">Zgłoś uwagę</h2>
       <p class="wsk">Błąd w treści, literówka, niedziałający film albo pomysł. Uwaga trafi do autora kursu.</p>
@@ -89,13 +89,14 @@ const UWAGI = (() => {
   const css = document.createElement('style');
   css.textContent = `.uwagi-btn{flex:none;display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
   .uwagi-btn:hover{background:var(--ink);color:#fff}.uwagi-btn svg{width:20px;height:20px}
-  dialog.uwagi{width:min(520px,calc(100vw - 32px))}.uw-form{display:grid;gap:6px}.uw-form h2{margin:0 0 4px}.uw-form .wsk{margin:0 0 6px}
-  .uw-et{font:600 14px var(--sans);color:var(--ink)}.uw-form textarea,.uw-form input{font:inherit;border:1.5px solid var(--hair);background:#fff;padding:8px 10px;width:100%;box-sizing:border-box}
+  dialog.uwagi{border:2px solid var(--ink);background:var(--paper);color:var(--ink-2);padding:22px 26px 18px;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box}
+  dialog.uwagi::backdrop{background:rgba(56,48,95,.28)}dialog.uwagi .wsk{font-size:13px;color:var(--muted)}.uw-form{display:grid;gap:6px}.uw-form h2{margin:0 0 4px}.uw-form .wsk{margin:0 0 6px}
+  .uw-et{font:600 14px var(--sans);color:var(--ink)}.uw-form textarea,.uw-form input{font:400 16px/1.4 var(--sans);border:1.5px solid var(--hair);background:#fff;padding:8px 10px;width:100%;box-sizing:border-box}
   .uw-form textarea:focus,.uw-form input:focus{outline:2px solid var(--ink);outline-offset:0}
   .uw-pulapka{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
   .uw-stan{margin:0;min-height:1.2em;font-size:14px}.uw-stan.ok{color:var(--ink);font-weight:700}.uw-stan.zle{color:var(--blood)}
   .uw-przyciski{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
-  @media (max-width:480px){.top .bar{display:none}.uwagi-btn{width:32px;height:32px}}`;
+  @media (max-width:480px){.top .bar{display:none}.uwagi-btn{width:32px;height:32px}dialog.uwagi{padding:16px 16px 14px}}`;
   document.head.appendChild(css);
   return { kontekst, pokaz };
 })();
