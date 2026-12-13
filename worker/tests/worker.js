@@ -182,7 +182,7 @@ test('zakup: Checkout dla kursu i abonamentu, zły produkt i obca strona odrzuco
 
 test('po zakupie: dostęp, automatyczne logowanie, treść z podpisanymi filmami i obrazkami', async () => {
   const env = srodowisko();
-  stripeOdp['checkout/sessions/cs_test_abc'] = sesjaCheckout();
+  stripeOdp['checkout/sessions/cs_test_abc'] = sesjaCheckout({ metadata: { produkt: 'kurs:test-platny', konto: 'kursant@example.com' } });
   const { status, d } = await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_abc' }));
   assert.equal(status, 200);
   assert.equal(d.email, 'kursant@example.com');
@@ -314,11 +314,11 @@ test('pakiet 12 miesięcy: jednorazowy, kolejny przedłuża, po terminie brak do
   const f = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
   assert.equal(f.get('mode'), 'payment');
   assert.equal(f.get('line_items[0][price_data][recurring][interval]'), null);
-  stripeOdp['checkout/sessions/cs_test_r1'] = sesjaCheckout({ id: 'cs_test_r1', metadata: { produkt: 'pakiet:rok' } });
+  stripeOdp['checkout/sessions/cs_test_r1'] = sesjaCheckout({ id: 'cs_test_r1', metadata: { produkt: 'pakiet:rok', konto: 'kursant@example.com' } });
   const { d } = await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_r1' }));
   assert.ok(d.kursy.includes(KURS) && d.wszystkie.aktywny);
   assert.ok(Math.abs(d.wszystkie.do - (teraz() + 365 * 86400)) < 60);
-  stripeOdp['checkout/sessions/cs_test_r2'] = sesjaCheckout({ id: 'cs_test_r2', metadata: { produkt: 'pakiet:rok' } });
+  stripeOdp['checkout/sessions/cs_test_r2'] = sesjaCheckout({ id: 'cs_test_r2', metadata: { produkt: 'pakiet:rok', konto: 'kursant@example.com' } });
   const d2 = (await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_r2' }))).d;
   assert.ok(Math.abs(d2.wszystkie.do - (teraz() + 730 * 86400)) < 60, 'drugi pakiet od końca pierwszego');
   assert.ok(!maDostep({ kursy: {}, wszystkie: { od: 1, do: teraz() - 1 }, abonament: null }, KURS));
@@ -586,27 +586,78 @@ test('panel /admin/: ruch z GoatCountera tylko przez Workera, tylko /stats/, klu
   } finally { globalThis.fetch = stary; }
 });
 
-test('sprzedaż na houseofebm.com tylko z flagą SPRZEDAZ=wlaczona i kluczem live; podgląd lokalny zawsze z kasą testową', async () => {
-  const env = srodowisko({ STRIPE_KEY: 'sk_test_x' });
-  let { d } = await zJson(await zapytanie(env, 'GET', '/api/produkty'));
-  assert.equal(d.sprzedaz, false);
-  const r = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true }));
-  assert.equal(r.status, 503); assert.equal(r.d.blad, 'sprzedaz_wkrotce');
-  const lok = { Origin: 'http://localhost:8748' };
-  ({ d } = await zJson(await zapytanie(env, 'GET', '/api/produkty', null, lok)));
-  assert.equal(d.sprzedaz, true);
-  zadania = [];
-  const k = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: 'http://localhost:8748/kursy/', zgoda14: true }, lok));
-  assert.equal(k.status, 200, JSON.stringify(k.d));
-  ({ d } = await zJson(await zapytanie(srodowisko(), 'GET', '/api/produkty')));
-  assert.equal(d.sprzedaz, true, 'klucz live: sprzedaż na żywej stronie');
-  // Klucz live bez jawnej flagi (albo z flagą „wstrzymana”): na żywej stronie dalej bez kasy
-  for (const SPRZEDAZ of [undefined, 'wstrzymana']) {
-    const bez = srodowisko({ SPRZEDAZ });
-    assert.equal((await zJson(await zapytanie(bez, 'GET', '/api/produkty'))).d.sprzedaz, false, String(SPRZEDAZ));
-    const k2 = await zJson(await zapytanie(bez, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true }));
-    assert.equal(k2.status, 503); assert.equal(k2.d.blad, 'sprzedaz_wkrotce');
+test('kasa: produkcyjny Worker tylko z flagą SPRZEDAZ=wlaczona i sk_live, niezależnie od Origin i adresu powrotu; testowa kasa tylko w DEV', async () => {
+  const prod = extra => srodowisko({ DEV: undefined, SITE, ...extra });
+  const kup = async (env, wroc, nagl) => zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc, zgoda14: true }, nagl));
+  // sk_test na produkcji: zamknięte z każdego adresu, także bez Origin i z localhost
+  for (const [wroc, nagl] of [[SITE + '/kursy/', {}], [SITE + '/kursy/', { Origin: '' }], ['http://localhost:8751/kursy/', { Origin: 'http://localhost:8751' }]]) {
+    const r = await kup(prod({ STRIPE_KEY: 'sk_test_x', SPRZEDAZ: 'wlaczona' }), wroc, nagl);
+    assert.ok([400, 503].includes(r.status), wroc + ' ' + r.status);
   }
+  // localhost i inne domeny nie są adresem powrotu na produkcji
+  assert.equal((await zJson(await zapytanie(prod(), 'POST', '/api/zaloguj', { email: 'a@b.pl', wroc: 'http://localhost:8751/kursy/' }))).d.blad, 'zly_adres');
+  assert.equal((await zJson(await zapytanie(prod(), 'POST', '/api/zaloguj', { email: 'a@b.pl', wroc: 'https://piotrspychalski.pl/kursy/' }))).d.blad, 'zly_adres');
+  // sk_live bez flagi albo z „wstrzymana”: zamknięte
+  for (const SPRZEDAZ of [undefined, 'wstrzymana']) {
+    const env = prod({ SPRZEDAZ });
+    assert.equal((await zJson(await zapytanie(env, 'GET', '/api/produkty'))).d.sprzedaz, false);
+    const r = await kup(env, SITE + '/kursy/', {});
+    assert.equal(r.status, 503); assert.equal(r.d.blad, 'sprzedaz_wkrotce');
+  }
+  // sk_live + flaga: otwarte
+  stripeOdp['checkout/sessions'] = { id: 'cs_live_x', url: 'https://checkout.stripe.com/x' };
+  assert.equal((await zJson(await zapytanie(prod({ SPRZEDAZ: 'wlaczona' }), 'GET', '/api/produkty'))).d.sprzedaz, true);
+  assert.equal((await kup(prod({ SPRZEDAZ: 'wlaczona' }), SITE + '/kursy/', {})).status, 200);
+  // DEV (wrangler dev): testowa kasa i localhost
+  const dev = srodowisko({ STRIPE_KEY: 'sk_test_x', SPRZEDAZ: undefined });
+  assert.equal((await zJson(await zapytanie(dev, 'GET', '/api/produkty', null, { Origin: 'http://localhost:8751' }))).d.sprzedaz, true);
+  assert.equal((await kup(dev, 'http://localhost:8751/kursy/', { Origin: 'http://localhost:8751' })).status, 200);
+});
+
+test('po zakupie bez logowania (albo na cudzy adres) Worker nie wydaje sesji: tylko link logowania na adres z zakupu, raz', async () => {
+  const env = srodowisko({ RESEND_KEY: 're_test' });
+  // napastnik wpisuje w Stripe cudzy e-mail (np. admina): zakup przyznany ofierze, sesji brak
+  stripeOdp['checkout/sessions/cs_test_obcy'] = sesjaCheckout({ id: 'cs_test_obcy', success_url: SITE + '/kursy/?kupiono={CHECKOUT_SESSION_ID}#/', customer_details: { email: 'szef@example.com' }, metadata: { produkt: 'kurs:test-platny' } });
+  zadania = [];
+  const r = await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_obcy' }));
+  assert.equal(r.status, 200);
+  assert.equal(r.d.sesja, undefined); assert.equal(r.d.zaloguj, true);
+  const m = zadania.filter(z => z.u.includes('resend')).map(z => JSON.parse(z.o.body));
+  const link = m.find(x => /Logowanie/.test(x.subject));
+  assert.ok(link, 'link logowania wysłany');
+  assert.equal(link.to[0], 'szef@example.com');
+  assert.match(link.text, /^https:\/\/houseofebm\.com\/kursy\/\?zaloguj=/m);
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_obcy' });
+  assert.equal(zadania.filter(z => z.u.includes('resend') && /Logowanie/.test(JSON.parse(z.o.body).subject)).length, 0, 'link tylko raz');
+  // zalogowany kupujący, ale metadane konta inne niż e-mail płatności: też bez sesji
+  stripeOdp['checkout/sessions/cs_test_inny'] = sesjaCheckout({ id: 'cs_test_inny', customer_details: { email: 'szef@example.com' }, metadata: { produkt: 'kurs:test-platny', konto: 'napastnik@example.com' } });
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_inny' }))).d.sesja, undefined);
+  // zalogowany kupujący płaci na swój adres: sesja, a zakup zapisuje konto w metadanych Checkout
+  const s1 = await zaloguj(env, 'kupiec@example.com');
+  zadania = []; stripeOdp['checkout/sessions'] = { id: 'cs_test_k9', url: 'https://checkout.stripe.com/k9' };
+  await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true }, bearer(s1.sesja));
+  assert.equal(new URLSearchParams(zadania.find(z => /checkout\/sessions$/.test(z.u)).o.body).get('metadata[konto]'), 'kupiec@example.com');
+  stripeOdp['checkout/sessions/cs_test_k9'] = sesjaCheckout({ id: 'cs_test_k9', customer_details: { email: 'kupiec@example.com' }, metadata: { produkt: 'kurs:test-platny', konto: 'kupiec@example.com' } });
+  assert.ok((await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_k9' }))).d.sesja);
+});
+
+test('abonament: zmiana subskrypcji bez rekordu abonamentu bierze produkt z metadanych Stripe; bez produktu nie daje kursów', async () => {
+  const env = srodowisko();
+  const ev = (id, metadata) => ({ type: 'customer.subscription.updated', data: { object: { id, object: 'subscription', status: 'active', current_period_end: teraz() + 9e5, metadata } } });
+  await env.DOSTEP.put('u:sub1@example.com', JSON.stringify({ kursy: {}, abonament: null, zakupy: {}, zgody: {} }));
+  await env.DOSTEP.put('sub:sub_a', 'sub1@example.com');
+  await webhook(env, ev('sub_a', { produkt: 'abonament:sciezka' }));
+  let rek = await env.DOSTEP.get('u:sub1@example.com', 'json');
+  assert.equal(rek.abonament.produkt, 'abonament:sciezka');
+  const sciezka = PRODUKTY.abonamenty.sciezka.kursy;
+  for (const k of PRODUKTY.platne) assert.equal(maDostep(rek, k), sciezka.includes(k), k);
+  // bez metadanych i bez rekordu: zero kursów (nie „wszystkie”)
+  await env.DOSTEP.put('u:sub2@example.com', JSON.stringify({ kursy: {}, abonament: null, zakupy: {}, zgody: {} }));
+  await env.DOSTEP.put('sub:sub_b', 'sub2@example.com');
+  await webhook(env, ev('sub_b', {}));
+  rek = await env.DOSTEP.get('u:sub2@example.com', 'json');
+  for (const k of PRODUKTY.platne) assert.equal(maDostep(rek, k), false, k);
 });
 
 test('odstąpienie od umowy w Koncie: konsultacje do 14 dni i bez odbytych spotkań; e-mail do kupującego i właściciela', async () => {
