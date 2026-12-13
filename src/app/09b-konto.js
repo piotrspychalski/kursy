@@ -1,6 +1,7 @@
-// Konto i płatności (Worker „kursy-dostep”, KATALOG.api): logowanie linkiem z e-maila albo przez Google (zgody na
-// newsletter i informacje handlowe osobno, niezaznaczone), kursy darmowe po zalogowaniu, zakup w Stripe Checkout
-// (kurs, pakiet wszystkich kursów) po żądaniu dostępu przed upływem 14 dni, dociąganie zamkniętej treści.
+// Konto i płatności (Worker „kursy-dostep”, KATALOG.api): logowanie linkiem z e-maila albo przez Google (wymagane
+// „Akceptuję Regulamin”, jedna dobrowolna zgoda na newsletter; skrypt Google dopiero po kliknięciu), kursy darmowe po
+// zalogowaniu, zakup w Stripe Checkout (wybór opcji → „Przejdź do płatności”) po żądaniu dostępu przed upływem 14 dni
+// i akceptacji Regulaminu, odstąpienie od umowy i usunięcie konta w Koncie, dociąganie zamkniętej treści.
 // Haki odtwarzacza: KONTO.blokada(el, k, l) w zablokowanej lekcji, KURSY.wez (dociąga treść), trasa() po zmianie konta.
 // Sesja (podpisany token) w localStorage; postęp nauki dalej tylko w przeglądarce.
 const KONTO = (() => {
@@ -8,7 +9,7 @@ const KONTO = (() => {
   const KLUCZ = 'hoebm-kursy:konto';
   const zl = (gr, waluta) => `${(gr / 100).toLocaleString('pl-PL', { minimumFractionDigits: gr % 100 ? 2 : 0, maximumFractionDigits: 2 })} ${!waluta || waluta === 'pln' ? 'zł' : waluta.toUpperCase()}`;
   const OKRES = { month: 'mies.', year: 'rok' };
-  const BLEDY = { sprzedaz_wkrotce: 'Sprzedaż kursów ruszy w ciągu kilku dni. Napisz na info@houseofebm.com, jeśli chcesz kupić wcześniej.', za_duzo: 'Wysłaliśmy już kilka linków. Sprawdź skrzynkę (także spam) albo spróbuj za godzinę.', zly_email: 'Sprawdź adres e-mail.',
+  const BLEDY = { brak_regulaminu: 'Zaznacz pole „Akceptuję Regulamin”.', nie_mozna_odstapic: 'Od tego zakupu nie można już odstąpić w Koncie. Napisz na info@houseofebm.com.', sprzedaz_wkrotce: 'Sprzedaż kursów ruszy w ciągu kilku dni. Napisz na info@houseofebm.com, jeśli chcesz kupić wcześniej.', za_duzo: 'Wysłaliśmy już kilka linków. Sprawdź skrzynkę (także spam) albo spróbuj za godzinę.', zly_email: 'Sprawdź adres e-mail.',
     link_niewazny: 'Link logowania wygasł albo był już nieważny. Poproś o nowy.', google: 'Nie udało się zalogować przez Google.',
     brak_zgody_14: 'Zaznacz pole o rozpoczęciu dostępu przed upływem 14 dni.', nieoplacone: 'Płatność nie została jeszcze potwierdzona. Jeśli pieniądze zeszły z konta, odśwież stronę za minutę.', stara_sesja: 'Zaloguj się adresem e-mail użytym przy zakupie.' };
 
@@ -34,6 +35,10 @@ const KONTO = (() => {
   const platny = slug => rodzajDostepu(slug) === 'platny';
   const zamkniety = slug => !!rodzajDostepu(slug);
   const maDostep = slug => !zamkniety(slug) || !!(stan && (stan.kursy || []).includes(slug));
+  // Wersja Regulaminu z Workera (zapisywana przy logowaniu i zakupie); domyślna, gdy cennik się nie wczytał
+  const regulamin = async () => ((await pobierzCennik()) || {}).regulamin || '2026-12-13';
+  const poleRegulaminu = () => `<label class="k-zgoda"><input type="checkbox" name="regulamin"><span>Akceptuję <a href="../regulamin/" target="_blank" rel="noopener">Regulamin</a> House of EBM.</span></label>`;
+  const brakPola = pole => { pole.closest('.k-zgoda').classList.add('brak'); pole.focus(); };
   const pobierzCennik = () => cennik || (cennik = API ? api('GET', '/api/produkty').then(r => r.status === 200 ? r.d : null) : Promise.resolve(null));
 
   // Płatna treść: dopisywana do tych samych obiektów lekcji (KURSY.dane trzyma kurs w pamięci); podpisy filmów i obrazków ważne 6 h
@@ -49,14 +54,29 @@ const KONTO = (() => {
   const wez = KURSY.wez.bind(KURSY);
   KURSY.wez = slug => wez(slug).then(k => dociagnij(k).catch(() => k));
 
-  // zgoda: pole o 14 dniach dla treści cyfrowych (wymagane; null dla samej usługi); zgodaUsl: dobrowolne pole dla konsultacji
-  async function kup(produkt, przycisk, zgoda, zgodaUsl) {
-    if (zgoda && !zgoda.checked) { zgoda.closest('.k-zgoda').classList.add('brak'); zgoda.focus(); return; }
-    if (przycisk) { przycisk.disabled = true; przycisk.dataset.tekst = przycisk.innerHTML; const o = $('.k-op-opis', przycisk); (o || przycisk).textContent = 'Przechodzę do płatności…'; }
-    const { status, d } = await api('POST', '/api/kup', { produkt, ...(zgoda ? { zgoda14: true } : {}), ...(zgodaUsl && zgodaUsl.checked ? { zgodaUsluga: true } : {}), ...wroc() });
+  // zgoda: pole o 14 dniach dla treści cyfrowych (wymagane; null dla samej usługi); zgodaUsl: dobrowolne pole dla konsultacji;
+  // reg: wymagane „Akceptuję Regulamin”
+  async function kup(produkt, przycisk, zgoda, zgodaUsl, reg) {
+    if (zgoda && !zgoda.checked) return brakPola(zgoda);
+    if (reg && !reg.checked) return brakPola(reg);
+    if (przycisk) { przycisk.disabled = true; przycisk.dataset.tekst = przycisk.innerHTML; przycisk.textContent = 'Przechodzę do płatności…'; }
+    const { status, d } = await api('POST', '/api/kup', { produkt, regulamin: await regulamin(), ...(zgoda ? { zgoda14: true } : {}), ...(zgodaUsl && zgodaUsl.checked ? { zgodaUsluga: true } : {}), ...wroc() });
     if (status === 200 && d.url) { location.href = d.url; return; }
     if (przycisk) { przycisk.disabled = false; przycisk.innerHTML = przycisk.dataset.tekst; }
     alert(komunikat(d));
+  }
+
+  // Wybór opcji zakupu (kafelki, aria-pressed) i jeden przycisk „Przejdź do płatności”, aktywny po zaznaczeniu wymaganych pól
+  const dalej = podp => `<p class="k-dalej"><button type="button" class="btn">Przejdź do płatności</button></p><p class="k-meta k-podpowiedz">${podp}</p>`;
+  function wyborOpcji(el, wymagane, naDalej) {
+    const opcje = $$('[data-kup]', el), b = $('.k-dalej button', el), podp = $('.k-podpowiedz', el);
+    if (!opcje.length) { b.parentNode.hidden = podp.hidden = true; return; }
+    if (!opcje.some(o => o.getAttribute('aria-pressed') === 'true')) opcje[0].setAttribute('aria-pressed', 'true');
+    opcje.forEach(o => o.addEventListener('click', () => opcje.forEach(x => x.setAttribute('aria-pressed', String(x === o)))));
+    const stan = () => { const ok = wymagane.every(p => p.checked); b.disabled = !ok; podp.hidden = ok; };
+    wymagane.forEach(p => p.addEventListener('change', () => { p.closest('.k-zgoda').classList.remove('brak'); stan(); }));
+    b.addEventListener('click', () => naDalej(opcje.find(o => o.getAttribute('aria-pressed') === 'true').dataset.kup, b));
+    stan();
   }
 
   // Oferta: kurs (bezterminowo), wszystkie kursy (pakiet, np. 12 miesięcy), ewentualnie abonament. Ceny z Workera,
@@ -71,20 +91,15 @@ const KONTO = (() => {
       const kurs = lista.find(x => x.rodzaj === 'kurs' && x.kurs === slug), pakiety = lista.filter(x => x.rodzaj === 'pakiet' && obejmuje(x));
       const abo = lista.filter(x => x.rodzaj === 'abonament' && obejmuje(x)).sort((a, b) => a.cena - b.cena);
       const ile = x => x.kursy ? `${x.kursy.length} ${x.kursy.length < 5 ? 'kursy' : 'kursów'}` : 'wszystkie kursy';
-      const opcja = (x, glowna, nazwa, cena, opis) => `<button type="button" class="k-opcja${glowna ? ' glowna' : ''}" data-kup="${esc(x.id)}"><span class="k-op-nazwa">${nazwa}</span><span class="k-op-cena">${cena}</span><span class="k-op-opis">${opis}</span></button>`;
-      el.innerHTML = `<p class="k-meta">Dostęp dostajesz od razu po zapłacie. Dlatego zakup wymaga zaznaczenia poniższego pola: po rozpoczęciu dostępu nie możesz odstąpić od umowy (art. 38 ust. 1 pkt 13 ustawy o prawach konsumenta).</p><label class="k-zgoda"><input type="checkbox" name="zgoda14"><span>Żądam rozpoczęcia dostarczania treści cyfrowych przed upływem 14 dni na odstąpienie od umowy i przyjmuję do wiadomości, że z chwilą rozpoczęcia dostępu tracę prawo odstąpienia od umowy.</span></label><div class="k-opcje">` +
-        (kurs ? opcja(kurs, true, 'Kup kurs', zl(kurs.cena, kurs.waluta), 'jednorazowo · dostęp bez limitu czasu') : '') +
+      const opcja = (x, glowna, nazwa, cena, opis) => `<button type="button" class="k-opcja" aria-pressed="${glowna}" data-kup="${esc(x.id)}"><span class="k-op-nazwa">${nazwa}</span><span class="k-op-cena">${cena}</span><span class="k-op-opis">${opis}</span></button>`;
+      el.innerHTML = `<p class="k-meta">Dostęp dostajesz od razu po zapłacie. Dlatego zakup wymaga zaznaczenia poniższego pola: po rozpoczęciu dostępu nie możesz odstąpić od umowy (art. 38 ust. 1 pkt 13 ustawy o prawach konsumenta).</p><label class="k-zgoda"><input type="checkbox" name="zgoda14"><span>Żądam rozpoczęcia dostarczania treści cyfrowych przed upływem 14 dni na odstąpienie od umowy i przyjmuję do wiadomości, że z chwilą rozpoczęcia dostępu tracę prawo odstąpienia od umowy.</span></label>${poleRegulaminu()}<div class="k-opcje">` +
+        (kurs ? opcja(kurs, true, 'Kurs', zl(kurs.cena, kurs.waluta), 'jednorazowo · dostęp bez limitu czasu') : '') +
         pakiety.map(pakiet => opcja(pakiet, false, esc(pakiet.nazwa), zl(pakiet.cena, pakiet.waluta), `jednorazowo · ${ile(pakiet)} ${pakiet.dni
           ? `na ${pakiet.dni >= 360 ? `${Math.round(pakiet.dni / 365) * 12} miesięcy` : `${pakiet.dni} dni`}, bez odnawiania` : 'bez limitu czasu'}${pakiet.konsultacje ? ` · w Pakiecie bezpłatnie dodajemy ${pakiet.konsultacje} h konsultacji` : ''}`)).join('') +
         abo.map(a => opcja(a, false, esc(a.nazwa), `${zl(a.cena, a.waluta)} / ${OKRES[a.interwal] || a.interwal}`, `${ile(a)} · odnawia się automatycznie, anulujesz w każdej chwili · płatność kartą`)).join('') +
-        `</div><p class="k-meta k-podpowiedz">Zaznacz pole powyżej, żeby wybrać opcję zakupu.</p>`;
-      // Pole „dostęp od razu” wymagane (Teksty zgód, decyzja 13.12): bez zaznaczenia przyciski zakupu są nieaktywne
-      const zgoda = $('[name=zgoda14]', el), przyciski = $$('[data-kup]', el);
-      const podp = $('.k-podpowiedz', el);
-      const stanPrzyciskow = () => { przyciski.forEach(b => { b.disabled = !zgoda.checked; }); podp.hidden = zgoda.checked; };
-      zgoda.addEventListener('change', () => { zgoda.closest('.k-zgoda').classList.toggle('brak', false); stanPrzyciskow(); });
-      przyciski.forEach(b => b.addEventListener('click', () => kup(b.dataset.kup, b, zgoda, null)));
-      stanPrzyciskow();
+        `</div>${dalej('Zaznacz oba pola powyżej, żeby przejść do płatności.')}`;
+      // Pola „dostęp od razu” i „Akceptuję Regulamin” wymagane: bez nich przycisk płatności jest nieaktywny
+      wyborOpcji(el, [$('[name=zgoda14]', el), $('[name=regulamin]', el)], (id, b) => kup(id, b, $('[name=zgoda14]', el), null, $('[name=regulamin]', el)));
     };
     rysuj(null);
     pobierzCennik().then(c => { if (c && el.isConnected) rysuj(c); });
@@ -96,32 +111,44 @@ const KONTO = (() => {
         <label for="kEmail">Adres e-mail</label>
         <div class="k-wiersz"><input id="kEmail" type="email" autocomplete="email" inputmode="email" required placeholder="imie@przyklad.pl">
         <button class="btn jasny" type="submit">Wyślij link</button></div>
-        <label class="k-pole"><input type="checkbox" name="newsletter"><span>Chcę dostawać newsletter House of EBM (nowe kursy, materiały). Nieobowiązkowe.</span></label>
-        <label class="k-pole"><input type="checkbox" name="marketing"><span>Zgadzam się na informacje handlowe od House of EBM na podany e-mail. Nieobowiązkowe.</span></label>
+        ${poleRegulaminu()}
+        <label class="k-pole"><input type="checkbox" name="newsletter"><span>Chcę dostawać newsletter House of EBM na podany e-mail: informacje o nowych kursach, materiałach i ofertach. Mogę się wypisać w każdej chwili. <a href="../regulamin/#newsletter" target="_blank" rel="noopener">Regulamin newslettera</a>.</span></label>
+        <p class="k-meta k-adm">Administratorem Twoich danych jest House of EBM (Piotr Spychalski, Praktyka Lekarska lek. Piotr Spychalski, ul. Toruńska 20/12, 80-747 Gdańsk). Do Konta potrzebujemy tylko adresu e-mail. Szczegóły: <a href="../prywatnosc/" target="_blank" rel="noopener">Polityka prywatności</a>.</p>
         <p class="k-info" role="status" hidden></p>
-      </form><div class="k-google" hidden><span>albo</span><div class="k-gbtn"></div></div>`;
-    const f = $('form', el), info = $('.k-info', el);
-    const zgody = () => ({ newsletter: f.newsletter.checked, marketing: f.marketing.checked });
+      </form><div class="k-google" hidden><span>albo</span><button type="button" class="btn jasny k-gstart">Zaloguj przez Google</button><div class="k-gbtn"></div>
+        <p class="k-meta">Google przekaże nam Twój adres e-mail. Nie dostaniemy dostępu do Twojego konta Google.</p></div>`;
+    const f = $('form', el), info = $('.k-info', el), reg = $('[name=regulamin]', f);
+    const zgody = () => ({ newsletter: f.newsletter.checked });
+    reg.addEventListener('change', () => reg.closest('.k-zgoda').classList.remove('brak'));
     f.addEventListener('submit', async e => {
       e.preventDefault();
+      if (!reg.checked) return brakPola(reg);
       const email = $('#kEmail', el).value.trim(), b = $('button', f);
       b.disabled = true;
-      const { status, d } = await api('POST', '/api/zaloguj', { email, zgody: zgody(), ...wroc() });
+      const { status, d } = await api('POST', '/api/zaloguj', { email, zgody: zgody(), regulamin: await regulamin(), ...wroc() });
       b.disabled = false; info.hidden = false;
       info.innerHTML = status === 200
         ? `Wysłaliśmy link logowania na <b>${esc(email)}</b>. Kliknij go w ciągu 20 minut, najlepiej w tej przeglądarce.${d.link ? ` <br><small>Tryb testowy: <a href="${esc(d.link)}">otwórz link</a></small>` : ''}`
         : esc(komunikat(d));
     });
+    // Google: własny przycisk; skrypt accounts.google.com ładujemy dopiero po kliknięciu (i po akceptacji Regulaminu),
+    // potem pokazujemy właściwy przycisk Google (drugie kliknięcie otwiera okno logowania)
     pobierzCennik().then(c => {
       if (!c || !c.google || !el.isConnected) return;
-      const g = $('.k-google', el);
-      google(() => {
-        g.hidden = false;
+      const g = $('.k-google', el), start = $('.k-gstart', g);
+      g.hidden = false;
+      start.addEventListener('click', () => {
+        if (!reg.checked) return brakPola(reg);
+        start.disabled = true;
+        google(() => {
+        start.hidden = true;
         window.google.accounts.id.initialize({ client_id: c.google, ux_mode: 'popup', callback: async r => {
-          const { status, d } = await api('POST', '/api/zaloguj/google', { credential: r.credential, zgody: zgody() });
+          if (!reg.checked) { brakPola(reg); return; }
+          const { status, d } = await api('POST', '/api/zaloguj/google', { credential: r.credential, zgody: zgody(), regulamin: c.regulamin || await regulamin() });
           if (status === 200) { zapisz(d); if (poZalogowaniu) poZalogowaniu(); trasa(); } else { info.hidden = false; info.textContent = komunikat(d); }
         } });
         window.google.accounts.id.renderButton($('.k-gbtn', g), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'pl', width: Math.min(400, Math.max(240, $('.k-wiersz', el).offsetWidth || 300)) });
+        });
       });
     });
   }
@@ -207,18 +234,36 @@ const KONTO = (() => {
         ${a ? `<p>${esc(a.nazwa || 'Abonament')}: ${a.aktywny ? `${a.status === 'past_due' ? 'płatność nieudana, ponawiamy' : 'aktywny'}${a.do ? `, opłacony do ${new Date(a.do * 1000).toLocaleDateString('pl-PL')}` : ''}` : 'nieaktywny'}</p>` : ''}
         <p>${dostep.length ? `Dostęp: ${dostep.map(esc).join(', ')}.` : 'Na tym adresie nie ma jeszcze kupionych kursów.'}</p>
         ${stan.konsultacje ? `<p>Konsultacje 1 h: do wykorzystania ${stan.konsultacje.zostalo} z ${stan.konsultacje.kupione}${stan.konsultacje.zostalo ? ' · termin: napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>' : ''}.</p>` : ''}
-        <fieldset class="k-zgody"><legend>Zgody (nieobowiązkowe, możesz je zmienić w każdej chwili)</legend>
-          <label class="k-pole"><input type="checkbox" name="newsletter"${z.newsletter ? ' checked' : ''}><span>Newsletter House of EBM</span></label>
-          <label class="k-pole"><input type="checkbox" name="marketing"${z.marketing ? ' checked' : ''}><span>Informacje handlowe na e-mail</span></label>
+        ${(stan.odstapienie || []).map(x => `<p class="k-odst">${esc(x.nazwa)}, ${zl(x.kwota, x.waluta)}, kupione ${new Date(x.kiedy * 1000).toLocaleDateString('pl-PL')}. <button type="button" class="link" data-odstap="${esc(x.id)}">Odstąp od umowy tutaj</button></p>`).join('')}
+        <fieldset class="k-zgody"><legend>Zgoda (nieobowiązkowa, możesz ją zmienić w każdej chwili)</legend>
+          <label class="k-pole"><input type="checkbox" name="newsletter"${z.newsletter ? ' checked' : ''}><span>Newsletter House of EBM: nowe kursy, materiały i oferty</span></label>
           <span class="k-meta" id="kZgodyInfo" role="status"></span></fieldset>
         <p class="k-akcje">${stan.portal ? `<button type="button" class="btn jasny" id="kPortal">${a && a.aktywny ? 'Zarządzaj abonamentem' : 'Płatności i faktury'}</button>` : ''}<button type="button" class="link" id="kWyl">Wyloguj</button></p>
         <p class="k-meta"><button type="button" class="link" id="kUsun">Usuń konto</button></p>`;
       $('#kWyl', t).addEventListener('click', () => { zapisz(null); d.close(); trasa(); });
-      $('#kUsun', t).addEventListener('click', async () => {
-        if (!confirm(`Usunąć konto ${stan.email}?${a && a.aktywny ? ' Abonament zostanie od razu anulowany.' : ''} Stracisz dostęp do kupionych kursów na tym adresie. Tego nie da się cofnąć.`)) return;
-        const { status, d: r } = await api('POST', '/api/konto/usun', { potwierdz: true });
-        if (status === 200) { zapisz(null); d.close(); pasek('Konto usunięte.'); trasa(); } else alert(komunikat(r));
-      });
+      // Potwierdzenie w oknie Konta (zamiast confirm): tekst, przycisk działania i „Anuluj” (wraca do Konta)
+      const potwierdz = (tekst, przycisk, dzialanie) => {
+        t.innerHTML = `<p>${tekst}</p><p class="k-akcje"><button type="button" class="btn" id="kTak">${przycisk}</button><button type="button" class="link" id="kNie">Anuluj</button></p><p class="k-info" role="status" hidden></p>`;
+        $('#kNie', t).addEventListener('click', otworzKonto);
+        const b = $('#kTak', t);
+        b.addEventListener('click', async () => { b.disabled = true; const blad = await dzialanie(); if (blad) { b.disabled = false; const i = $('.k-info', t); i.hidden = false; i.textContent = blad; } });
+      };
+      $('#kUsun', t).addEventListener('click', () => potwierdz(
+        `Usunięcie konta jest trwałe. Stracisz dostęp do kursów bezpłatnych i kupionych${dostep.length ? ` (${dostep.map(esc).join(', ')})` : ''}.${a && a.aktywny ? ' Abonament zostanie od razu anulowany.' : ''} Dane zakupów zachowamy tak długo, jak wymagają tego przepisy podatkowe.`,
+        'Usuń konto na stałe', async () => {
+          const { status, d: r } = await api('POST', '/api/konto/usun', { potwierdz: true });
+          if (status !== 200) return komunikat(r);
+          zapisz(null); d.close(); pasek('Konto usunięte.'); trasa();
+        }));
+      $$('[data-odstap]', t).forEach(o => o.addEventListener('click', () => {
+        const x = stan.odstapienie.find(y => y.id === o.dataset.odstap);
+        potwierdz(`Czy na pewno chcesz odstąpić od umowy: ${esc(x.nazwa)}? Konsultacje z tego zakupu zostaną anulowane, a ${zl(x.kwota, x.waluta)} zwrócimy w ciągu 14 dni tą samą metodą płatności.`,
+          'Potwierdzam odstąpienie od umowy', async () => {
+            const { status, d: r } = await api('POST', '/api/konto/odstap', { zakup: x.id, potwierdz: true });
+            if (status !== 200) return komunikat(r);
+            zapisz({ ...stan, ...r }); pasek('Odstąpienie od umowy przyjęte. Potwierdzenie wysłaliśmy e-mailem.'); otworzKonto();
+          });
+      }));
       $$('.k-zgody input', t).forEach(i => i.addEventListener('change', async () => {
         const info = $('#kZgodyInfo', t);
         const { status, d: r } = await api('POST', '/api/konto/zgody', { [i.name]: i.checked });
@@ -231,7 +276,7 @@ const KONTO = (() => {
         if (status === 200 && r.url) location.href = r.url; else { p.disabled = false; alert(komunikat(r)); }
       });
     }
-    d.showModal();
+    if (!d.open) d.showModal();
   }
 
   // Konsultacje (usługa): okno z ofertą, otwierane adresem kursy/?konsultacje (strona główna, opis EBM 302)
@@ -251,10 +296,10 @@ const KONTO = (() => {
       if (c && c.sprzedaz === false) { el.innerHTML = `<p class="k-meta">Sprzedaż kursów ruszy w ciągu kilku dni. Jeśli chcesz kupić wcześniej albo dostać wiadomość o starcie, napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>. Logowanie, darmowe kursy i lekcje z podglądem działają już teraz.</p>`; return; }
       const u = (c ? c.produkty : []).filter(x => x.rodzaj === 'usluga').sort((a, b) => a.cena - b.cena);
       if (!u.length) { el.innerHTML = '<p class="k-meta">Nie udało się wczytać cennika. Spróbuj za chwilę albo napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>.</p>'; return; }
-      el.innerHTML = `<div class="k-opcje">${u.map((x, i) => `<button type="button" class="k-opcja${i === 0 ? ' glowna' : ''}" data-kup="${esc(x.id)}"><span class="k-op-nazwa">${esc(x.nazwa)}</span><span class="k-op-cena">${zl(x.cena, x.waluta)}</span><span class="k-op-opis">cena końcowa${x.konsultacje > 1 ? ` · ${x.konsultacje} spotkań po 60 minut` : ' · 60 minut on-line'}</span></button>`).join('')}</div>` +
-        `<label class="k-zgoda"><input type="checkbox" name="zgodaUsluga"><span>Chcę zacząć konsultacje przed upływem 14 dni. Żądam rozpoczęcia świadczenia usługi przed upływem terminu do odstąpienia od umowy. Przyjmuję do wiadomości, że jeśli odstąpię od umowy, zapłacę za konsultacje odbyte do tej chwili, a po odbyciu wszystkich konsultacji stracę prawo odstąpienia od umowy.</span></label><p class="k-meta">Jeśli nie zaznaczysz tego pola, pierwszą konsultację wyznaczymy po 14 dniach od zakupu. Do tego czasu możesz odstąpić od umowy bez podania przyczyny i bez kosztów.</p>`;
-      const zu = $('[name=zgodaUsluga]', el);
-      $$('[data-kup]', el).forEach(b => b.addEventListener('click', () => kup(b.dataset.kup, b, null, zu)));
+      el.innerHTML = `<div class="k-opcje">${u.map((x, i) => `<button type="button" class="k-opcja" aria-pressed="${i === 0}" data-kup="${esc(x.id)}"><span class="k-op-nazwa">${esc(x.nazwa)}</span><span class="k-op-cena">${zl(x.cena, x.waluta)}</span><span class="k-op-opis">cena końcowa${x.konsultacje > 1 ? ` · ${x.konsultacje} spotkań po 60 minut` : ' · 60 minut on-line'}</span></button>`).join('')}</div>` +
+        `<label class="k-zgoda"><input type="checkbox" name="zgodaUsluga"><span>Chcę zacząć konsultacje przed upływem 14 dni. Żądam rozpoczęcia świadczenia usługi przed upływem terminu do odstąpienia od umowy. Przyjmuję do wiadomości, że jeśli odstąpię od umowy, zapłacę za konsultacje odbyte do tej chwili, a po odbyciu wszystkich konsultacji stracę prawo odstąpienia od umowy.</span></label><p class="k-meta">Jeśli nie zaznaczysz tego pola, pierwszą konsultację wyznaczymy po 14 dniach od zakupu. Do tego czasu możesz odstąpić od umowy bez podania przyczyny i bez kosztów.</p>${poleRegulaminu()}${dalej('Zaznacz „Akceptuję Regulamin”, żeby przejść do płatności.')}`;
+      const zu = $('[name=zgodaUsluga]', el), reg = $('[name=regulamin]', el);
+      wyborOpcji(el, [reg], (id, b) => kup(id, b, null, zu, reg));
     });
     d.showModal();
   }
@@ -300,13 +345,16 @@ const KONTO = (() => {
   .k-oferta{margin:14px 0}
   .k-opcje{display:grid;gap:10px;margin:14px 0 6px}
   .k-opcja{display:grid;grid-template-columns:1fr auto;gap:2px 18px;align-items:baseline;width:100%;text-align:left;padding:14px 18px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;font:inherit}
-  .k-opcja.glowna{background:var(--ink);color:#fff}
+  .k-opcja[aria-pressed=true]{background:var(--ink);color:#fff}
   .k-opcja:hover:not(:disabled){background:var(--ink-2);border-color:var(--ink-2);color:#fff}
   .k-op-nazwa{font:600 16px/1.3 var(--sans)}
   .k-op-cena{font:600 15px/1.3 var(--mono);white-space:nowrap;text-align:right}
   .k-op-opis{grid-column:1/-1;font:400 13px/1.45 var(--sans);opacity:.85}
-  .k-opcja:disabled{opacity:.5;cursor:not-allowed}
+  .k-dalej{margin:14px 0 6px}.k-dalej .btn:disabled{opacity:.5;cursor:not-allowed}
   .k-podpowiedz{margin:0 0 8px}
+  .k-adm{font-size:12px;line-height:1.45;margin:8px 0 0}
+  .k-google .btn{margin-bottom:6px}.k-google .k-meta{font-size:12px;margin:6px 0 0}
+  .k-odst{font-size:14px}
   @media (max-width:560px){.k-zakup{padding:14px}.k-opcja{padding:12px 14px;gap:2px 12px}.k-op-nazwa{font-size:15px}.k-op-cena{font-size:14px}}
   .k-zakup{border:1px solid var(--hair);background:var(--sheet);padding:18px 20px;margin:22px 0}
   .k-zakup h2{margin-top:0}
@@ -323,7 +371,7 @@ const KONTO = (() => {
   .k-okno h2{margin-top:0}
   .k-okno .zamknij{position:absolute;right:12px;top:10px;background:none;border:0;font-size:18px;cursor:pointer;color:var(--muted)}
   .k-akcje{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
-  .k-zgoda,.k-pole,.k-login .k-pole{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.45;color:var(--ink-2);margin:8px 0;flex-basis:100%;cursor:pointer}
+  .k-zgoda,.k-pole,.k-login .k-pole,.k-login .k-zgoda{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.45;color:var(--ink-2);margin:8px 0;flex-basis:100%;cursor:pointer}
   .k-zgoda input,.k-pole input{margin-top:3px;flex:none}
   .k-zgoda.brak span{color:var(--blood)}
     .k-zgody{border:0;padding:0;margin:14px 0}.k-zgody legend{font-size:13px;color:var(--muted);padding:0;margin-bottom:4px}
