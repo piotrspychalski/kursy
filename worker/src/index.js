@@ -9,13 +9,17 @@
 //   POST /api/kupiono        {s}                → po powrocie z Checkout: przyznaje dostęp i od razu loguje
 //   POST /api/konto/portal   {wroc}             → Stripe Customer Portal (abonament, faktury)
 //   POST /api/konto/zgody    {newsletter, marketing} → zmiana zgód (osobne, niezależne od konta)
+//   POST /api/konto/usun     {potwierdz: true}  → usunięcie konta; aktywny abonament jest od razu anulowany w Stripe
 //   GET  /api/tresc/<kurs>                      → płatne lekcje (html, quiz, pliki) + podpisane filmy Bunny
 //   GET  /api/plik/<kurs>/img|pliki/<nazwa>?x=&p= → obrazek/załącznik płatnej lekcji (KV/R2, podpisany link)
-//   POST /api/stripe/webhook                    → checkout.session.completed, customer.subscription.*
+//   POST /api/stripe/webhook                    → checkout.session.completed, customer.subscription.*,
+//                                                 invoice.paid (e-mail o pobraniu opłaty), invoice.payment_failed (e-mail)
 // Sesja: podpisany token (HMAC-SHA256, SEKRET) w nagłówku Authorization: Bearer; bez ciasteczek, więc działa też
 // między domenami (strona na GitHub Pages, Worker na workers.dev).
 // Cennik: worker/produkty.json (wspólny z build.js). Kursy spoza „platne” są otwarte dla wszystkich.
-// Dane w KV (DOSTEP): u:<email> = {kursy:{slug:{od,zrodlo}}, wszystkie, abonament:{id,status,do,produkt}, klient}
+// Pakiet albo abonament z polem "kursy": [slug] obejmuje tylko te kursy (np. „Ścieżka EBM” = 101 + 201 + 302);
+// bez tego pola — wszystkie płatne. Pakiet z "kursy" i bez "dni" przyznaje te kursy bezterminowo (jak zakup osobno).
+// Dane w KV (DOSTEP): u:<email> = {kursy:{slug:{od,zrodlo}}, wszystkie, abonament:{id,status,do,produkt,kursy}, klient}
 //                     sub:<id subskrypcji> = email · lim:<email> = licznik wysłanych linków
 //                     plik:<slug>/img|pliki/<nazwa> = obrazek/załącznik płatnej lekcji (tools/wyslij_pliki.sh)
 import TRESC, { PRODUKTY } from './tresc.gen.js'; // cennik i płatna treść: tools/tresc.cjs
@@ -71,23 +75,35 @@ function adresPowrotu(env, wroc) {
 const pusty = () => ({ kursy: {}, wszystkie: null, abonament: null, klient: null, zakupy: {}, zgody: {} });
 async function wczytaj(env, email) { return { ...pusty(), ...((await env.DOSTEP.get('u:' + email, 'json')) || {}) }; }
 async function zapisz(env, email, rek) { await env.DOSTEP.put('u:' + email, JSON.stringify(rek)); }
-const abonamentAktywny = a => !!a && ['active', 'trialing', 'past_due'].includes(a.status) && (!a.do || a.do + DZIEN > teraz());
+// Abonament: opłacony okres (+1 dzień zapasu na webhook). Nieudana płatność (past_due): dostęp do 14 dni po terminie,
+// w tym czasie Stripe ponawia próby; potem abonament wygasa (ustawienie w Stripe: anuluj po ostatniej próbie, 14 dni).
+const ZWLOKA_S = 14 * DZIEN;
+const abonamentAktywny = a => !!a && (['active', 'trialing'].includes(a.status) ? (!a.do || a.do + DZIEN > teraz())
+  : a.status === 'past_due' ? (!a.do || a.do + ZWLOKA_S > teraz()) : false);
 const platne = () => PRODUKTY.platne || [];
 const zLogowaniem = () => PRODUKTY.logowanie || [];
 // Pakiet „wszystkie kursy”: bezterminowy (do: null) albo na określony czas (pole dni w cenniku)
 const pakietAktywny = w => !!w && (!w.do || w.do > teraz());
 // rek: zapis zalogowanego (null = niezalogowany). Kursy: publiczne, „logowanie” (darmowe po zalogowaniu), „platne”.
+// Kursy objęte abonamentem: zapisane przy zakupie, inaczej z cennika; null = wszystkie płatne
+function kursyAbonamentu(a) {
+  if (Array.isArray(a.kursy)) return a.kursy;
+  const p = a.produkt && produkt(a.produkt);
+  return p && Array.isArray(p.kursy) ? p.kursy : null;
+}
+const abonamentDaje = (a, slug) => abonamentAktywny(a) && (() => { const k = kursyAbonamentu(a); return !k || k.includes(slug); })();
 export function maDostep(rek, slug) {
   if (zLogowaniem().includes(slug)) return !!rek;
   if (!platne().includes(slug)) return true;
-  return !!rek && !!(rek.kursy[slug] || pakietAktywny(rek.wszystkie) || abonamentAktywny(rek.abonament));
+  return !!rek && !!(rek.kursy[slug] || pakietAktywny(rek.wszystkie) || abonamentDaje(rek.abonament, slug));
 }
 const wszystkieKursy = () => [...platne(), ...zLogowaniem()];
 function podsumowanie(email, rek) {
   return { email, kursy: wszystkieKursy().filter(s => maDostep(rek, s)),
     wszystkie: rek.wszystkie ? { do: rek.wszystkie.do || null, aktywny: pakietAktywny(rek.wszystkie) } : null,
     zgody: { newsletter: !!(rek.zgody.newsletter && rek.zgody.newsletter.tak), marketing: !!(rek.zgody.marketing && rek.zgody.marketing.tak) },
-    abonament: rek.abonament ? { status: rek.abonament.status, do: rek.abonament.do, aktywny: abonamentAktywny(rek.abonament) } : null,
+    abonament: rek.abonament ? { status: rek.abonament.status, do: rek.abonament.do, aktywny: abonamentAktywny(rek.abonament),
+      nazwa: (produkt(rek.abonament.produkt) || {}).nazwa || null, kursy: kursyAbonamentu(rek.abonament) } : null,
     portal: !!rek.klient };
 }
 
@@ -97,6 +113,7 @@ export function produkt(id) {
   const z = { kurs: PRODUKTY.produkty, pakiet: PRODUKTY.pakiety, abonament: PRODUKTY.abonamenty }[rodzaj];
   const p = z && Object.prototype.hasOwnProperty.call(z, klucz) ? z[klucz] : null;
   if (rodzaj === 'kurs' && !platne().includes(klucz)) return null;
+  if (p && p.kursy && !(Array.isArray(p.kursy) && p.kursy.length && p.kursy.every(s => platne().includes(s)))) return null;
   return p && p.cena > 0 ? { id: `${rodzaj}:${klucz}`, rodzaj, klucz, waluta: 'pln', ...p } : null;
 }
 
@@ -140,6 +157,7 @@ async function przyznaj(env, sesja) {
   const od = teraz(), zrodlo = sesja.id;
   if (sesja.customer) rek.klient = sesja.customer;
   if (p.rodzaj === 'kurs') rek.kursy[p.klucz] = rek.kursy[p.klucz] || { od, zrodlo };
+  else if (p.rodzaj === 'pakiet' && p.kursy && !p.dni) for (const sl of p.kursy) rek.kursy[sl] = rek.kursy[sl] || { od, zrodlo };
   else if (p.rodzaj === 'pakiet') {
     // Kolejny pakiet czasowy przedłuża dostęp od końca obecnego
     const w = rek.wszystkie, start = pakietAktywny(w) && w.do ? w.do : od;
@@ -149,16 +167,18 @@ async function przyznaj(env, sesja) {
   else if (p.rodzaj === 'abonament' && sesja.subscription) {
     const subId = typeof sesja.subscription === 'string' ? sesja.subscription : sesja.subscription.id;
     const sub = typeof sesja.subscription === 'object' ? sesja.subscription : await stripe(env, 'GET', 'subscriptions/' + subId);
-    rek.abonament = { id: subId, status: sub.status, do: koniecOkresu(sub), produkt: p.id };
+    rek.abonament = { id: subId, status: sub.status, do: koniecOkresu(sub), produkt: p.id, kursy: p.kursy || null };
     await env.DOSTEP.put('sub:' + subId, email);
   }
   rek.zakupy[sesja.id] = { produkt: p.id, nazwa: p.nazwa, kwota: sesja.amount_total ?? p.cena, waluta: sesja.currency || p.waluta, kiedy: od,
-    do: p.rodzaj === 'pakiet' ? rek.wszystkie.do : null, zgoda14: (sesja.metadata && sesja.metadata.zgoda_14dni) || null };
+    do: p.rodzaj === 'pakiet' && !(p.kursy && !p.dni) ? rek.wszystkie.do : null, abonament: p.rodzaj === 'abonament' ? p.interwal : null, zgoda14: (sesja.metadata && sesja.metadata.zgoda_14dni) || null };
   await zapisz(env, email, rek);
   try { await potwierdzenieZakupu(env, email, rek.zakupy[sesja.id]); } catch (e) { console.error('potwierdzenie', email, e.message); }
   return { email, przyznano: true, nowy: true };
 }
 
+const OKRES_TXT = { month: 'miesiąc', year: 'rok' };
+const zlote = (kwota, waluta) => `${(kwota / 100).toFixed(2).replace('.', ',')} ${String(waluta || 'pln').toUpperCase() === 'PLN' ? 'zł' : String(waluta).toUpperCase()}`;
 // E-mail z potwierdzeniem zawarcia umowy i żądania dostępu przed upływem 14 dni (trwały nośnik). TEKST DO SPRAWDZENIA PRZEZ PRAWNIKA.
 export function trescPotwierdzenia(env, z) {
   const kwota = `${(z.kwota / 100).toFixed(2).replace('.', ',')} ${String(z.waluta).toUpperCase() === 'PLN' ? 'zł' : String(z.waluta).toUpperCase()}`;
@@ -171,7 +191,8 @@ export function trescPotwierdzenia(env, z) {
     `- produkt: ${z.nazwa}`,
     `- cena: ${kwota} (zapłacono)`,
     `- data zawarcia umowy: ${data(z.kiedy)}`,
-    z.do ? `- dostęp do: ${new Date(z.do * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' })}` : '- dostęp: bez ograniczenia czasu',
+    z.abonament ? `- abonament odnawiany automatycznie co ${OKRES_TXT[z.abonament] || z.abonament}; anulujesz go w każdej chwili w Koncie („Zarządzaj abonamentem”), ze skutkiem na koniec opłaconego okresu`
+      : z.do ? `- dostęp do: ${new Date(z.do * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' })}` : '- dostęp: bez ograniczenia czasu',
     '',
     `Potwierdzamy też Twoje oświadczenie złożone przed zapłatą${z.zgoda14 ? ` (${data(Date.parse(z.zgoda14) / 1000)})` : ''}: zażądałeś(-aś) rozpoczęcia dostarczania treści cyfrowych przed upływem 14-dniowego terminu do odstąpienia od umowy i przyjąłeś(-ęłaś) do wiadomości, że z chwilą rozpoczęcia dostępu tracisz prawo odstąpienia od umowy.`,
     '',
@@ -206,6 +227,41 @@ async function mail(env, klucz, do_, subject, text, html) {
   if (!r.ok) { console.error('resend', r.status, await r.text()); throw new Blad(502, 'mail'); }
 }
 const koniecOkresu = sub => sub.current_period_end || (sub.items && sub.items.data && sub.items.data[0] && sub.items.data[0].current_period_end) || null;
+
+// E-maile abonamentu: potwierdzenie każdego pobrania opłaty (odnowienie) i informacja o nieudanej płatności
+export function trescFaktury(env, typ, inv, nazwa) {
+  const kwota = zlote(typ === 'oplacona' ? inv.amount_paid : inv.amount_due, inv.currency);
+  const dzien = d => d ? new Date(d * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' }) : '';
+  const okres = inv.lines && inv.lines.data && inv.lines.data[0] && inv.lines.data[0].period;
+  const konto = env.ADRES_KURSOW || 'https://houseofebm.com/kursy/';
+  const stopka = ['', `Abonament anulujesz w każdej chwili: ${konto} → Konto → „Zarządzaj abonamentem”.`, `Sprzedawca: ${env.SPRZEDAWCA || 'House of EBM'}`, 'Kontakt: info@houseofebm.com'];
+  if (typ === 'oplacona') return { subject: `Pobraliśmy opłatę za abonament: ${nazwa}`, text: [
+    `Pobraliśmy opłatę za abonament ${nazwa}: ${kwota}.`,
+    okres ? `Opłacony okres: ${dzien(okres.start)} – ${dzien(okres.end)}.` : '',
+    inv.hosted_invoice_url ? `Rachunek: ${inv.hosted_invoice_url}` : 'Rachunek wysyła osobno Stripe.', ...stopka].filter(x => x !== '').join('\n') };
+  return { subject: `Nie udało się pobrać opłaty za abonament: ${nazwa}`, text: [
+    `Nie udało się pobrać opłaty ${kwota} za abonament ${nazwa}.`,
+    'Spróbujemy ponownie w najbliższych dniach. Możesz też od razu zmienić kartę albo zapłacić w Koncie („Zarządzaj abonamentem”).',
+    inv.hosted_invoice_url ? `Zapłać teraz: ${inv.hosted_invoice_url}` : '',
+    'Jeśli płatność się nie uda w ciągu 14 dni, abonament wygaśnie, a z nim dostęp do kursów objętych abonamentem (kursy kupione osobno, certyfikaty i postęp zostają).',
+    ...stopka].filter(x => x !== '').join('\n') };
+}
+async function zdarzenieFaktury(env, typ, inv) {
+  const subId = typeof inv.subscription === 'string' ? inv.subscription : inv.subscription && inv.subscription.id;
+  if (!subId) return;
+  // Pierwszą opłatę potwierdza e-mail o zawarciu umowy (przyznaj); tu tylko kolejne pobrania i nieudane próby
+  if (typ === 'oplacona' && inv.billing_reason !== 'subscription_cycle') return;
+  const email = await env.DOSTEP.get('sub:' + subId);
+  if (!email) return;
+  const znacznik = `fv:${inv.id}:${typ}`;
+  if (await env.DOSTEP.get(znacznik)) return; // Stripe może powtórzyć zdarzenie
+  const rek = await wczytaj(env, email);
+  const nazwa = (rek.abonament && produkt(rek.abonament.produkt) || {}).nazwa || 'House of EBM';
+  const m = trescFaktury(env, typ, inv, nazwa), klucz = await kluczResend(env);
+  if (!klucz) console.log('e-mail abonamentu (brak klucza Resend):', email, m.subject);
+  else await mail(env, klucz, email, m.subject, m.text);
+  await env.DOSTEP.put(znacznik, '1', { expirationTtl: 90 * DZIEN });
+}
 
 async function zmianaAbonamentu(env, sub) {
   const email = await env.DOSTEP.get('sub:' + sub.id);
@@ -317,13 +373,15 @@ async function obsluz(req, env) {
     if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(ev.type)) {
       if (o.metadata && o.metadata.produkt) await przyznaj(env, o);
     } else if (/^customer\.subscription\.(created|updated|deleted|paused|resumed)$/.test(ev.type)) await zmianaAbonamentu(env, o);
+    else if (ev.type === 'invoice.paid') await zdarzenieFaktury(env, 'oplacona', o);
+    else if (ev.type === 'invoice.payment_failed') await zdarzenieFaktury(env, 'nieudana', o);
     return json({ ok: true });
   }
 
   if (s === '/api/produkty' && M === 'GET') {
     const lista = [];
     for (const [rodzaj, z] of [['kurs', PRODUKTY.produkty], ['pakiet', PRODUKTY.pakiety], ['abonament', PRODUKTY.abonamenty]])
-      for (const klucz of Object.keys(z || {})) { const p = produkt(`${rodzaj}:${klucz}`); if (p) lista.push({ id: p.id, rodzaj, kurs: rodzaj === 'kurs' ? klucz : null, nazwa: p.nazwa, cena: p.cena, waluta: p.waluta, interwal: p.interwal || null, dni: p.dni || null }); }
+      for (const klucz of Object.keys(z || {})) { const p = produkt(`${rodzaj}:${klucz}`); if (p) lista.push({ id: p.id, rodzaj, kurs: rodzaj === 'kurs' ? klucz : null, nazwa: p.nazwa, cena: p.cena, waluta: p.waluta, interwal: p.interwal || null, dni: p.dni || null, kursy: p.kursy || null }); }
     return json({ produkty: lista, google: env.GOOGLE_CLIENT_ID || null });
   }
 
@@ -379,12 +437,14 @@ async function obsluz(req, env) {
       success_url: `${wroc}?kupiono={CHECKOUT_SESSION_ID}${powrot}`,
       cancel_url: `${wroc}${powrot}`,
       metadata: { produkt: p.id, zgoda_14dni: new Date().toISOString() },
-      custom_text: { submit: { message: 'Dostęp do kursu zaczyna się od razu po zapłacie, zgodnie z Twoim żądaniem złożonym na stronie. Prawo odstąpienia od umowy wygasa z chwilą rozpoczęcia dostępu.' } },
+      custom_text: { submit: { message: 'Klikając „Zapłać”, składasz zamówienie z obowiązkiem zapłaty. Dostęp do kursu zaczyna się od razu po zapłacie, zgodnie z Twoim żądaniem złożonym na stronie. Prawo odstąpienia od umowy wygasa z chwilą rozpoczęcia dostępu.'
+        + (abon ? ` Abonament odnawia się automatycznie co ${OKRES_TXT[p.interwal] || p.interwal}; anulujesz go w każdej chwili w Koncie, ze skutkiem na koniec opłaconego okresu.` : '') } },
       locale: 'pl',
       allow_promotion_codes: 'true',
       billing_address_collection: 'auto',
       tax_id_collection: { enabled: 'true' },
-      ...(abon ? { subscription_data: { metadata: { produkt: p.id } } } : { customer_creation: 'always', invoice_creation: { enabled: 'true' } }),
+      // Abonament tylko kartą (metoda płatności cyklicznej); jednorazowo: metody z ustawień Stripe (BLIK, karta, portfele)
+      ...(abon ? { subscription_data: { metadata: { produkt: p.id } }, payment_method_types: { 0: 'card' } } : { customer_creation: 'always', invoice_creation: { enabled: 'true' } }),
       ...(email ? { customer_email: email } : {}),
     };
     // Klient z wcześniejszego zakupu: ta sama karta i dane, jeden portal
@@ -408,6 +468,17 @@ async function obsluz(req, env) {
     if (!rek.klient) throw new Blad(404, 'brak_klienta');
     const p = await stripe(env, 'POST', 'billing_portal/sessions', { customer: rek.klient, return_url: wroc, locale: 'pl' });
     return json({ url: p.url });
+  }
+
+  if (s === '/api/konto/usun' && M === 'POST') {
+    // Usunięcie konta: najpierw anulowanie abonamentu w Stripe (bez dalszych opłat), potem dane dostępu
+    const email = await zalogowany(env, req);
+    if ((await cialo(req)).potwierdz !== true) throw new Blad(400, 'brak_potwierdzenia');
+    const rek = await wczytaj(env, email), a = rek.abonament;
+    if (a && a.id && !['canceled', 'incomplete_expired'].includes(a.status)) await stripe(env, 'DELETE', 'subscriptions/' + a.id);
+    if (a && a.id) await env.DOSTEP.delete('sub:' + a.id);
+    await env.DOSTEP.delete('u:' + email);
+    return json({ ok: true });
   }
 
   const mt = /^\/api\/tresc\/([a-z0-9-]+)$/.exec(s);
