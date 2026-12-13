@@ -1,9 +1,11 @@
-"""Wgrywa filmy kursu do Bunny Stream i zapisuje ich id w content/<kurs>/wideo.json.
+"""Wgrywa filmy kursu do Bunny Stream i zapisuje ich id w <katalog kursu>/wideo.json.
 
 Użycie:
-  python3 -I tools/bunny_upload.py <kurs> [--biblioteka ID] [--tylko 01-01,03-02-w1] [--czekaj] [--proba]
+  python3 -I tools/bunny_upload.py <kurs> [--tresc] [--biblioteka ID] [--tylko 01-01,03-02-w1] [--czekaj] [--proba]
 
 Skąd co:
+  kurs           content/<kurs>/ (kurs otwarty) albo prywatne kursy-tresc/content/<kurs>/ (kurs zamknięty: płatny albo
+                 po zalogowaniu; TRESC=…, domyślnie ../kursy-tresc, jak w build.js); wybór sam, --tresc wymusza prywatny
   lista filmów   media/zrodla-<kurs>.json  {"01-01": {"onedrive": "<ścieżka względem OneDrive>"}, …} (z import_thinkific.py)
   plik           kopia media/pliki/<kurs>/<id>.<rozszerzenie>, jeśli ma ten sam rozmiar; inaczej oryginał z OneDrive
                  (plik tylko w chmurze najpierw ściąga się w całości, potem idzie do Bunny)
@@ -13,7 +15,7 @@ Skąd co:
   klucz API      klucz biblioteki (Stream → biblioteka → API → API Key), nigdy w repozytorium ani na ekranie:
                  zmienna BUNNY_STREAM_KEY albo pęk kluczy macOS, zapisany raz poleceniem
                  security add-generic-password -s bunny-stream -a kursy -w
-Wynik: content/<kurs>/wideo.json {"01-01": {"bunny": "<guid>"}, …}, zapisywany po każdym filmie.
+Wynik: wideo.json obok course.json kursu {"01-01": {"bunny": "<guid>"}, …}, zapisywany po każdym filmie.
 Ponowne uruchomienie pomija filmy już wgrane, a przerwane wgrywa od nowa do tego samego id.
 --czekaj: po wgraniu czeka, aż Bunny skończy kodowanie, i porównuje długość z course.json. --proba: tylko plan, bez API.
 """
@@ -27,6 +29,7 @@ import time
 import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TRESC = os.path.abspath(os.environ.get("TRESC") or os.path.join(os.path.dirname(ROOT), "kursy-tresc"))
 ONEDRIVE = os.environ.get("ONEDRIVE") or os.path.expanduser("~/Library/CloudStorage/OneDrive-Personal")
 HOST = "video.bunnycdn.com"
 SF_DATALESS = 0x40000000  # macOS: plik tylko w chmurze (File Provider), treść ściąga się przy odczycie
@@ -157,6 +160,21 @@ def sciagnij_z_chmury(plik, rozmiar):
             pass
 
 
+def katalog_kursu(kurs, wymus_tresc):
+    """content/<kurs> albo kursy-tresc/content/<kurs> — tam, gdzie jest course.json (jak w build.js: nie w obu)."""
+    publiczny = os.path.join(ROOT, "content", kurs)
+    prywatny = os.path.join(TRESC, "content", kurs)
+    jest = lambda d: os.path.exists(os.path.join(d, "course.json"))
+    if jest(publiczny) and jest(prywatny):
+        blad(f"kurs {kurs} jest i w publicznym content/, i w {prywatny}")
+    if wymus_tresc or not jest(publiczny):
+        if jest(prywatny):
+            return prywatny
+        blad(f"brak {os.path.join(prywatny, 'course.json')}" + ("" if wymus_tresc else f" ani content/{kurs}/course.json")
+             + ("" if os.path.isdir(TRESC) else f" (nie ma katalogu {TRESC}: TRESC=…)"))
+    return publiczny
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0].startswith("-"):
@@ -165,9 +183,10 @@ def main():
     kurs = args[0]
     opcja = lambda n: args[args.index(n) + 1] if n in args else None
 
-    course = wczytaj(os.path.join(ROOT, "content", kurs, "course.json"))
+    katalog = katalog_kursu(kurs, "--tresc" in args)
+    course = wczytaj(os.path.join(katalog, "course.json"))
     zrodla = wczytaj(os.path.join(ROOT, "media", f"zrodla-{kurs}.json"))
-    plik_wideo = os.path.join(ROOT, "content", kurs, "wideo.json")
+    plik_wideo = os.path.join(katalog, "wideo.json")
     wideo = wczytaj(plik_wideo, {})
     biblioteka = opcja("--biblioteka") or wczytaj(os.path.join(ROOT, "content", "site.json")).get("bunnyLibrary")
     kod = opcja("--kod") or re.split(r"\s+[–-]\s+", course["title"])[0].strip()
@@ -193,7 +212,7 @@ def main():
     if tylko and tylko - {p["id"] for p in plan}:
         blad("nieznane id w --tylko: " + ", ".join(sorted(tylko - {p["id"] for p in plan})))
 
-    print(f"{kurs}: liczba filmów {len(plan)}, {mb(sum(p['rozmiar'] for p in plan))}, biblioteka {biblioteka or '(brak)'}, kolekcja „{kod}”")
+    print(f"{kurs} ({os.path.relpath(katalog, ROOT)}): liczba filmów {len(plan)}, {mb(sum(p['rozmiar'] for p in plan))}, biblioteka {biblioteka or '(brak)'}, kolekcja „{kod}”")
     for p in plan:
         skad = "OneDrive, tylko w chmurze" if p["chmura"] else ("kopia lokalna" if p["plik"].startswith(ROOT) else "OneDrive")
         stan = f"  [jest: {wideo[p['id']]['bunny']}]" if wideo.get(p["id"], {}).get("bunny") else ""
