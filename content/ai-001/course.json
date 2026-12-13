@@ -1,0 +1,183 @@
+{
+ "slug": "ai-001",
+ "title": "EBM AI 001 – AI w nauce bez wpadek",
+ "lang": "pl",
+ "summary": "Darmowy wstęp do serii krótkich kursów o korzystaniu z modeli językowych (Claude, ChatGPT, Gemini) w pracy naukowej. W 15 minut: które narzędzie do czego, czego nie wklejać, jak sprawdzić odnośnik i jak ujawnić użycie AI w publikacji.",
+ "outcomes": [
+  "Rozróżniasz czat bez źródeł, model z wyszukiwaniem i model na własnych źródłach.",
+  "Wiesz, jakich danych nie wklejać do narzędzi AI.",
+  "Sprawdzasz odnośnik podany przez AI w 30 sekund.",
+  "Umiesz ujawnić użycie AI w publikacji zgodnie z ICMJE."
+ ],
+ "chapters": [
+  {
+   "title": "Wstęp",
+   "lessons": [
+    {
+     "id": "01-01",
+     "title": "O serii",
+     "type": "video",
+     "duration": 150,
+     "html": "<p><strong>[WIDEO: Piotr, 2–3 min — film serii, jednocześnie zwiastun]</strong></p>\n<p>W tej serii uczysz się korzystać z modeli językowych (LLM), takich jak Claude, ChatGPT czy Gemini, w codziennej pracy naukowej: przy szukaniu literatury, czytaniu artykułów, analizie danych i pisaniu.</p>\n<p>Seria składa się z krótkich, niezależnych kursów. Każdy dotyczy jednego zadania i zajmuje 15–25 minut. EBM AI 001 jest darmowy i daje podstawy, które przydadzą się w każdym kolejnym.</p>"
+    },
+    {
+     "id": "01-02",
+     "title": "Jak korzystać z tej serii",
+     "type": "text",
+     "html": "<p>Narzędzia AI zmieniają się co kilka miesięcy. Dlatego lekcje w tej serii są dwojakiego rodzaju:</p>\n<ul>\n<li><strong>Lekcje trwałe</strong> uczą, jak postawić zadanie modelowi i jak sprawdzić jego wynik. Te zasady nie zależą od tego, który model jest dziś najlepszy.</li>\n<li><strong>Części narzędziowe</strong> pokazują konkretne programy i ceny. Zawsze mają datę („Stan: …”) i są aktualizowane co pół roku.</li>\n</ul>\n<p>Przykłady rozmów z modelami to prawdziwe rozmowy: prompt i odpowiedź są dosłowne, a pod spodem podajemy model i datę. Pokazujemy je w jednolitym wyglądzie, a nie jako zrzuty ekranu, bo interfejsy zmieniają się częściej niż treść.</p>\n<p>Każda lekcja kończy się zadaniem „zrób to sam”. Najwięcej nauczysz się, wykonując je na własnym temacie.</p>"
+    }
+   ]
+  },
+  {
+   "title": "Podstawy",
+   "lessons": [
+    {
+     "id": "02-01",
+     "title": "Które narzędzie do czego",
+     "type": "text",
+     "html": "<h3>Zasada, która się nie zestarzeje</h3>\n<p>Model językowy bez dostępu do źródeł <strong>pamięta</strong>, a nie <strong>sprawdza</strong>. Odpowiada tym, co wydaje mu się prawdopodobne na podstawie tekstów, na których go trenowano. Dlatego najważniejsze pytanie przy wyborze narzędzia brzmi: <em>skąd ten model bierze informacje w tej konkretnej odpowiedzi?</em></p>\n<h3>Trzy rodzaje narzędzi</h3>\n<table>\n<thead><tr><th>Rodzaj</th><th>Do czego</th><th>Na co uważać</th></tr></thead>\n<tbody>\n<tr><td><strong>Czat ogólny</strong> (bez źródeł)</td><td>redakcja tekstu, burza mózgów, wyjaśnianie pojęć, pisanie kodu</td><td>fakty, liczby i odnośniki z pamięci modelu</td></tr>\n<tr><td><strong>Model z wyszukiwaniem</strong> (sieć albo bazy, np. PubMed)</td><td>szukanie literatury, sprawdzanie, co nowego w temacie</td><td>czy podany artykuł naprawdę mówi to, co model twierdzi</td></tr>\n<tr><td><strong>Model na Twoich źródłach</strong> (wgrane PDF-y, notatki)</td><td>czytanie i porównywanie wielu artykułów, wyciąganie danych</td><td>czy odpowiedź wskazuje miejsce w tekście, które możesz sprawdzić</td></tr>\n</tbody></table>\n<h3>Darmowa czy płatna wersja?</h3>\n<p>Do nauki i prostych zadań wystarcza wersja darmowa. Płatna opłaca się, gdy pracujesz z modelem codziennie, wgrywasz długie dokumenty albo analizujesz dane: dostajesz silniejszy model, większe limity i zwykle dostęp do wyszukiwania oraz plików.</p>\n<p class=\"stan\"><em>Stan: grudzień 2026. Ta część dotyczy konkretnych narzędzi i jest aktualizowana co pół roku.</em></p>\n<ul>\n<li><strong>Czaty ogólne:</strong> Claude (Anthropic), ChatGPT (OpenAI), Gemini (Google). Każdy z nich ma dziś też tryb z wyszukiwaniem w sieci i obsługę plików. Wersje płatne dla jednej osoby kosztują rzędu 20 USD miesięcznie; sprawdź aktualny cennik u dostawcy.</li>\n<li><strong>Narzędzia do literatury:</strong> Elicit, Consensus, Scite, OpenEvidence. Szukają w bazach publikacji i podają źródła.</li>\n<li><strong>Praca na własnych źródłach:</strong> NotebookLM (Google), Projekty w Claude i ChatGPT.</li>\n</ul>\n<h3>Zrób to sam</h3>\n<p>Zadaj to samo pytanie ze swojej dziedziny (np. „jaka jest skuteczność X w Y?”) w czacie bez wyszukiwania i w trybie z wyszukiwaniem. Porównaj: która odpowiedź podaje źródła, które możesz otworzyć?</p>"
+    },
+    {
+     "id": "02-02",
+     "title": "Czego nie wklejać",
+     "type": "text",
+     "html": "<h3>Jedno pytanie przed wklejeniem</h3>\n<p><em>Czy wysłałbym to e-mailem do obcej firmy za granicą?</em> Jeśli nie, nie wklejaj tego do modelu, chyba że Twoja instytucja ma umowę z dostawcą, która to dopuszcza.</p>\n<h3>Czego nie wklejać</h3>\n<ul>\n<li><strong>Danych pacjentów.</strong> Dane dotyczące zdrowia to w RODO szczególna kategoria danych osobowych (art. 9). Usunięcie imienia i nazwiska to zwykle za mało: data przyjęcia, rzadkie rozpoznanie i miejscowość razem mogą wskazać konkretną osobę. Pseudonimizacja to nie anonimizacja.</li>\n<li><strong>Cudzych manuskryptów i wniosków, które recenzujesz.</strong> Recenzja jest poufna. Wiele czasopism i agencji wprost zabrania wgrywania recenzowanych tekstów do narzędzi AI; amerykańskie NIH zakazało recenzentom używania generatywnej AI przy ocenie wniosków (komunikat NOT-OD-23-149, 2023).</li>\n<li><strong>Niepublikowanych wyników i pomysłów</strong>, jeśli zależy Ci na ich poufności (patent, wniosek grantowy w przygotowaniu).</li>\n<li><strong>Haseł, kluczy, danych logowania</strong> i plików, które je zawierają.</li>\n</ul>\n<h3>Co zwykle jest bezpieczne</h3>\n<ul>\n<li>opublikowane artykuły i ich streszczenia;</li>\n<li>Twój własny tekst do redakcji (bez danych wrażliwych);</li>\n<li>dane zagregowane albo w pełni zanonimizowane, a do nauki: dane syntetyczne;</li>\n<li>kod analizy bez danych (możesz opisać strukturę tabeli zamiast ją wklejać).</li>\n</ul>\n<p class=\"stan\"><em>Stan: grudzień 2026. Ta część dotyczy konkretnych narzędzi i jest aktualizowana co pół roku.</em></p>\n<p>Sprawdź w ustawieniach swojego konta, czy rozmowy mogą być używane do trenowania modeli, i wyłącz to, jeśli nie chcesz. Wersje instytucjonalne (dla firm i uczelni) zwykle domyślnie nie trenują na danych użytkowników. Zapytaj swój dział IT lub inspektora ochrony danych, czy uczelnia albo szpital ma takie konto.</p>\n<h3>Zrób to sam</h3>\n<p>Otwórz ustawienia prywatności w narzędziu, którego używasz najczęściej, i sprawdź dwie rzeczy: czy rozmowy służą do trenowania i jak długo są przechowywane.</p>"
+    },
+    {
+     "id": "02-03",
+     "title": "Halucynacje: sprawdzenie odnośnika w 30 sekund",
+     "type": "text",
+     "html": "<h3>Dlaczego model zmyśla</h3>\n<p>Model językowy tworzy tekst, który <em>brzmi</em> prawdopodobnie. Odnośnik bibliograficzny ma bardzo przewidywalną formę: autorzy, tytuł, czasopismo, rok. Model potrafi więc złożyć odnośnik, który wygląda wiarygodnie, ale nie istnieje. To nie jest „kłamstwo”, tylko skutek tego, jak model działa.</p>\n<h3>Jak często? (badania z datą)</h3>\n<ul>\n<li>W badaniu Walters i Wilder (Sci Rep 2023) zmyślonych było 55% odnośników z GPT-3.5 i 18% z GPT-4; wśród prawdziwych 43% i 24% miało istotne błędy (<a href=\"https://doi.org/10.1038/s41598-023-41032-5\" target=\"_blank\" rel=\"noopener\">DOI</a>).</li>\n<li>Chelli i wsp. (J Med Internet Res 2024) próbowali odtworzyć przeglądy systematyczne: odnośników zmyślonych albo z błędami w co najmniej dwóch z trzech pól (tytuł, pierwszy autor, rok) było 40% z GPT-3.5, 29% z GPT-4 i 91% z ówczesnego Barda (<a href=\"https://doi.org/10.2196/53164\" target=\"_blank\" rel=\"noopener\">DOI</a>).</li>\n</ul>\n<p>Nowsze modele, zwłaszcza z dostępem do wyszukiwania, mylą się rzadziej. Ale nie zakładaj, że Twój model jest bezbłędny: sprawdź go testem poniżej.</p>\n<h3>Trzy rodzaje błędów</h3>\n<ol>\n<li><strong>Odnośnik nie istnieje.</strong> Łatwy do wykrycia.</li>\n<li><strong>Artykuł istnieje, ale dane są pomylone</strong> (rok, autor, czasopismo).</li>\n<li><strong>Artykuł istnieje, ale nie mówi tego, co twierdzi model.</strong> Najgroźniejszy, bo przechodzi pobieżną kontrolę.</li>\n</ol>\n<h3>Sprawdzenie odnośnika w 30 sekund</h3>\n<ol>\n<li>Jest DOI? Wpisz <code>https://doi.org/</code> + DOI. Czy otwiera się ten sam tytuł?</li>\n<li>Jest PMID? Wpisz go w PubMed. Czy zgadzają się tytuł, autorzy i rok?</li>\n<li>Nie ma żadnego numeru? Wyszukaj dokładny tytuł w cudzysłowie w PubMed albo Google Scholar.</li>\n<li>Otwórz streszczenie i sprawdź, czy <strong>popiera tezę</strong>, przy której model go podał.</li>\n</ol>\n<h3>Zrób to sam: test Twojego modelu</h3>\n<p>Poproś model, z którego korzystasz, o 5 odnośników na wąski temat z Twojej dziedziny, na którym się znasz. Każdy sprawdź według listy powyżej i zapisz wynik w tabeli: istnieje / dane poprawne / popiera tezę. Powtórz test w trybie z wyszukiwaniem. To da Ci lepszą odpowiedź na pytanie „ile mogę mu ufać” niż jakiekolwiek badanie sprzed roku.</p>\n<p><strong>[PRZYKŁAD: rekonstrukcja prawdziwej rozmowy z testem, model i data. Do wykonania przy składaniu lekcji.]</strong></p>"
+    },
+    {
+     "id": "02-04",
+     "title": "Jak ujawnić użycie AI w publikacji",
+     "type": "text",
+     "html": "<h3>Zasady, które się powtarzają u wszystkich</h3>\n<p>Zalecenia ICMJE (od aktualizacji z maja 2023 r.) i polityki dużych wydawnictw mówią w zasadzie to samo:</p>\n<ul>\n<li><strong>AI nie może być autorem.</strong> Autor odpowiada za dokładność, rzetelność i oryginalność pracy, a narzędzie nie może wziąć tej odpowiedzialności.</li>\n<li><strong>Odpowiadasz za każde zdanie</strong>, także napisane z pomocą AI: za błędy, stronniczość i zmyślone odnośniki.</li>\n<li><strong>Ujawniasz użycie AI</strong> w liście do redakcji i w samej pracy: pomoc w pisaniu zwykle w podziękowaniach, użycie przy zbieraniu lub analizie danych albo tworzeniu rycin w metodach.</li>\n<li><strong>AI nie jest źródłem do cytowania.</strong> Cytujesz oryginalne publikacje, a nie odpowiedź modelu.</li>\n</ul>\n<p>Szczegóły różnią się między czasopismami, zwłaszcza co do obrazów generowanych przez AI, których wiele wydawnictw nie dopuszcza. Przed wysłaniem pracy zawsze przeczytaj „instrukcję dla autorów” wybranego czasopisma.</p>\n<h3>Gotowe zdania</h3>\n<p><strong>Pomoc w redakcji językowej (podziękowania):</strong></p>\n<blockquote><p>During the preparation of this work the authors used [narzędzie, wersja] to improve the language and readability of the manuscript. After using this tool, the authors reviewed and edited the content as needed and take full responsibility for the content of the publication.</p></blockquote>\n<p><strong>Pomoc w analizie danych (metody):</strong></p>\n<blockquote><p>[Narzędzie, wersja] was used to generate and debug R code for the statistical analysis. All code was reviewed and run by the authors, and the results were verified against [opis weryfikacji, np. independent calculation].</p></blockquote>\n<p><strong>Brak użycia:</strong></p>\n<blockquote><p>No generative artificial intelligence tools were used in the preparation of this manuscript.</p></blockquote>\n<p>Zapisuj na bieżąco, do czego i w której wersji użyłeś narzędzia. Po pół roku pracy nad artykułem trudno to odtworzyć.</p>\n<h3>Zrób to sam</h3>\n<p>Otwórz instrukcję dla autorów czasopisma, do którego najczęściej wysyłasz prace, i znajdź sekcję o AI. Sprawdź: gdzie trzeba opisać użycie AI i czy dopuszczają obrazy generowane przez AI.</p>"
+    }
+   ]
+  },
+  {
+   "title": "Zakończenie",
+   "lessons": [
+    {
+     "id": "03-01",
+     "title": "Gdzie bym uważał i co dalej",
+     "type": "video",
+     "duration": 90,
+     "html": "<p><strong>[WIDEO: Piotr, 1–2 min — „Gdzie bym uważał”: osobista opinia i własne wpadki]</strong></p>\n<h3>Pięć nawyków z tego kursu</h3>\n<ol>\n<li>Zanim zaufasz odpowiedzi, zapytaj: skąd model to wie?</li>\n<li>Nie wklejaj tego, czego nie wysłałbyś e-mailem obcej firmie.</li>\n<li>Każdy odnośnik sprawdzasz: istnieje, dane się zgadzają, popiera tezę.</li>\n<li>Za każde zdanie odpowiadasz Ty, nie narzędzie.</li>\n<li>Zapisujesz, do czego użyłeś AI, i ujawniasz to w pracy.</li>\n</ol>\n<h3>Co dalej</h3>\n<p>Kolejne kursy z serii (każdy 15–25 minut): analiza danych z AI, własny asystent naukowy, szukanie literatury, czytanie i ocena artykułów, przegląd systematyczny z LLM, pisanie i publikacja.</p>"
+    },
+    {
+     "id": "03-02",
+     "title": "Quiz",
+     "type": "quiz",
+     "quiz": [
+      {
+       "prompt": "<p>Model językowy bez dostępu do wyszukiwania ani plików podaje Ci liczbę z badania. Co to oznacza?</p>",
+       "multi": false,
+       "choices": [
+        {
+         "text": "<p>Liczba pochodzi z pamięci modelu i trzeba ją sprawdzić w źródle.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>Liczba jest pewna, bo model był trenowany na artykułach naukowych.</p>",
+         "ok": false
+        },
+        {
+         "text": "<p>Liczba jest pewna, jeśli model podał też odnośnik.</p>",
+         "ok": false
+        }
+       ],
+       "why": "<p>Bez dostępu do źródeł model odtwarza to, co wydaje mu się prawdopodobne. Odnośnik też może być zmyślony.</p>"
+      },
+      {
+       "prompt": "<p>Które z poniższych NIE powinny trafić do publicznego czatu AI bez umowy instytucji z dostawcą?</p>",
+       "multi": true,
+       "choices": [
+        {
+         "text": "<p>Opis przypadku pacjenta z datą przyjęcia, rzadkim rozpoznaniem i miejscowością.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>Manuskrypt, który recenzujesz dla czasopisma.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>Streszczenie opublikowanego artykułu.</p>",
+         "ok": false
+        },
+        {
+         "text": "<p>Twój własny akapit do poprawy językowej, bez danych wrażliwych.</p>",
+         "ok": false
+        }
+       ],
+       "why": "<p>Dane zdrowotne pozwalające zidentyfikować osobę i poufne teksty recenzowane nie powinny trafiać do zewnętrznych narzędzi.</p>"
+      },
+      {
+       "prompt": "<p>Który błąd w odnośniku jest najtrudniejszy do wykrycia?</p>",
+       "multi": false,
+       "choices": [
+        {
+         "text": "<p>Artykuł istnieje, ale nie mówi tego, co twierdzi model.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>Artykuł nie istnieje.</p>",
+         "ok": false
+        },
+        {
+         "text": "<p>Błędny rok publikacji.</p>",
+         "ok": false
+        }
+       ],
+       "why": "<p>Prawdziwy artykuł przechodzi szybką kontrolę DOI. Dopiero lektura streszczenia pokazuje, że nie popiera tezy.</p>"
+      },
+      {
+       "prompt": "<p>Zgodnie z zaleceniami ICMJE:</p>",
+       "multi": true,
+       "choices": [
+        {
+         "text": "<p>narzędzie AI może być współautorem, jeśli napisało dużą część tekstu.</p>",
+         "ok": false
+        },
+        {
+         "text": "<p>użycie AI do pomocy w pisaniu ujawnia się w liście do redakcji i w pracy.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>odpowiedź modelu można zacytować jako źródło.</p>",
+         "ok": false
+        },
+        {
+         "text": "<p>autor odpowiada za treść wygenerowaną z pomocą AI.</p>",
+         "ok": true
+        }
+       ],
+       "why": "<p>AI nie spełnia kryteriów autorstwa i nie jest źródłem do cytowania; odpowiedzialność i obowiązek ujawnienia spoczywają na autorach.</p>"
+      },
+      {
+       "prompt": "<p>Najlepszy sposób, żeby ocenić, ile możesz ufać odnośnikom z Twojego modelu, to:</p>",
+       "multi": false,
+       "choices": [
+        {
+         "text": "<p>własny test: kilka odnośników z Twojej dziedziny, każdy sprawdzony.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>odsetek zmyślonych cytowań z badania z 2023 r.</p>",
+         "ok": false
+        },
+        {
+         "text": "<p>zapytać model, czy jego odnośniki są prawdziwe.</p>",
+         "ok": false
+        }
+       ],
+       "why": "<p>Modele szybko się zmieniają; własny test na aktualnej wersji jest bardziej miarodajny niż starsze badania, a model nie oceni wiarygodnie sam siebie.</p>"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
