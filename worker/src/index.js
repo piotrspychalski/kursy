@@ -8,7 +8,8 @@
 //   POST /api/kup            {produkt, wroc}    → adres Stripe Checkout (kurs, pakiet, abonament)
 //   POST /api/kupiono        {s}                → po powrocie z Checkout: przyznaje dostęp i od razu loguje
 //   POST /api/konto/portal   {wroc}             → Stripe Customer Portal (abonament, faktury)
-//   POST /api/konto/zgody    {newsletter, marketing} → zmiana zgód (osobne, niezależne od konta)
+//   POST /api/konto/zgody    {newsletter}       → zmiana zgody na newsletter (jedna, niezależna od konta)
+//   POST /api/konto/odstap   {zakup, potwierdz: true} → odstąpienie od umowy (konsultacje przed upływem 14 dni, bez odbytych spotkań)
 //   POST /api/konto/usun     {potwierdz: true}  → usunięcie konta; aktywny abonament jest od razu anulowany w Stripe
 //   GET  /api/tresc/<kurs>                      → płatne lekcje (html, quiz, pliki) + podpisane filmy Bunny
 //   GET  /api/plik/<kurs>/img|pliki/<nazwa>?x=&p= → obrazek/załącznik płatnej lekcji (KV/R2, podpisany link)
@@ -113,7 +114,9 @@ const wszystkieKursy = () => [...platne(), ...zLogowaniem()];
 function podsumowanie(email, rek) {
   return { email, kursy: wszystkieKursy().filter(s => maDostep(rek, s)),
     wszystkie: rek.wszystkie ? { do: rek.wszystkie.do || null, aktywny: pakietAktywny(rek.wszystkie) } : null,
-    zgody: { newsletter: !!(rek.zgody.newsletter && rek.zgody.newsletter.tak), marketing: !!(rek.zgody.marketing && rek.zgody.marketing.tak) },
+    zgody: { newsletter: !!(rek.zgody.newsletter && rek.zgody.newsletter.tak) },
+    regulamin: rek.regulamin ? rek.regulamin.wersja : null,
+    odstapienie: doOdstapienia(rek),
     abonament: rek.abonament ? { status: rek.abonament.status, do: rek.abonament.do, aktywny: abonamentAktywny(rek.abonament),
       nazwa: (produkt(rek.abonament.produkt) || {}).nazwa || null, kursy: kursyAbonamentu(rek.abonament) } : null,
     konsultacje: rek.konsultacje ? { kupione: rek.konsultacje.kupione, wykorzystane: rek.konsultacje.wykorzystane,
@@ -196,7 +199,8 @@ async function przyznaj(env, sesja) {
   const md = sesja.metadata || {};
   rek.zakupy[sesja.id] = { produkt: p.id, nazwa: p.nazwa, kwota: sesja.amount_total ?? p.cena, waluta: sesja.currency || p.waluta, kiedy: od,
     do: p.rodzaj === 'pakiet' && !(p.kursy && !p.dni) ? rek.wszystkie.do : null, abonament: p.rodzaj === 'abonament' ? p.interwal : null,
-    zgoda14: md.zgoda_14dni || null, konsultacje: p.konsultacje || 0, zgodaUsluga: md.zgoda_usluga || null };
+    zgoda14: md.zgoda_14dni || null, konsultacje: p.konsultacje || 0, zgodaUsluga: md.zgoda_usluga || null, regulamin: md.regulamin || null };
+  if (md.regulamin && (!rek.regulamin || rek.regulamin.wersja !== md.regulamin)) rek.regulamin = { wersja: md.regulamin, data: new Date(od * 1000).toISOString(), zrodlo: 'zakup' };
   // Konsultacja dołączona do pakietu treści to bezpłatny dodatek (nie część ceny), więc bez pola 14 dni dla usługi
   if (p.rodzaj !== 'usluga') rek.zakupy[sesja.id].gratis = !!p.konsultacje;
   await zapisz(env, email, rek);
@@ -244,6 +248,28 @@ export function trescPotwierdzenia(env, z) {
 export function zalacznikiUmowy(env) {
   return [['Regulamin-House-of-EBM.pdf', env.REGULAMIN_PDF], ['Formularz-odstapienia-od-umowy.pdf', env.FORMULARZ_PDF]]
     .filter(([, url]) => url).map(([filename, path]) => ({ filename, path }));
+}
+// Zakupy, od których można jeszcze odstąpić w Koncie: sama usługa (konsultacje), mniej niż 14 dni od zakupu,
+// żadne spotkanie z tej puli się nie odbyło. Treści cyfrowe: prawo wygasa z rozpoczęciem dostępu (pole 14 dni).
+export function doOdstapienia(rek) {
+  const k = rek.konsultacje, zostalo = k ? k.kupione - k.wykorzystane : 0;
+  return Object.entries(rek.zakupy || {}).filter(([, z]) => {
+    const p = produkt(z.produkt);
+    return p && p.rodzaj === 'usluga' && !z.odstapiono && teraz() - z.kiedy < 14 * DZIEN && z.konsultacje > 0 && zostalo >= z.konsultacje;
+  }).map(([id, z]) => ({ id, nazwa: z.nazwa, kwota: z.kwota, waluta: z.waluta, kiedy: z.kiedy }));
+}
+export function trescOdstapienia(env, z) {
+  const data = d => new Date(d * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' });
+  return { subject: 'Otrzymaliśmy odstąpienie od umowy – House of EBM',
+    text: [`Otrzymaliśmy ${data(z.odstapiono)} Twoje oświadczenie o odstąpieniu od umowy: ${z.nazwa}, zawartej ${data(z.kiedy)}. Konsultacje z tego zakupu zostały anulowane. Zwrócimy ${zlote(z.kwota, z.waluta)} tą samą metodą płatności najpóźniej w ciągu 14 dni od otrzymania oświadczenia.`,
+      '', `Sprzedawca: ${env.SPRZEDAWCA || 'House of EBM'}`, 'Kontakt: info@houseofebm.com'].join('\n') };
+}
+async function potwierdzenieOdstapienia(env, email, id, z) {
+  const m = trescOdstapienia(env, z), klucz = await kluczResend(env);
+  if (!klucz) { console.log('odstąpienie (brak klucza Resend):', email, id); return; }
+  await mail(env, klucz, email, m.subject, m.text);
+  await mail(env, klucz, 'info@houseofebm.com', `Odstąpienie od umowy: ${email}`,
+    `${email} odstąpił(a) od umowy: ${z.nazwa}, ${zlote(z.kwota, z.waluta)}.\nZakup w Stripe: ${id}\nZwróć pieniądze w Stripe (Płatności → ta płatność → Zwrot) najpóźniej w ciągu 14 dni.`);
 }
 async function potwierdzenieZakupu(env, email, z) {
   const m = trescPotwierdzenia(env, z);
@@ -404,11 +430,17 @@ const cialo = async req => { try { return await req.json(); } catch (e) { throw 
 
 // Zgody przy rejestracji/logowaniu: osobne, domyślnie niezaznaczone; zapisujemy tylko wyrażone (z datą i źródłem).
 // Brak pola przy logowaniu niczego nie cofa; cofnięcie: /api/konto/zgody.
-const zgodyZ = z => { const o = {}; for (const k of ['newsletter', 'marketing']) if (z && z[k] === true) o[k] = true; return Object.keys(o).length ? o : undefined; };
-async function zapiszZgody(env, email, z, skad) {
-  if (!z || !Object.keys(z).length) return;
-  const rek = await wczytaj(env, email);
-  for (const [k, tak] of Object.entries(z)) if (!rek.zgody[k] || rek.zgody[k].tak !== tak) rek.zgody[k] = { tak, kiedy: new Date().toISOString(), skad };
+// Jedna zgoda (newsletter; obejmuje informacje handlowe, art. 398 PKE) z wersją tekstu zgody.
+// Regulamin: wymagana akceptacja przy logowaniu i zakupie; zapisujemy wersję, datę i źródło (po zmianie Regulaminu prosimy ponownie).
+const ZGODA_WERSJA = '2026-12-13';
+export const wersjaRegulaminu = env => env.REGULAMIN_WERSJA || '2026-12-13';
+const zgodyZ = z => z && z.newsletter === true ? { newsletter: true } : undefined;
+function wymagajRegulaminu(env, b) { if (!b || b.regulamin !== wersjaRegulaminu(env)) throw new Blad(400, 'brak_regulaminu'); }
+async function zapiszZgody(env, email, z, skad, regulamin) {
+  if ((!z || !Object.keys(z).length) && !regulamin) return;
+  const rek = await wczytaj(env, email), kiedy = new Date().toISOString();
+  for (const [k, tak] of Object.entries(z || {})) if (!rek.zgody[k] || rek.zgody[k].tak !== tak) rek.zgody[k] = { tak, kiedy, skad, wersja: ZGODA_WERSJA };
+  if (regulamin && (!rek.regulamin || rek.regulamin.wersja !== regulamin)) rek.regulamin = { wersja: regulamin, data: kiedy, zrodlo: skad };
   await zapisz(env, email, rek);
 }
 
@@ -436,16 +468,17 @@ async function obsluz(req, env) {
     const lista = [];
     for (const [rodzaj, z] of [['kurs', PRODUKTY.produkty], ['pakiet', PRODUKTY.pakiety], ['abonament', PRODUKTY.abonamenty], ['usluga', PRODUKTY.uslugi]])
       for (const klucz of Object.keys(z || {})) { const p = produkt(`${rodzaj}:${klucz}`); if (p) lista.push({ id: p.id, rodzaj, kurs: rodzaj === 'kurs' ? klucz : null, nazwa: p.nazwa, cena: p.cena, waluta: p.waluta, interwal: p.interwal || null, dni: p.dni || null, kursy: p.kursy || null, konsultacje: p.konsultacje || null }); }
-    return json({ produkty: lista, google: env.GOOGLE_CLIENT_ID || null, sprzedaz: !sprzedazWstrzymana(req.headers.get('Origin')) });
+    return json({ produkty: lista, google: env.GOOGLE_CLIENT_ID || null, regulamin: wersjaRegulaminu(env), sprzedaz: !sprzedazWstrzymana(req.headers.get('Origin')) });
   }
 
   if (s === '/api/zaloguj' && M === 'POST') {
     const b = await cialo(req), email = normEmail(b.email), wroc = adresPowrotu(env, b.wroc);
     if (!okEmail(email)) throw new Blad(400, 'zly_email');
+    wymagajRegulaminu(env, b);
     const lim = 'lim:' + email, ile = +(await env.DOSTEP.get(lim)) || 0;
     if (ile >= LINKOW_NA_GODZ) throw new Blad(429, 'za_duzo');
     await env.DOSTEP.put(lim, String(ile + 1), { expirationTtl: 3600 });
-    const t = await podpisz(env, { t: 'link', e: email, x: teraz() + LINK_S, z: zgodyZ(b.zgody) });
+    const t = await podpisz(env, { t: 'link', e: email, x: teraz() + LINK_S, z: zgodyZ(b.zgody), r: b.regulamin });
     const link = `${wroc}?zaloguj=${encodeURIComponent(t)}${b.hash && /^#\/[\w\-/]*$/.test(b.hash) ? b.hash : ''}`;
     await wyslijLink(env, email, link);
     return json(env.DEV === '1' ? { ok: true, link } : { ok: true });
@@ -453,20 +486,22 @@ async function obsluz(req, env) {
   if (s === '/api/zaloguj/link' && M === 'POST') {
     const d = await sprawdzToken(env, (await cialo(req)).t, 'link');
     if (!d) throw new Blad(401, 'link_niewazny');
-    await zapiszZgody(env, d.e, d.z, 'link');
+    await zapiszZgody(env, d.e, d.z, 'link', d.r);
     return json(await sesja(env, d.e));
   }
   if (s === '/api/zaloguj/google' && M === 'POST') {
-    const b = await cialo(req), email = await sprawdzGoogle(env, b.credential);
+    const b = await cialo(req);
+    wymagajRegulaminu(env, b);
+    const email = await sprawdzGoogle(env, b.credential);
     if (!email) throw new Blad(401, 'google');
-    await zapiszZgody(env, email, zgodyZ(b.zgody), 'google');
+    await zapiszZgody(env, email, zgodyZ(b.zgody), 'google', b.regulamin);
     return json(await sesja(env, email));
   }
   if (s === '/api/konto/zgody' && M === 'POST') {
-    // Zmiana zgód z okna konta: obie wartości jawnie (cofnięcie zgody tak samo łatwe jak jej wyrażenie)
+    // Zmiana zgody z okna konta: wartość jawnie (cofnięcie zgody tak samo łatwe jak jej wyrażenie)
     const email = await zalogowany(env, req), b = await cialo(req);
     const z = {};
-    for (const k of ['newsletter', 'marketing']) if (typeof b[k] === 'boolean') z[k] = b[k];
+    if (typeof b.newsletter === 'boolean') z.newsletter = b.newsletter;
     await zapiszZgody(env, email, z, 'konto');
     return json(podsumowanie(email, await wczytaj(env, email)));
   }
@@ -479,6 +514,7 @@ async function obsluz(req, env) {
     const b = await cialo(req), p = produkt(b.produkt), wroc = adresPowrotu(env, b.wroc);
     if (sprzedazWstrzymana(new URL(wroc).origin) || sprzedazWstrzymana(req.headers.get('Origin'))) throw new Blad(503, 'sprzedaz_wkrotce');
     if (!p) throw new Blad(400, 'zly_produkt');
+    wymagajRegulaminu(env, b);
     // Treść cyfrowa dostępna od razu: kupujący musi wyraźnie zażądać dostępu przed upływem 14 dni (pole na stronie przed kasą).
     // Sama usługa (konsultacje) to nie treść cyfrowa: osobne, dobrowolne pole zgodaUsluga (żądanie usługi przed upływem 14 dni).
     const usluga = p.rodzaj === 'usluga';
@@ -494,7 +530,7 @@ async function obsluz(req, env) {
       line_items: { 0: { price_data: cena, quantity: 1 } },
       success_url: `${wroc}?kupiono={CHECKOUT_SESSION_ID}${powrot}`,
       cancel_url: `${wroc}${powrot}`,
-      metadata: { produkt: p.id, ...(usluga ? {} : { zgoda_14dni: new Date().toISOString() }), ...(zgUsl ? { zgoda_usluga: zgUsl } : {}) },
+      metadata: { produkt: p.id, regulamin: b.regulamin, ...(usluga ? {} : { zgoda_14dni: new Date().toISOString() }), ...(zgUsl ? { zgoda_usluga: zgUsl } : {}) },
       custom_text: { submit: { message: 'Klikając „Zapłać”, składasz zamówienie z obowiązkiem zapłaty.'
         + (usluga ? ' Termin konsultacji ustalimy e-mailem.' : ' Dostęp do kursu zaczyna się od razu po zapłacie, zgodnie z Twoim żądaniem złożonym na stronie. Prawo odstąpienia od umowy wygasa z chwilą rozpoczęcia dostępu.')
         + (!usluga && p.konsultacje ? ` W Pakiecie bezpłatnie dodajemy ${p.konsultacje} h konsultacji; termin ustalimy e-mailem.` : '')
@@ -530,6 +566,20 @@ async function obsluz(req, env) {
     return json({ url: p.url });
   }
 
+  if (s === '/api/konto/odstap' && M === 'POST') {
+    // Odstąpienie od umowy z Konta (dyrektywa 2023/2673): konsultacje kupione mniej niż 14 dni temu, bez odbytych spotkań.
+    // Zwrot pieniędzy robi właściciel w Stripe (dostaje e-mail z numerem zakupu); kupujący dostaje potwierdzenie.
+    const email = await zalogowany(env, req), b = await cialo(req);
+    if (b.potwierdz !== true) throw new Blad(400, 'brak_potwierdzenia');
+    const rek = await wczytaj(env, email), id = String(b.zakup || '');
+    if (!doOdstapienia(rek).some(x => x.id === id)) throw new Blad(400, 'nie_mozna_odstapic');
+    const z = rek.zakupy[id];
+    z.odstapiono = teraz();
+    rek.konsultacje.kupione -= z.konsultacje;
+    await zapisz(env, email, rek);
+    try { await potwierdzenieOdstapienia(env, email, id, z); } catch (e) { console.error('odstąpienie', email, e.message); }
+    return json(podsumowanie(email, rek));
+  }
   if (s === '/api/konto/usun' && M === 'POST') {
     // Usunięcie konta: najpierw anulowanie abonamentu w Stripe (bez dalszych opłat), potem dane dostępu
     const email = await zalogowany(env, req);

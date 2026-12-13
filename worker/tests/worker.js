@@ -14,7 +14,7 @@ const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.t
 for (const f of ['index.js', 'certyfikaty.js', 'admin.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore', env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), TRESC_WYJSCIE: TMP } });
 const PRODUKTY = JSON.parse(fs.readFileSync(path.join(FX, 'produkty.json'), 'utf8'));
-const { default: worker, podpisz, sprawdzToken, sprawdzPodpisStripe, sprawdzGoogle, maDostep, produkt } = await import(path.join(TMP, 'index.js'));
+const { default: worker, podpisz, sprawdzToken, sprawdzPodpisStripe, sprawdzGoogle, maDostep, produkt, doOdstapienia } = await import(path.join(TMP, 'index.js'));
 const { default: TRESC } = await import(path.join(TMP, 'tresc.gen.js'));
 const PLIKI_R2 = fs.readFileSync(path.join(TMP, 'pliki.txt'), 'utf8').trim().split('\n').map(x => x.split('\t')[1]);
 const KURS = 'test-platny';
@@ -52,8 +52,10 @@ globalThis.fetch = async (u, o = {}) => {
   throw new Error('nieoczekiwany fetch ' + u);
 };
 
-const zapytanie = (env, metoda, sciezka, cialo, nagl = {}) => worker.fetch(new Request('https://kursy-dostep.test' + sciezka, {
-  method: metoda, headers: { Origin: SITE, 'Content-Type': 'application/json', ...nagl }, body: cialo == null ? undefined : typeof cialo === 'string' ? cialo : JSON.stringify(cialo) }), env);
+// Logowanie i zakup wymagają akceptacji Regulaminu: testy dodają aktualną wersję, chyba że ciało ma własne pole „regulamin”
+const zRegulaminem = (sciezka, c) => c && typeof c === 'object' && !('regulamin' in c) && /^\/api\/(zaloguj(\/google)?|kup)$/.test(sciezka) ? { ...c, regulamin: '2026-12-13' } : c;
+const zapytanie = (env, metoda, sciezka, cialo, nagl = {}) => (cialo = zRegulaminem(sciezka, cialo), worker.fetch(new Request('https://kursy-dostep.test' + sciezka, {
+  method: metoda, headers: { Origin: SITE, 'Content-Type': 'application/json', ...nagl }, body: cialo == null ? undefined : typeof cialo === 'string' ? cialo : JSON.stringify(cialo) }), env));
 const zJson = async r => ({ status: r.status, d: await r.json(), r });
 const bearer = s => ({ Authorization: 'Bearer ' + s });
 
@@ -354,21 +356,42 @@ test('potwierdzenie zakupu e-mailem: raz, z oświadczeniem o 14 dniach', async (
   assert.ok(rek.zakupy.cs_test_m.zgoda14);
 });
 
-test('zgody: osobne, niezaznaczone domyślnie, zapisane z datą; cofnięcie z konta', async () => {
+test('zgody: jedna (newsletter), niezaznaczona domyślnie, zapisana z datą i wersją; cofnięcie z konta', async () => {
   const env = srodowisko();
   const bez = await zaloguj(env, 'z1@example.com');
-  assert.deepEqual(bez.zgody, { newsletter: false, marketing: false });
-  const { d } = await zJson(await zapytanie(env, 'POST', '/api/zaloguj', { email: 'z2@example.com', wroc: SITE + '/kursy/', zgody: { newsletter: true, marketing: 'tak' } }));
+  assert.deepEqual(bez.zgody, { newsletter: false });
+  const { d } = await zJson(await zapytanie(env, 'POST', '/api/zaloguj', { email: 'z2@example.com', wroc: SITE + '/kursy/', zgody: { newsletter: true, marketing: true } }));
   const s = (await zJson(await zapytanie(env, 'POST', '/api/zaloguj/link', { t: new URL(d.link).searchParams.get('zaloguj') }))).d;
-  assert.deepEqual(s.zgody, { newsletter: true, marketing: false }, 'tylko jawne true');
+  assert.deepEqual(s.zgody, { newsletter: true });
   const rek = await env.DOSTEP.get('u:z2@example.com', 'json');
   assert.equal(rek.zgody.newsletter.skad, 'link');
+  assert.equal(rek.zgody.newsletter.wersja, '2026-12-13');
+  assert.equal(rek.zgody.marketing, undefined, 'drugiej zgody już nie ma');
   assert.match(rek.zgody.newsletter.kiedy, /^\d{4}-/);
   const po = (await zJson(await zapytanie(env, 'POST', '/api/konto/zgody', { newsletter: false }, bearer(s.sesja)))).d;
-  assert.deepEqual(po.zgody, { newsletter: false, marketing: false });
+  assert.deepEqual(po.zgody, { newsletter: false });
   // Ponowne logowanie bez zaznaczenia niczego nie zmienia
   await zaloguj(env, 'z2@example.com');
   assert.equal((await env.DOSTEP.get('u:z2@example.com', 'json')).zgody.newsletter.tak, false);
+});
+
+test('Regulamin: wymagana akceptacja aktualnej wersji przy logowaniu i zakupie; wersja zapisana na koncie i w zakupie', async () => {
+  const env = srodowisko();
+  for (const regulamin of [undefined, null, '2020-01-01']) {
+    const r = await zJson(await zapytanie(env, 'POST', '/api/zaloguj', { email: 'r@example.com', wroc: SITE + '/kursy/', regulamin }));
+    assert.equal(r.status, 400); assert.equal(r.d.blad, 'brak_regulaminu');
+  }
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/zaloguj/google', { credential: 'x', regulamin: null }))).d.blad, 'brak_regulaminu');
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, regulamin: null }))).d.blad, 'brak_regulaminu');
+  const s = await zaloguj(env, 'r@example.com');
+  assert.equal(s.regulamin, '2026-12-13');
+  const rek = await env.DOSTEP.get('u:r@example.com', 'json');
+  assert.equal(rek.regulamin.wersja, '2026-12-13'); assert.equal(rek.regulamin.zrodlo, 'link'); assert.match(rek.regulamin.data, /^\d{4}-/);
+  assert.equal((await zJson(await zapytanie(env, 'GET', '/api/produkty'))).d.regulamin, '2026-12-13');
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true });
+  const kasa = zadania.find(z => /checkout\/sessions$/.test(z.u));
+  assert.equal(new URLSearchParams(kasa.o.body).get('metadata[regulamin]'), '2026-12-13');
 });
 
 const webhook = async (env, ev) => { const c = JSON.stringify(ev); return zapytanie(env, 'POST', '/api/stripe/webhook', c, { 'Stripe-Signature': await podpisStripe('whsec_test', c) }); };
@@ -577,6 +600,35 @@ test('klucz testowy Stripe: na houseofebm.com bez kasy, na podglądzie lokalnym 
   assert.equal(k.status, 200, JSON.stringify(k.d));
   ({ d } = await zJson(await zapytanie(srodowisko(), 'GET', '/api/produkty')));
   assert.equal(d.sprzedaz, true, 'klucz live: sprzedaż na żywej stronie');
+});
+
+test('odstąpienie od umowy w Koncie: konsultacje do 14 dni i bez odbytych spotkań; e-mail do kupującego i właściciela', async () => {
+  const env = srodowisko({ RESEND_KEY: 're_test' });
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_o1', amount_total: 39900, currency: 'pln', metadata: { produkt: 'usluga:konsultacja' }, customer_details: { email: 'o@example.com' } }) } });
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_o2', metadata: { produkt: 'pakiet:rok', zgoda_14dni: new Date().toISOString() }, customer_details: { email: 'o@example.com' } }) } });
+  const s = await zaloguj(env, 'o@example.com');
+  assert.deepEqual(s.odstapienie.map(x => x.id), ['cs_test_o1'], 'treść cyfrowa (pakiet) bez odstąpienia');
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/konto/odstap', { zakup: 'cs_test_o1' }, bearer(s.sesja)))).d.blad, 'brak_potwierdzenia');
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/konto/odstap', { zakup: 'cs_test_o2', potwierdz: true }, bearer(s.sesja)))).d.blad, 'nie_mozna_odstapic');
+  zadania = [];
+  const r = await zJson(await zapytanie(env, 'POST', '/api/konto/odstap', { zakup: 'cs_test_o1', potwierdz: true }, bearer(s.sesja)));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.d.odstapienie, []);
+  assert.equal(r.d.konsultacje.kupione, 1, 'zostaje konsultacja z pakietu');
+  const m = zadania.filter(z => z.u.includes('resend')).map(z => JSON.parse(z.o.body));
+  assert.deepEqual(m.map(x => x.to[0]), ['o@example.com', 'info@houseofebm.com']);
+  assert.equal(m[0].subject, 'Otrzymaliśmy odstąpienie od umowy – House of EBM');
+  assert.match(m[0].text, /Zwrócimy 399,00 zł tą samą metodą płatności najpóźniej w ciągu 14 dni/);
+  assert.match(m[1].text, /cs_test_o1/);
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/konto/odstap', { zakup: 'cs_test_o1', potwierdz: true }, bearer(s.sesja)))).d.blad, 'nie_mozna_odstapic', 'drugi raz nie');
+  // Po 14 dniach albo po odbytym spotkaniu: bez przycisku
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_o3', amount_total: 39900, currency: 'pln', metadata: { produkt: 'usluga:konsultacja' }, customer_details: { email: 'o@example.com' } }) } });
+  const rek = await env.DOSTEP.get('u:o@example.com', 'json');
+  assert.equal(doOdstapienia(rek).length, 1);
+  rek.konsultacje.wykorzystane = 2;
+  assert.equal(doOdstapienia(rek).length, 0, 'spotkanie odbyte');
+  rek.konsultacje.wykorzystane = 0; rek.zakupy.cs_test_o3.kiedy -= 15 * 86400;
+  assert.equal(doOdstapienia(rek).length, 0, 'po 14 dniach');
 });
 
 for (const [nazwa, f] of testy) {

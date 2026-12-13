@@ -33,8 +33,10 @@ globalThis.fetch = async (u, o = {}) => {
   if (String(u) === 'https://api.resend.com/emails') { maile.push(JSON.parse(o.body)); return new Response('{"id":"x"}', { status: 200 }); }
   throw new Error('nieoczekiwany fetch ' + u);
 };
-const zapytanie = (env, metoda, sciezka, cialo, nagl = {}) => worker.fetch(new Request('https://kursy-dostep.test' + sciezka, {
-  method: metoda, headers: { Origin: SITE, 'Content-Type': 'application/json', ...nagl }, body: cialo == null ? undefined : JSON.stringify(cialo) }), env);
+// Logowanie i zakup wymagają akceptacji Regulaminu: testy dodają aktualną wersję, chyba że ciało ma własne pole „regulamin”
+const zRegulaminem = (sciezka, c) => c && typeof c === 'object' && !('regulamin' in c) && /^\/api\/(zaloguj(\/google)?|kup)$/.test(sciezka) ? { ...c, regulamin: '2026-12-13' } : c;
+const zapytanie = (env, metoda, sciezka, cialo, nagl = {}) => (cialo = zRegulaminem(sciezka, cialo), worker.fetch(new Request('https://kursy-dostep.test' + sciezka, {
+  method: metoda, headers: { Origin: SITE, 'Content-Type': 'application/json', ...nagl }, body: cialo == null ? undefined : JSON.stringify(cialo) }), env));
 const zJson = async r => ({ status: r.status, d: await r.json() });
 async function zaloguj(env, email) {
   const { d } = await zJson(await zapytanie(env, 'POST', '/api/zaloguj', { email, wroc: SITE + '/kursy/' }));
