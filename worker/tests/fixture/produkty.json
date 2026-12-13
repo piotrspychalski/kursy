@@ -28,7 +28,8 @@
    "nazwa": "Wszystkie kursy – 12 miesięcy",
    "cena": 39900,
    "waluta": "pln",
-   "dni": 365
+   "dni": 365,
+   "konsultacje": 1
   },
   "sciezka": {
    "nazwa": "Ścieżka testowa",
@@ -64,5 +65,24 @@
  },
  "logowanie": [
   "test-logowanie"
- ]
+ ],
+ "uslugi": {
+  "konsultacja": {
+   "nazwa": "Konsultacja 1 h",
+   "cena": 39900,
+   "waluta": "pln",
+   "konsultacje": 1
+  },
+  "konsultacje-5": {
+   "nazwa": "Pakiet 5 konsultacji",
+   "cena": 149900,
+   "waluta": "pln",
+   "konsultacje": 5
+  },
+  "bez-liczby": {
+   "nazwa": "Zła usługa",
+   "cena": 100,
+   "waluta": "pln"
+  }
+ }
 }
