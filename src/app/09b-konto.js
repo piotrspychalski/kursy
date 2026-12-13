@@ -290,7 +290,8 @@ const KONTO = (() => {
   if (typeof document.createElement !== 'function') return { blokada, otworz: otworzKonto, konsultacje: otworzKonsultacje, api, stan: () => stan, maDostep };
   const css = document.createElement('style');
   css.textContent = `
-  .k-btn{margin-left:auto;font:500 13px/1 var(--sans);color:var(--ink);white-space:nowrap;max-width:40vw;overflow:hidden;text-overflow:ellipsis}
+  .k-btn{margin-left:auto;display:inline-flex;align-items:center;min-height:40px;font:500 13px/1 var(--sans);color:var(--ink);white-space:nowrap;max-width:40vw;overflow:hidden;text-overflow:ellipsis}
+  /* iPhone przybliża stronę przy fokusie na polu < 16px; pasek: cel dotyku min. 40px */
   .k-oferta{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
   .k-oferta .btn{text-align:left}
   .k-zakup{border:1px solid var(--hair);background:var(--sheet);padding:18px 20px;margin:22px 0}
@@ -299,7 +300,7 @@ const KONTO = (() => {
   .k-h{font-size:17px;margin:22px 0 6px}
   .k-login label{display:block;font-size:14px;color:var(--muted);margin-bottom:6px}
   .k-wiersz{display:flex;gap:8px;flex-wrap:wrap}
-  .k-wiersz input{flex:1 1 220px;font:16px var(--sans);padding:9px 11px;border:1px solid var(--hair);background:#fff;color:var(--ink-2)}
+  .k-wiersz input,.k-login input[type=email]{flex:1 1 220px;font:400 16px/1.4 var(--sans);padding:9px 11px;border:1px solid var(--hair);background:#fff;color:var(--ink-2)}
   .k-wiersz input:focus{outline:2px solid var(--ink);outline-offset:1px}
   .k-info{font-size:14px;margin-top:10px}
   .k-google{margin-top:14px}.k-google>span{display:block;font-size:13px;color:var(--muted);margin-bottom:8px}
