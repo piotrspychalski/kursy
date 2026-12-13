@@ -128,13 +128,16 @@ for (const slug of slugs) {
 
 // Licznik GoatCountera (content/site.json "goatcounter": kod strony, np. "houseofebm") — bez ciasteczek, bez danych osobowych.
 // Liczy adres bez ?zapytania (tam bywa link logowania albo numer certyfikatu); w kursach także #/kurs/lekcja, przy każdej zmianie.
+// Skrypt licznika jest nasz (src/publiczne/gc.js, kopia count.js z GoatCountera bez wysyłania ?zapytania) — obcy skrypt na tej
+// domenie miałby dostęp do sesji w localStorage. Odnośnik z własnej strony (referrer) nie jest wysyłany.
 // Panel /admin/ nie ma licznika. Statystyki czyta panel /admin/ przez Workera (sekret GOATCOUNTER_TOKEN).
 const licznik = h => {
   if (!site.goatcounter) return h;
   if (!/^[a-z0-9-]+$/.test(site.goatcounter)) stop('content/site.json — zły kod "goatcounter"');
-  const js = `<script>window.goatcounter={path:function(){return location.pathname+(/^#\\/[\\w\\-/]*$/.test(location.hash)?location.hash:'')}};` +
+  const js = `<script>window.goatcounter={path:function(){return location.pathname+(/^#\\/[\\w\\-/]*$/.test(location.hash)?location.hash:'')},` +
+    `referrer:function(r){try{return new URL(r).host===location.host?'':r}catch(e){return ''}}};` +
     `addEventListener('hashchange',function(){window.goatcounter.count&&window.goatcounter.count({path:window.goatcounter.path()})})</script>` +
-    `<script data-goatcounter="https://${site.goatcounter}.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>`;
+    `<script data-goatcounter="https://${site.goatcounter}.goatcounter.com/count" async src="/gc.js"></script>`;
   if (!h.includes('</head>')) stop('brak </head> dla licznika');
   return h.replace('</head>', js + '\n</head>');
 };

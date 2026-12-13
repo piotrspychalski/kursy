@@ -24,7 +24,8 @@
 // bez tego pola — wszystkie płatne. Pakiet z "kursy" i bez "dni" przyznaje te kursy bezterminowo (jak zakup osobno).
 // Usługi (cennik: „uslugi”, np. konsultacje) i pakiety z polem "konsultacje": n dodają prawo do n konsultacji 1 h;
 // zużycie odnotowuje właściciel narzędziem tools/konsultacje.cjs. Usługa ma własne pole o 14 dniach (zgodaUsluga).
-// Dane w KV (DOSTEP): u:<email> = {konto:{utworzone,ostatnio}, kursy:{slug:{od,zrodlo,do?,przez?}} (zrodlo "admin" = nadany ręcznie), wszystkie, abonament:{id,status,do,produkt,kursy}, klient,
+// Dane w KV (DOSTEP): k:<email> = konto (metadane u/o: założone, ostatnie logowanie); g:<email> = dostęp nadany w /admin/
+// {kursy:{slug:{od,do,przez}}, zmiany}; u:<email> = {kursy:{slug:{od,zrodlo}}, wszystkie, abonament:{id,status,do,produkt,kursy}, klient,
 //                     konsultacje:{kupione, wykorzystane, zakupy:[{zrodlo,ile,kiedy}], wizyty:[{kiedy,opis}]}}
 //                     sub:<id subskrypcji> = email · lim:<email> = licznik wysłanych linków
 //                     plik:<slug>/img|pliki/<nazwa> = obrazek/załącznik płatnej lekcji (tools/wyslij_pliki.sh)
@@ -81,8 +82,23 @@ function adresPowrotu(env, wroc) {
 
 // ── uprawnienia
 const pusty = () => ({ kursy: {}, wszystkie: null, abonament: null, klient: null, zakupy: {}, zgody: {}, konsultacje: null });
-async function wczytaj(env, email) { return { ...pusty(), ...((await env.DOSTEP.get('u:' + email, 'json')) || {}) }; }
-async function zapisz(env, email, rek) { await env.DOSTEP.put('u:' + email, JSON.stringify(rek)); }
+// Dostęp nadany ręcznie w /admin/ leży osobno (g:<email>), żeby panel nigdy nie nadpisał zakupów zapisanych w tym samym
+// czasie przez Stripe (KV nie ma transakcji). wczytaj() dokłada go jako rek.reczne, zapisz() go nie zapisuje do u:.
+async function wczytaj(env, email) {
+  const [u, g] = await Promise.all([env.DOSTEP.get('u:' + email, 'json'), env.DOSTEP.get('g:' + email, 'json')]);
+  return { ...pusty(), ...(u || {}), reczne: (g && g.kursy) || {} };
+}
+// Metadane u:<email> (skrót dla listy w /admin/ bez czytania każdego rekordu): kursy kupione, pakiet, abonament, zakupy
+function skrot(r) {
+  const z = Object.values(r.zakupy || {}), a = r.abonament;
+  return { k: Object.keys(r.kursy || {}).filter(sl => r.kursy[sl].zrodlo !== 'admin'),
+    w: r.wszystkie ? r.wszystkie.do || 0 : -1, a: a ? { s: a.status || null, d: a.do || null, k: kursyAbonamentu(a) } : null,
+    z: z.length, s: z.reduce((x, y) => x + (y.kwota || 0), 0), p: z.length ? Math.min(...z.map(y => y.kiedy || 0)) : null };
+}
+async function zapisz(env, email, rek) {
+  const { reczne, ...r } = rek;
+  await env.DOSTEP.put('u:' + email, JSON.stringify(r), { metadata: skrot(r) });
+}
 // Abonament: opłacony okres (+1 dzień zapasu na webhook). Nieudana płatność (past_due): dostęp do 14 dni po terminie,
 // w tym czasie Stripe ponawia próby; potem abonament wygasa (ustawienie w Stripe: anuluj po ostatniej próbie, 14 dni).
 const ZWLOKA_S = 14 * DZIEN;
@@ -105,7 +121,7 @@ const abonamentDaje = (a, slug) => abonamentAktywny(a) && (() => { const k = kur
 export function maDostep(rek, slug) {
   if (zLogowaniem().includes(slug)) return !!rek;
   if (!platne().includes(slug)) return true;
-  return !!rek && !!(kursAktywny(rek.kursy[slug]) || pakietAktywny(rek.wszystkie) || abonamentDaje(rek.abonament, slug));
+  return !!rek && !!(kursAktywny(rek.kursy[slug]) || kursAktywny(rek.reczne && rek.reczne[slug]) || pakietAktywny(rek.wszystkie) || abonamentDaje(rek.abonament, slug));
 }
 // Płatny dostęp do czegokolwiek (kupiony kurs, aktywny pakiet albo abonament): warunek certyfikatu kursu bezpłatnego
 // (przez maDostep, więc obejmuje każdą formę zakupu: kurs, pakiet, ścieżkę, abonament)
@@ -419,11 +435,14 @@ async function zalogowany(env, req) {
   if (!d) throw new Blad(401, 'niezalogowany');
   return d.e;
 }
-// Każde logowanie zapisuje konto (data założenia i ostatniego logowania), żeby było widać je w panelu /admin/
+// Każde logowanie zapisuje k:<email> (metadane: u = założone, o = ostatnie logowanie), żeby konto było widać w /admin/.
+// Osobny klucz, nie u:<email> — logowanie nie może nadpisać zakupu zapisanego chwilę wcześniej. Błąd zapisu nie blokuje logowania.
 async function sesja(env, email) {
   const rek = await wczytaj(env, email), t = teraz();
-  rek.konto = { utworzone: (rek.konto && rek.konto.utworzone) || t, ostatnio: t };
-  await zapisz(env, email, rek);
+  try {
+    const k = await env.DOSTEP.getWithMetadata('k:' + email);
+    await env.DOSTEP.put('k:' + email, '', { metadata: { u: (k.metadata && k.metadata.u) || (rek.konto && rek.konto.utworzone) || t, o: t } });
+  } catch (e) { console.error('konto', e && e.message); }
   return { sesja: await podpisz(env, { t: 'sesja', e: email, x: teraz() + SESJA_S }), ...podsumowanie(email, rek) };
 }
 const cialo = async req => { try { return await req.json(); } catch (e) { throw new Blad(400, 'zly_json'); } };
@@ -588,7 +607,7 @@ async function obsluz(req, env) {
     if (a && a.id && !['canceled', 'incomplete_expired'].includes(a.status)) await stripe(env, 'DELETE', 'subscriptions/' + a.id);
     if (a && a.id) await env.DOSTEP.delete('sub:' + a.id);
     await usunDaneKursanta(env, email, rek); // postęp nauki; wydane certyfikaty zostają (Polityka 3.4)
-    await env.DOSTEP.delete('u:' + email);
+    for (const k of ['u:', 'k:', 'g:']) await env.DOSTEP.delete(k + email);
     return json({ ok: true });
   }
 
@@ -598,7 +617,7 @@ async function obsluz(req, env) {
     if (!maDostep(await wczytaj(env, email), mt[1])) throw new Blad(403, 'brak_dostepu');
     return json(await trescKursu(env, mt[1], url.origin));
   }
-  const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, zLogowaniem });
+  const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje });
   if (adm) return adm;
   const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep,
     adresWeryfikacji: (e, nr) => `${e.ADRES_CERTYFIKATU || 'https://houseofebm.com/certyfikat/'}?nr=${nr}`,

@@ -29,9 +29,10 @@ const teraz = () => Math.floor(Date.now() / 1000);
 
 // ── atrapy
 function kv() {
-  const m = new Map();
-  return { m, async get(k, typ) { const v = m.get(k); return v == null ? null : typ === 'json' ? JSON.parse(v) : typ === 'arrayBuffer' ? new TextEncoder().encode(v).buffer : v; }, async put(k, v) { m.set(k, v); }, async delete(k) { m.delete(k); },
-    async list({ prefix = '' } = {}) { return { keys: [...m.keys()].filter(k => k.startsWith(prefix)).sort().map(name => ({ name })), list_complete: true }; } };
+  const m = new Map(), meta = new Map();
+  return { m, async get(k, typ) { const v = m.get(k); return v == null ? null : typ === 'json' ? JSON.parse(v) : typ === 'arrayBuffer' ? new TextEncoder().encode(v).buffer : v; }, async put(k, v, op) { m.set(k, v); if (op && op.metadata) meta.set(k, op.metadata); else meta.delete(k); }, async delete(k) { m.delete(k); meta.delete(k); },
+    async getWithMetadata(k, typ) { const v = m.get(k); return { value: v == null ? null : typ === 'json' ? JSON.parse(v) : v, metadata: meta.get(k) || null }; },
+    async list({ prefix = '' } = {}) { return { keys: [...m.keys()].filter(k => k.startsWith(prefix)).sort().map(name => meta.has(name) ? { name, metadata: meta.get(name) } : { name }), list_complete: true }; } };
 }
 function r2(pliki) { return { async get(k) { return pliki[k] ? { body: pliki[k] } : null; } }; }
 const SITE = 'https://houseofebm.com';
@@ -516,55 +517,74 @@ test('konsultacje: usługa bez pola 14 dni treści, dobrowolne pole usługi, pra
   assert.ok(!d.produkty.find(x => x.id === 'usluga:bez-liczby'));
 });
 
-test('panel /admin/: tylko ADMINI; lista kont, ręczny dostęp do kursu (z terminem), odebranie, zakup go zastępuje', async () => {
+test('panel /admin/: tylko ADMINI; lista kont, ręczny dostęp do kursu (z terminem), odebranie; zakup obok', async () => {
   const env = srodowisko({ ADMINI: 'Szef@Example.com, inny@example.com' });
   const kursant = await zaloguj(env, 'kursant@example.com');
   const szef = await zaloguj(env, 'szef@example.com');
+  // kolejne logowanie nie przepisuje u:<email> (tam są zakupy), tylko k:<email> z datami
+  const przed = env.DOSTEP.m.get('u:kursant@example.com');
+  await zaloguj(env, 'kursant@example.com');
+  assert.equal(env.DOSTEP.m.get('u:kursant@example.com'), przed);
+  assert.ok(env.DOSTEP.m.has('k:kursant@example.com'));
   // zwykły użytkownik i niezalogowany nie mają wstępu
   assert.equal((await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(kursant.sesja))).status, 403);
   assert.equal((await zapytanie(env, 'GET', '/api/admin/uczestnicy')).status, 401);
-  // logowanie zakłada konto, więc darmowe konto widać na liście
   let { status, d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(szef.sesja)));
   assert.equal(status, 200);
   const u = d.uczestnicy.find(x => x.email === 'kursant@example.com');
   assert.ok(u && u.utworzone > 0 && u.ostatnio > 0);
   assert.deepEqual(u.dostep, {});
   assert.ok(d.kursy.some(k => k.slug === KURS && k.platny));
-  // nadanie dostępu do kursu płatnego
+  assert.equal(d.obcieto, false);
   const nadaj = async (cialo, kto = szef) => zJson(await zapytanie(env, 'POST', '/api/admin/dostep', cialo, bearer(kto.sesja)));
   assert.equal((await nadaj({ email: 'kursant@example.com', kurs: 'test-logowanie', akcja: 'nadaj' })).status, 400); // tylko płatne
   assert.equal((await nadaj({ email: 'kursant@example.com', kurs: KURS, akcja: 'nadaj' }, kursant)).status, 403);
-  assert.equal((await nadaj({ email: 'kursant@example.com', kurs: KURS, akcja: 'nadaj', do: '2001-01-01' })).status, 400);
+  for (const zla of ['2001-01-01', '2099-02-30', '2099', '2099-1-1', '2099-12-31T00:00'])
+    assert.equal((await nadaj({ email: 'kursant@example.com', kurs: KURS, akcja: 'nadaj', do: zla })).status, 400, zla);
   assert.equal((await nadaj({ email: 'kursant@example.com', kurs: KURS, akcja: 'nadaj' })).status, 200);
+  assert.equal(env.DOSTEP.m.get('u:kursant@example.com'), przed, 'panel nie pisze do u:');
   assert.equal((await zapytanie(env, 'GET', '/api/tresc/' + KURS, null, bearer(kursant.sesja))).status, 200);
   ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(szef.sesja))));
   assert.equal(d.uczestnicy.find(x => x.email === 'kursant@example.com').dostep[KURS], 'admin');
   ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnik?email=kursant@example.com', null, bearer(szef.sesja))));
   assert.equal(d.dostep[KURS].zrodlo, 'admin');
+  assert.ok(d.konto.utworzone > 0);
   assert.equal(d.zmiany[0].akcja, 'nadaj');
   assert.equal(d.zmiany[0].kto, 'szef@example.com');
   // dostęp z terminem, który minął, już nie działa
-  const rek = JSON.parse(env.DOSTEP.m.get('u:kursant@example.com'));
-  rek.kursy[KURS].do = teraz() - 10; env.DOSTEP.m.set('u:kursant@example.com', JSON.stringify(rek));
+  const g = JSON.parse(env.DOSTEP.m.get('g:kursant@example.com'));
+  g.kursy[KURS].do = teraz() - 10; env.DOSTEP.m.set('g:kursant@example.com', JSON.stringify(g));
   assert.equal((await zapytanie(env, 'GET', '/api/tresc/' + KURS, null, bearer(kursant.sesja))).status, 403);
   // odebranie
   assert.equal((await nadaj({ email: 'kursant@example.com', kurs: KURS, akcja: 'nadaj', do: '2099-12-31' })).status, 200);
   assert.equal((await nadaj({ email: 'kursant@example.com', kurs: KURS, akcja: 'odbierz' })).status, 200);
   assert.equal((await zapytanie(env, 'GET', '/api/tresc/' + KURS, null, bearer(kursant.sesja))).status, 403);
   assert.equal((await nadaj({ email: 'kursant@example.com', kurs: KURS, akcja: 'odbierz' })).status, 409);
-  // nadanie komuś, kto jeszcze się nie logował, zakłada mu konto
+  // nadanie komuś, kto jeszcze się nie logował: widać go na liście
   assert.equal((await nadaj({ email: 'Nowy@Example.com', kurs: KURS, akcja: 'nadaj', do: '2099-12-31' })).status, 200);
   ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(szef.sesja))));
-  assert.ok(d.uczestnicy.some(x => x.email === 'nowy@example.com'));
-  // zakup zastępuje ręczny dostęp z terminem dostępem bezterminowym; kupionego panel nie odbiera
+  assert.equal(d.uczestnicy.find(x => x.email === 'nowy@example.com').dostep[KURS], 'admin');
+  // zakup nie rusza ręcznego wpisu i odwrotnie; lista bierze zakup z metadanych u: (bez czytania rekordu)
   stripeOdp['checkout/sessions/cs_test_abc'] = sesjaCheckout({ customer_details: { email: 'nowy@example.com' } });
-  const k = await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_abc' }));
-  assert.equal(k.status, 200);
-  const r2 = JSON.parse(env.DOSTEP.m.get('u:nowy@example.com'));
-  assert.equal(r2.kursy[KURS].zrodlo, 'cs_test_abc');
-  assert.ok(!r2.kursy[KURS].do);
-  assert.equal((await nadaj({ email: 'nowy@example.com', kurs: KURS, akcja: 'odbierz' })).status, 409);
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_abc' }))).status, 200);
+  assert.equal(JSON.parse(env.DOSTEP.m.get('u:nowy@example.com')).kursy[KURS].zrodlo, 'cs_test_abc');
+  ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(szef.sesja))));
+  const nowy = d.uczestnicy.find(x => x.email === 'nowy@example.com');
+  assert.equal(nowy.dostep[KURS], 'zakup');
+  assert.equal(nowy.zakupow, 1);
   assert.equal((await nadaj({ email: 'nowy@example.com', kurs: KURS, akcja: 'nadaj' })).status, 409);
+  assert.equal((await nadaj({ email: 'nowy@example.com', kurs: KURS, akcja: 'odbierz' })).status, 200); // ręczny znika, zakup zostaje
+  const s2 = await zaloguj(env, 'nowy@example.com');
+  assert.equal((await zapytanie(env, 'GET', '/api/tresc/' + KURS, null, bearer(s2.sesja))).status, 200);
+  // stary zapis (ręczny dostęp w u:.kursy) działa i daje się odebrać
+  await env.DOSTEP.put('u:stary@example.com', JSON.stringify({ kursy: { [KURS]: { od: 1, zrodlo: 'admin', przez: 'szef@example.com', do: null } }, zakupy: {}, zgody: {} }));
+  ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(szef.sesja))));
+  assert.equal(d.uczestnicy.find(x => x.email === 'stary@example.com').dostep[KURS], 'admin');
+  assert.equal((await nadaj({ email: 'stary@example.com', kurs: KURS, akcja: 'odbierz' })).status, 200);
+  assert.ok(!JSON.parse(env.DOSTEP.m.get('u:stary@example.com')).kursy[KURS]);
+  // usunięcie konta kasuje też k: i g:
+  assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(s2.sesja))).status, 200);
+  for (const p of ['u:', 'k:', 'g:']) assert.ok(!env.DOSTEP.m.has(p + 'nowy@example.com'), p);
 });
 
 test('panel /admin/: ruch z GoatCountera tylko przez Workera, tylko /stats/, klucz nie wychodzi do przeglądarki', async () => {
@@ -583,6 +603,9 @@ test('panel /admin/: ruch z GoatCountera tylko przez Workera, tylko /stats/, klu
     assert.equal(pytanie.o.headers.Authorization, 'Bearer gc-klucz');
     assert.ok(!JSON.stringify([...r.headers]).includes('gc-klucz'));
     assert.equal((await zapytanie(env, 'GET', '/api/admin/ruch/sites', null, bearer(szef.sesja))).status, 404);
+    // zły klucz GoatCountera: 502, nie 401 (401 wylogowałby admina)
+    globalThis.fetch = async () => new Response('{}', { status: 401 });
+    assert.equal((await zapytanie(env, 'GET', '/api/admin/ruch/stats/total', null, bearer(szef.sesja))).status, 502);
   } finally { globalThis.fetch = stary; }
 });
 

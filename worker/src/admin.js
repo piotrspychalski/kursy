@@ -4,8 +4,10 @@
 //   GET  /api/admin/uczestnik?email=        → szczegóły: dostęp, zakupy, postęp w każdym kursie, certyfikaty, zmiany
 //   POST /api/admin/dostep {email, kurs, akcja: "nadaj"|"odbierz", do?: "RRRR-MM-DD"} → ręczny dostęp do kursu płatnego
 //   GET  /api/admin/ruch/<ścieżka API>      → statystyki GoatCountera (tylko odczyt /stats/…; klucz GOATCOUNTER_TOKEN)
-// Ręczny dostęp: u:<email>.kursy[slug] = {od, zrodlo: "admin", przez, do} (do = null: bezterminowo). Każda zmiana
-// trafia do u:<email>.zmiany (kto, kiedy, co). Odebranie usuwa tylko dostęp nadany ręcznie — zakupionego nie rusza.
+// Klucze KV: k:<email> = konto (metadane u = założone, o = ostatnie logowanie; zapisuje logowanie w index.js);
+// g:<email> = {kursy: {slug: {od, do, przez}}, zmiany: [...]} — dostęp nadany tutaj (do = null: bezterminowo).
+// Panel pisze tylko do g:<email> (metadane: {slug: do}), nigdy do u:<email> z zakupami — bez ryzyka nadpisania zakupu.
+// Odebranie usuwa tylko dostęp nadany ręcznie — zakupionego nie rusza. Lista czyta metadane z list(), nie każdy rekord.
 import { PROGRAM } from './tresc.gen.js';
 import { stanKursu } from './certyfikaty.js';
 
@@ -13,27 +15,41 @@ const teraz = () => Math.floor(Date.now() / 1000);
 const normEmail = e => String(e || '').trim().toLowerCase();
 const okEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 254;
 export const admini = env => String(env.ADMINI || '').split(',').map(normEmail).filter(Boolean);
+const LIMIT_KLUCZY = 20000;   // na prefiks; powyżej lista mówi „obcięto”
+const LIMIT_ODCZYTOW = 300;   // stare rekordy u: bez metadanych czytane pojedynczo (Worker: 1000 operacji KV na zapytanie)
 
-async function wszystkieKlucze(env, prefix, limit = 5000) {
+async function klucze(env, prefix) {
   const out = [];
-  let cursor;
+  let cursor, obcieto = false;
   do {
     const r = await env.DOSTEP.list({ prefix, cursor, limit: 1000 });
-    for (const k of r.keys) out.push(k.name);
+    out.push(...r.keys);
     cursor = r.list_complete ? null : r.cursor;
-  } while (cursor && out.length < limit);
-  return out;
+    if (cursor && out.length >= LIMIT_KLUCZY) { obcieto = true; break; }
+  } while (cursor);
+  return { keys: out, obcieto };
 }
+// Rekord „jak z wczytaj()” z metadanych u: i g: (tylko pola potrzebne do maDostep)
+const zeSkrotu = (m, reczne) => ({
+  kursy: Object.fromEntries((m.k || []).map(sl => [sl, { od: 1 }])),
+  wszystkie: m.w === -1 ? null : { do: m.w || null },
+  abonament: m.a ? { status: m.a.s, do: m.a.d, kursy: m.a.k === null ? undefined : m.a.k } : null,
+  reczne });
+const aktywny = k => !!k && (!k.do || k.do > teraz());
+// Stare wpisy (przed 14.12.2026) trzymały ręczny dostęp w u:<email>.kursy ze zrodlo "admin"
+const recznyDostep = (rek, slug) => (rek.reczne && rek.reczne[slug]) || (rek.kursy[slug] && rek.kursy[slug].zrodlo === 'admin' ? rek.kursy[slug] : null);
 
-const zrodloDostepu = (rek, slug, h) => {
+function zrodloDostepu(rek, slug, h) {
   const k = rek.kursy[slug];
-  if (k && (!k.do || k.do > teraz())) return k.zrodlo === 'admin' ? 'admin' : 'zakup';
+  if (aktywny(k) && k.zrodlo !== 'admin') return 'zakup';
+  if (aktywny(recznyDostep(rek, slug))) return 'admin';
   if (!h.maDostep(rek, slug)) return null;
   if (h.zLogowaniem().includes(slug) || !h.platne().includes(slug)) return 'bezpłatny';
-  return rek.abonament && rek.abonament.status ? 'abonament' : 'pakiet';
-};
+  if (h.pakietAktywny(rek.wszystkie)) return 'pakiet';
+  return h.abonamentDaje(rek.abonament, slug) ? 'abonament' : null;
+}
 
-// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, zLogowaniem}
+// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje}
 export async function obsluzAdmin(req, env, s, M, h) {
   if (!s.startsWith('/api/admin/')) return null;
   const ja = await h.zalogowany(env, req);
@@ -41,27 +57,44 @@ export async function obsluzAdmin(req, env, s, M, h) {
   const kursy = [...h.platne(), ...h.zLogowaniem()];
 
   if (s === '/api/admin/uczestnicy' && M === 'GET') {
-    const [konta, postepy] = await Promise.all([wszystkieKlucze(env, 'u:'), wszystkieKlucze(env, 'p:')]);
+    const [K, U, G, P] = await Promise.all(['k:', 'u:', 'g:', 'p:'].map(p => klucze(env, p)));
+    const konta = {}, ja2 = e => (konta[e] = konta[e] || { email: e });
+    for (const k of K.keys) { const u = ja2(k.name.slice(2)), m = k.metadata || {}; u.utworzone = m.u || null; u.ostatnio = m.o || null; }
+    const reczne = {};
+    for (const k of G.keys) { const e = k.name.slice(2); ja2(e); reczne[e] = Object.fromEntries(Object.entries(k.metadata || {}).map(([sl, d]) => [sl, { do: d }])); }
     const zPostepem = {};
-    for (const k of postepy) { const [, email, slug] = /^p:(.+):([a-z0-9-]+)$/.exec(k) || []; if (email) (zPostepem[email] = zPostepem[email] || []).push(slug); }
-    const lista = await Promise.all(konta.map(async k => {
-      const email = k.slice(2), rek = await h.wczytaj(env, email);
-      const dostep = {};
+    for (const k of P.keys) { const [, e, sl] = /^p:(.+):([a-z0-9-]+)$/.exec(k.name) || []; if (e) (zPostepem[e] = zPostepem[e] || []).push(sl); }
+    let odczytow = 0, bezDanych = 0;
+    for (const k of U.keys) {
+      const e = k.name.slice(2), u = ja2(e);
+      let rek;
+      if (k.metadata && k.metadata.k) rek = zeSkrotu(k.metadata, reczne[e] || {});
+      else if (odczytow < LIMIT_ODCZYTOW) { odczytow++; rek = await h.wczytaj(env, e); }
+      else { bezDanych++; continue; }
+      const m = k.metadata && k.metadata.k ? k.metadata : null, zakupy = m ? null : Object.values(rek.zakupy || {});
+      u.rek = rek;
+      u.zakupow = m ? m.z : zakupy.length;
+      u.wydano = m ? m.s : zakupy.reduce((a, z) => a + (z.kwota || 0), 0);
+      const pierwszy = m ? m.p : (zakupy.length ? Math.min(...zakupy.map(z => z.kiedy || 0)) : null);
+      u.utworzone = u.utworzone || (rek.konto && rek.konto.utworzone) || pierwszy || null;
+      u.ostatnio = u.ostatnio || (rek.konto && rek.konto.ostatnio) || null;
+    }
+    const lista = Object.values(konta).map(u => {
+      const rek = u.rek || { ...zeSkrotu({ w: -1 }, reczne[u.email] || {}) }, dostep = {};
       for (const sl of kursy) { const z = zrodloDostepu(rek, sl, h); if (z && z !== 'bezpłatny') dostep[sl] = z; }
-      const zakupy = Object.values(rek.zakupy || {});
-      return { email, utworzone: (rek.konto && rek.konto.utworzone) || Math.min(...zakupy.map(z => z.kiedy), Infinity) || null,
-        ostatnio: (rek.konto && rek.konto.ostatnio) || null, dostep, postep: zPostepem[email] || [],
-        zakupow: zakupy.length, wydano: zakupy.reduce((a, z) => a + (z.kwota || 0), 0), certyfikaty: Object.keys(rek.certyfikaty || {}) };
-    }));
-    for (const u of lista) if (u.utworzone === Infinity) u.utworzone = null;
+      return { email: u.email, utworzone: u.utworzone || null, ostatnio: u.ostatnio || null, dostep, postep: zPostepem[u.email] || [],
+        zakupow: u.zakupow || 0, wydano: u.wydano || 0 };
+    });
     const wszystkie = [...new Set([...kursy, ...Object.keys(PROGRAM)])];
-    return h.json({ kursy: wszystkie.map(sl => ({ slug: sl, tytul: (PROGRAM[sl] && PROGRAM[sl].tytul) || sl, platny: h.platne().includes(sl) })), uczestnicy: lista });
+    return h.json({ kursy: wszystkie.map(sl => ({ slug: sl, tytul: (PROGRAM[sl] && PROGRAM[sl].tytul) || sl, platny: h.platne().includes(sl) })),
+      uczestnicy: lista, obcieto: K.obcieto || U.obcieto || G.obcieto || P.obcieto || bezDanych > 0 });
   }
 
   if (s === '/api/admin/uczestnik' && M === 'GET') {
     const email = normEmail(new URL(req.url).searchParams.get('email'));
     if (!okEmail(email)) throw new h.Blad(400, 'zly_email');
-    const rek = await h.wczytaj(env, email);
+    const [rek, k, u, g] = await Promise.all([h.wczytaj(env, email), env.DOSTEP.getWithMetadata('k:' + email),
+      env.DOSTEP.get('u:' + email), env.DOSTEP.get('g:' + email, 'json')]);
     const postep = {};
     for (const sl of Object.keys(PROGRAM)) {
       const p = await env.DOSTEP.get(`p:${email}:${sl}`, 'json');
@@ -69,32 +102,47 @@ export async function obsluzAdmin(req, env, s, M, h) {
         ostatnio: Math.max(0, ...Object.values(p.done || {})) || null, tytul: PROGRAM[sl].tytul };
     }
     const dostep = {};
-    for (const sl of kursy) dostep[sl] = { zrodlo: zrodloDostepu(rek, sl, h), reczny: rek.kursy[sl] && rek.kursy[sl].zrodlo === 'admin' ? rek.kursy[sl] : null };
-    return h.json({ email, istnieje: !!(await env.DOSTEP.get('u:' + email)), konto: rek.konto || null, dostep, postep,
+    for (const sl of kursy) dostep[sl] = { zrodlo: zrodloDostepu(rek, sl, h), reczny: recznyDostep(rek, sl) };
+    const km = (k && k.metadata) || {};
+    const konto = km.u || rek.konto ? { utworzone: km.u || (rek.konto && rek.konto.utworzone) || null, ostatnio: km.o || (rek.konto && rek.konto.ostatnio) || null } : null;
+    return h.json({ email, istnieje: !!(k && k.value !== null) || !!u || !!g, konto, dostep, postep,
       zakupy: Object.entries(rek.zakupy || {}).map(([id, z]) => ({ id, ...z })).sort((a, b) => b.kiedy - a.kiedy),
       wszystkie: rek.wszystkie, abonament: rek.abonament, konsultacje: rek.konsultacje, certyfikaty: rek.certyfikaty || {},
-      zgody: rek.zgody || {}, zmiany: (rek.zmiany || []).slice(-50).reverse() });
+      zgody: rek.zgody || {}, zmiany: [...((g && g.zmiany) || []), ...(rek.zmiany || [])].sort((a, b) => b.kiedy - a.kiedy).slice(0, 50) });
   }
 
   if (s === '/api/admin/dostep' && M === 'POST') {
     const b = await h.cialo(req), email = normEmail(b.email), slug = String(b.kurs || '');
     if (!okEmail(email)) throw new h.Blad(400, 'zly_email');
     if (!h.platne().includes(slug)) throw new h.Blad(400, 'zly_kurs');
-    const rek = await h.wczytaj(env, email), t = teraz();
+    const [rek, gStary] = await Promise.all([h.wczytaj(env, email), env.DOSTEP.get('g:' + email, 'json')]);
+    const g = { kursy: {}, zmiany: [], ...(gStary || {}) }, t = teraz();
+    const kupiony = rek.kursy[slug] && rek.kursy[slug].zrodlo !== 'admin';
     if (b.akcja === 'nadaj') {
       let doKiedy = null;
-      if (b.do) { const d = Date.parse(String(b.do) + 'T23:59:59Z'); if (!(d > Date.now())) throw new h.Blad(400, 'zla_data'); doKiedy = Math.floor(d / 1000); }
-      const obecny = rek.kursy[slug];
-      if (obecny && obecny.zrodlo !== 'admin' && !obecny.do) throw new h.Blad(409, 'kupiony');
-      rek.kursy[slug] = { od: (obecny && obecny.od) || t, zrodlo: 'admin', przez: ja, do: doKiedy };
+      if (b.do) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(b.do)), d = m && new Date(Date.UTC(+m[1], m[2] - 1, +m[3], 23, 59, 59));
+        if (!d || d.toISOString().slice(0, 10) !== b.do || d <= Date.now()) throw new h.Blad(400, 'zla_data');
+        doKiedy = Math.floor(d / 1000);
+      }
+      if (kupiony) throw new h.Blad(409, 'kupiony');
+      const stary = recznyDostep(rek, slug);
+      g.kursy[slug] = { od: (stary && stary.od) || t, do: doKiedy, przez: ja };
     } else if (b.akcja === 'odbierz') {
-      if (!rek.kursy[slug] || rek.kursy[slug].zrodlo !== 'admin') throw new h.Blad(409, 'nie_reczny');
-      delete rek.kursy[slug];
+      const legacy = rek.kursy[slug] && rek.kursy[slug].zrodlo === 'admin';
+      if (!g.kursy[slug] && !legacy) throw new h.Blad(409, 'nie_reczny');
+      delete g.kursy[slug];
+      if (legacy) { // stary zapis w u: — usuwany świeżo przeczytanym rekordem, tylko to jedno pole
+        const u = await env.DOSTEP.getWithMetadata('u:' + email, 'json');
+        if (u.value && u.value.kursy && u.value.kursy[slug] && u.value.kursy[slug].zrodlo === 'admin') {
+          delete u.value.kursy[slug];
+          await env.DOSTEP.put('u:' + email, JSON.stringify(u.value), u.metadata ? { metadata: { ...u.metadata, k: (u.metadata.k || []).filter(x => x !== slug) } } : undefined);
+        }
+      }
     } else throw new h.Blad(400, 'zla_akcja');
-    rek.konto = rek.konto || { utworzone: t, ostatnio: null };
-    rek.zmiany = [...(rek.zmiany || []), { kiedy: t, kto: ja, akcja: b.akcja, kurs: slug, do: (rek.kursy[slug] && rek.kursy[slug].do) || null }].slice(-200);
-    await h.zapisz(env, email, rek);
-    return h.json({ ok: true, dostep: rek.kursy[slug] || null });
+    g.zmiany = [...g.zmiany, { kiedy: t, kto: ja, akcja: b.akcja, kurs: slug, do: (g.kursy[slug] && g.kursy[slug].do) || null }].slice(-200);
+    await env.DOSTEP.put('g:' + email, JSON.stringify(g), { metadata: Object.fromEntries(Object.entries(g.kursy).map(([sl, x]) => [sl, x.do || 0])) });
+    return h.json({ ok: true, dostep: g.kursy[slug] || null });
   }
 
   const mr = /^\/api\/admin\/ruch(\/stats\/[a-z]+(?:\/[\w.-]+)?)$/.exec(s);
@@ -103,6 +151,8 @@ export async function obsluzAdmin(req, env, s, M, h) {
     const u = new URL(`https://${env.GOATCOUNTER_SITE || 'houseofebm'}.goatcounter.com/api/v0${mr[1]}`);
     u.search = new URL(req.url).search;
     const r = await fetch(u, { headers: { Authorization: 'Bearer ' + env.GOATCOUNTER_TOKEN, 'Content-Type': 'application/json' } });
+    // 401/403 z GoatCountera to zły klucz Workera, nie wylogowanie admina (panel na 401 kasuje sesję)
+    if (r.status === 401 || r.status === 403) throw new h.Blad(502, 'goatcounter_klucz');
     return new Response(await r.text(), { status: r.status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
   throw new h.Blad(404, 'brak');
