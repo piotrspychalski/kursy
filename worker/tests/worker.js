@@ -30,7 +30,7 @@ const teraz = () => Math.floor(Date.now() / 1000);
 // ── atrapy
 function kv() {
   const m = new Map();
-  return { m, async get(k, typ) { const v = m.get(k); return v == null ? null : typ === 'json' ? JSON.parse(v) : typ === 'arrayBuffer' ? new TextEncoder().encode(v).buffer : v; }, async put(k, v) { m.set(k, v); } };
+  return { m, async get(k, typ) { const v = m.get(k); return v == null ? null : typ === 'json' ? JSON.parse(v) : typ === 'arrayBuffer' ? new TextEncoder().encode(v).buffer : v; }, async put(k, v) { m.set(k, v); }, async delete(k) { m.delete(k); } };
 }
 function r2(pliki) { return { async get(k) { return pliki[k] ? { body: pliki[k] } : null; } }; }
 const SITE = 'https://houseofebm.com';
@@ -94,6 +94,8 @@ test('prawdziwy cennik (worker/produkty.json): format wspólny z build.js', () =
   for (const s of P.platne) assert.ok(P.produkty[s] && P.produkty[s].cena > 0 && Array.isArray(P.podglad[s] || []), `cena i podgląd ${s}`);
   for (const [k, a] of Object.entries(P.abonamenty || {})) assert.ok(['month', 'year'].includes(a.interwal) && a.cena > 0, `abonament ${k}`);
   for (const [k, a] of Object.entries(P.pakiety || {})) assert.ok(a.cena > 0, `pakiet ${k}`);
+  for (const [k, a] of [...Object.entries(P.pakiety || {}), ...Object.entries(P.abonamenty || {})])
+    if (a.kursy) assert.ok(Array.isArray(a.kursy) && a.kursy.length && a.kursy.every(s => P.platne.includes(s)), `${k}: kursy tylko z „platne”`);
 });
 
 test('tokeny: podpis, typ, wygaśnięcie, podróbka', async () => {
@@ -360,6 +362,82 @@ test('zgody: osobne, niezaznaczone domyślnie, zapisane z datą; cofnięcie z ko
   // Ponowne logowanie bez zaznaczenia niczego nie zmienia
   await zaloguj(env, 'z2@example.com');
   assert.equal((await env.DOSTEP.get('u:z2@example.com', 'json')).zgody.newsletter.tak, false);
+});
+
+const webhook = async (env, ev) => { const c = JSON.stringify(ev); return zapytanie(env, 'POST', '/api/stripe/webhook', c, { 'Stripe-Signature': await podpisStripe('whsec_test', c) }); };
+const maileDo = () => zadania.filter(z => z.u.includes('resend')).map(z => JSON.parse(z.o.body));
+
+test('ścieżka jednorazowo: kursy ze ścieżki bezterminowo, cennik pokazuje ich listę', async () => {
+  const env = srodowisko();
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_sc', metadata: { produkt: 'pakiet:sciezka' }, customer_details: { email: 'sc@example.com' } }) } });
+  const rek = await env.DOSTEP.get('u:sc@example.com', 'json');
+  assert.ok(rek.kursy[KURS] && maDostep(rek, KURS));
+  assert.equal(rek.wszystkie, null, 'ścieżka nie daje „wszystkich kursów”');
+  assert.equal(rek.zakupy.cs_test_sc.do, null);
+  const { d } = await zJson(await zapytanie(env, 'GET', '/api/produkty'));
+  assert.deepEqual(d.produkty.find(x => x.id === 'pakiet:sciezka').kursy, [KURS]);
+  // Ścieżka z kursem spoza „platne” jest błędem cennika: nie do kupienia
+  assert.equal(produkt('pakiet:sciezka').kursy[0], KURS);
+});
+
+test('abonament ścieżki: tylko kartą, tylko kursy ścieżki, 14 dni na nieudaną płatność', async () => {
+  const env = srodowisko();
+  stripeOdp['checkout/sessions'] = { id: 'cs_test_2', url: 'https://checkout.stripe.com/x' };
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/kup', { produkt: 'abonament:sciezka', wroc: SITE + '/kursy/', zgoda14: true });
+  const g = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
+  assert.equal(g.get('mode'), 'subscription');
+  assert.equal(g.get('payment_method_types[0]'), 'card');
+  assert.equal(g.get('line_items[0][price_data][recurring][interval]'), 'month');
+  assert.match(g.get('custom_text[submit][message]'), /odnawia się automatycznie co miesiąc; anulujesz go w każdej chwili/);
+  const a = (status, d) => ({ kursy: {}, wszystkie: null, abonament: { status, do: teraz() + d * 86400, produkt: 'abonament:sciezka', kursy: [KURS] } });
+  assert.ok(maDostep(a('active', 10), KURS));
+  assert.ok(!maDostep({ kursy: {}, wszystkie: null, abonament: { status: 'active', do: teraz() + 9e5, kursy: ['inny-kurs'] } }, KURS), 'abonament innych kursów');
+  assert.ok(maDostep(a('past_due', -10), KURS), 'płatność ponawiana: dostęp do 14 dni');
+  assert.ok(!maDostep(a('past_due', -15), KURS), 'po 14 dniach bez zapłaty brak dostępu');
+  assert.ok(!maDostep(a('unpaid', 10), KURS));
+  assert.ok(!maDostep(a('canceled', 10), KURS));
+});
+
+test('abonament: e-mail przy każdym odnowieniu (raz) i przy nieudanej płatności', async () => {
+  const env = srodowisko({ RESEND_KEY: 're_test' });
+  await env.DOSTEP.put('sub:sub_9', 'ab@example.com');
+  await env.DOSTEP.put('u:ab@example.com', JSON.stringify({ kursy: {}, abonament: { id: 'sub_9', status: 'active', do: teraz() + 9e5, produkt: 'abonament:sciezka' }, zakupy: {}, zgody: {} }));
+  const inv = (o = {}) => ({ id: 'in_1', object: 'invoice', subscription: 'sub_9', billing_reason: 'subscription_cycle', amount_paid: 2900, amount_due: 2900, currency: 'pln',
+    hosted_invoice_url: 'https://invoice.stripe.com/i/x', lines: { data: [{ period: { start: teraz(), end: teraz() + 30 * 86400 } }] }, ...o });
+  zadania = [];
+  await webhook(env, { type: 'invoice.paid', data: { object: inv() } });
+  await webhook(env, { type: 'invoice.paid', data: { object: inv() } });
+  await webhook(env, { type: 'invoice.paid', data: { object: inv({ id: 'in_0', billing_reason: 'subscription_create' }) } });
+  let m = maileDo();
+  assert.equal(m.length, 1, 'jedno potwierdzenie mimo powtórzonego zdarzenia; pierwsza opłata ma e-mail o zakupie');
+  assert.equal(m[0].to[0], 'ab@example.com');
+  assert.match(m[0].subject, /Pobraliśmy opłatę za abonament: Ścieżka testowa – abonament/);
+  assert.match(m[0].text, /29,00 zł/);
+  assert.match(m[0].text, /Zarządzaj abonamentem/);
+  zadania = [];
+  await webhook(env, { type: 'invoice.payment_failed', data: { object: inv({ id: 'in_2' }) } });
+  m = maileDo();
+  assert.equal(m.length, 1);
+  assert.match(m[0].subject, /Nie udało się pobrać opłaty/);
+  assert.match(m[0].text, /14 dni/);
+});
+
+test('usunięcie konta: wymaga potwierdzenia, anuluje abonament w Stripe, kasuje dane dostępu', async () => {
+  const env = srodowisko();
+  const s = await zaloguj(env, 'us@example.com');
+  const rek = await env.DOSTEP.get('u:us@example.com', 'json');
+  await env.DOSTEP.put('u:us@example.com', JSON.stringify({ ...rek, abonament: { id: 'sub_u', status: 'active', do: teraz() + 9e5, produkt: 'abonament:sciezka' } }));
+  await env.DOSTEP.put('sub:sub_u', 'us@example.com');
+  stripeOdp['subscriptions/sub_u'] = { id: 'sub_u', status: 'canceled' };
+  assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', {}, bearer(s.sesja))).status, 400);
+  assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true })).status, 401);
+  zadania = [];
+  assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(s.sesja))).status, 200);
+  const z = zadania.find(x => x.u.endsWith('subscriptions/sub_u'));
+  assert.equal(z && z.o.method, 'DELETE', 'abonament anulowany od razu');
+  assert.equal(await env.DOSTEP.get('u:us@example.com'), null);
+  assert.equal(await env.DOSTEP.get('sub:sub_u'), null);
 });
 
 for (const [nazwa, f] of testy) {

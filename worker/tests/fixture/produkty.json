@@ -29,6 +29,14 @@
    "cena": 39900,
    "waluta": "pln",
    "dni": 365
+  },
+  "sciezka": {
+   "nazwa": "Ścieżka testowa",
+   "cena": 29900,
+   "waluta": "pln",
+   "kursy": [
+    "test-platny"
+   ]
   }
  },
  "abonamenty": {
@@ -43,6 +51,15 @@
    "cena": 39900,
    "waluta": "pln",
    "interwal": "year"
+  },
+  "sciezka": {
+   "nazwa": "Ścieżka testowa – abonament",
+   "cena": 2900,
+   "waluta": "pln",
+   "interwal": "month",
+   "kursy": [
+    "test-platny"
+   ]
   }
  },
  "logowanie": [

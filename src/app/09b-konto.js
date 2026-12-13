@@ -64,11 +64,16 @@ const KONTO = (() => {
     const p = (KATALOG.produkty || {})[slug];
     const rysuj = c => {
       const lista = c ? c.produkty : p ? [{ id: `kurs:${slug}`, rodzaj: 'kurs', kurs: slug, nazwa: p.nazwa, cena: p.cena, waluta: p.waluta }] : [];
-      const kurs = lista.find(x => x.rodzaj === 'kurs' && x.kurs === slug), pakiet = lista.find(x => x.rodzaj === 'pakiet');
-      const abo = lista.filter(x => x.rodzaj === 'abonament').sort((a, b) => a.cena - b.cena);
+      // Pakiety i abonamenty z listą „kursy” pokazujemy tylko przy kursach, które obejmują (np. Ścieżka EBM)
+      const obejmuje = x => !x.kursy || x.kursy.includes(slug);
+      const kurs = lista.find(x => x.rodzaj === 'kurs' && x.kurs === slug), pakiety = lista.filter(x => x.rodzaj === 'pakiet' && obejmuje(x));
+      const abo = lista.filter(x => x.rodzaj === 'abonament' && obejmuje(x)).sort((a, b) => a.cena - b.cena);
+      const ile = x => x.kursy ? `${x.kursy.length} ${x.kursy.length < 5 ? 'kursy' : 'kursów'}` : 'wszystkie kursy';
       el.innerHTML = (kurs ? `<button type="button" class="btn" data-kup="${esc(kurs.id)}">Kup kurs<small>${zl(kurs.cena, kurs.waluta)} · dostęp bez limitu czasu</small></button>` : '') +
-        (pakiet ? `<button type="button" class="btn jasny" data-kup="${esc(pakiet.id)}">Wszystkie kursy${pakiet.dni ? ` na ${pakiet.dni >= 360 ? `${Math.round(pakiet.dni / 365) * 12} miesięcy` : `${pakiet.dni} dni`}` : ''}<small>${zl(pakiet.cena, pakiet.waluta)} jednorazowo${pakiet.dni ? ', bez odnawiania' : ''}</small></button>` : '') +
-        abo.map(a => `<button type="button" class="btn jasny" data-kup="${esc(a.id)}">Abonament<small>${zl(a.cena, a.waluta)} / ${OKRES[a.interwal] || a.interwal} · wszystkie kursy</small></button>`).join('') +
+        pakiety.map(pakiet => pakiet.kursy
+          ? `<button type="button" class="btn jasny" data-kup="${esc(pakiet.id)}">${esc(pakiet.nazwa)}<small>${zl(pakiet.cena, pakiet.waluta)} jednorazowo · ${ile(pakiet)} bez limitu czasu</small></button>`
+          : `<button type="button" class="btn jasny" data-kup="${esc(pakiet.id)}">Wszystkie kursy${pakiet.dni ? ` na ${pakiet.dni >= 360 ? `${Math.round(pakiet.dni / 365) * 12} miesięcy` : `${pakiet.dni} dni`}` : ''}<small>${zl(pakiet.cena, pakiet.waluta)} jednorazowo${pakiet.dni ? ', bez odnawiania' : ''}</small></button>`).join('') +
+        abo.map(a => `<button type="button" class="btn jasny" data-kup="${esc(a.id)}">${esc(a.kursy ? a.nazwa : 'Abonament')}<small>${zl(a.cena, a.waluta)} / ${OKRES[a.interwal] || a.interwal} · ${ile(a)} · odnawia się automatycznie, anulujesz w każdej chwili · płatność kartą</small></button>`).join('') +
         `<label class="k-zgoda"><input type="checkbox"><span>Żądam rozpoczęcia dostępu do kursu przed upływem 14 dni od zawarcia umowy i przyjmuję do wiadomości, że z chwilą rozpoczęcia dostępu tracę prawo odstąpienia od umowy.</span></label>`;
       const zgoda = $('.k-zgoda input', el);
       zgoda.addEventListener('change', () => zgoda.closest('.k-zgoda').classList.toggle('brak', false));
@@ -192,14 +197,20 @@ const KONTO = (() => {
       const dostep = w ? [`Wszystkie kursy ${w.do ? `do ${new Date(w.do * 1000).toLocaleDateString('pl-PL')}` : '(bez limitu czasu)'}`] : tytul(stan.kursy || []);
       const z = stan.zgody || {};
       t.innerHTML = `<p><b>${esc(stan.email)}</b></p>
-        ${a ? `<p>Abonament: ${a.aktywny ? `aktywny${a.do ? `, opłacony do ${new Date(a.do * 1000).toLocaleDateString('pl-PL')}` : ''}` : 'nieaktywny'}</p>` : ''}
+        ${a ? `<p>${esc(a.nazwa || 'Abonament')}: ${a.aktywny ? `${a.status === 'past_due' ? 'płatność nieudana, ponawiamy' : 'aktywny'}${a.do ? `, opłacony do ${new Date(a.do * 1000).toLocaleDateString('pl-PL')}` : ''}` : 'nieaktywny'}</p>` : ''}
         <p>${dostep.length ? `Dostęp: ${dostep.map(esc).join(', ')}.` : 'Na tym adresie nie ma jeszcze kupionych kursów.'}</p>
         <fieldset class="k-zgody"><legend>Zgody (nieobowiązkowe, możesz je zmienić w każdej chwili)</legend>
           <label class="k-pole"><input type="checkbox" name="newsletter"${z.newsletter ? ' checked' : ''}><span>Newsletter House of EBM</span></label>
           <label class="k-pole"><input type="checkbox" name="marketing"${z.marketing ? ' checked' : ''}><span>Informacje handlowe na e-mail</span></label>
           <span class="k-meta" id="kZgodyInfo" role="status"></span></fieldset>
-        <p class="k-akcje">${stan.portal ? `<button type="button" class="btn jasny" id="kPortal">Płatności i faktury</button>` : ''}<button type="button" class="link" id="kWyl">Wyloguj</button></p>`;
+        <p class="k-akcje">${stan.portal ? `<button type="button" class="btn jasny" id="kPortal">${a && a.aktywny ? 'Zarządzaj abonamentem' : 'Płatności i faktury'}</button>` : ''}<button type="button" class="link" id="kWyl">Wyloguj</button></p>
+        <p class="k-meta"><button type="button" class="link" id="kUsun">Usuń konto</button></p>`;
       $('#kWyl', t).addEventListener('click', () => { zapisz(null); d.close(); trasa(); });
+      $('#kUsun', t).addEventListener('click', async () => {
+        if (!confirm(`Usunąć konto ${stan.email}?${a && a.aktywny ? ' Abonament zostanie od razu anulowany.' : ''} Stracisz dostęp do kupionych kursów na tym adresie. Tego nie da się cofnąć.`)) return;
+        const { status, d: r } = await api('POST', '/api/konto/usun', { potwierdz: true });
+        if (status === 200) { zapisz(null); d.close(); pasek('Konto usunięte.'); trasa(); } else alert(komunikat(r));
+      });
       $$('.k-zgody input', t).forEach(i => i.addEventListener('change', async () => {
         const info = $('#kZgodyInfo', t);
         const { status, d: r } = await api('POST', '/api/konto/zgody', { [i.name]: i.checked });

@@ -35,9 +35,20 @@ Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sand
 | `POST /api/kupiono` `{s}` | powrót z Checkout (`?kupiono=cs_…`): przyznaje dostęp i loguje |
 | `POST /api/konto/portal` | Stripe Customer Portal (faktury, płatności) |
 | `POST /api/konto/zgody` `{newsletter, marketing}` | zmiana zgód |
+| `POST /api/konto/usun` `{potwierdz: true}` | usuwa konto; aktywny abonament anulowany od razu |
 | `GET /api/tresc/<slug>` | zamknięte lekcje + podpisane filmy (tylko z dostępem) |
 | `GET /api/plik/<slug>/img|pliki/<nazwa>?x=&p=` | obrazek lub załącznik (podpisany link) |
 | `POST /api/stripe/webhook` | `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.*` |
+
+## Oferta od 2026-12-13 (ceny robocze)
+
+EBM 101 i 201 po 99 zł, EBM 302 249 zł (certyfikat w cenie kursu). „Ścieżka EBM” (101 + 201 + 302): jednorazowo 299 zł bezterminowo (`pakiety.sciezka`, pole `kursy`) albo abonament 29 zł/mies. (`abonamenty.sciezka-miesiac`) — tylko kartą, odnawiany automatycznie, anulowanie w Customer Portal (Konto → „Zarządzaj abonamentem”) ze skutkiem na koniec opłaconego okresu. Wymogi z regulaminu (§ 7 ust. 2–3, § 10), które spełnia kod: e-mail przy każdym pobraniu opłaty (`invoice.paid`, `subscription_cycle`) i przy nieudanej płatności (`invoice.payment_failed`); przy statusie `past_due` dostęp do 14 dni po terminie; usunięcie konta (`/api/konto/usun`) anuluje abonament od razu; po końcu abonamentu zostają kursy kupione osobno.
+
+W Stripe (Dashboard, raz, przy starcie):
+- **Webhook** na `https://<worker>/api/stripe/webhook`: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed` → sekret `STRIPE_WHSEC`.
+- **Billing → Revenue recovery → Retries**: ponawianie przez 14 dni, potem „Cancel the subscription”.
+- **Customer Portal**: włączone anulowanie (na koniec okresu), zmiana metody płatności, historia faktur.
+- **Zmiana ceny abonamentu**: tylko z 30-dniowym uprzedzeniem e-mailem (regulamin); nowa cena w `produkty.json` dotyczy nowych zakupów, istniejące abonamenty zmienia się w Stripe.
 
 ## Lokalnie (Stripe w trybie testowym)
 
