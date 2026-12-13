@@ -51,6 +51,8 @@ for (const [slug, dir] of katalogi) {
 const brak = pliki.filter(([p]) => !fs.existsSync(p));
 if (brak.length) { console.error('tresc: brak plików:\n  ' + brak.map(x => x[0]).join('\n  ')); process.exit(1); }
 const unik = [...new Map(pliki.map(x => [x[1], x])).values()];
-fs.writeFileSync(path.join(WYJSCIE, 'tresc.gen.js'), `// WYGENEROWANE przez tools/tresc.cjs — nie edytuj\nexport const PRODUKTY = ${JSON.stringify(PROD)};\nexport const PROGRAM = ${JSON.stringify(program)};\nexport default ${JSON.stringify(tresc)};\n`);
-fs.writeFileSync(path.join(WYJSCIE, 'pliki.txt'), unik.map(([p, k]) => `${p}\t${k}`).join('\n') + (unik.length ? '\n' : ''));
+// zapis tylko przy zmianie: wrangler dev obserwuje src/ i inaczej przebudowuje się w kółko
+const zapisz = (f, t) => { const p = path.join(WYJSCIE, f); if (!fs.existsSync(p) || fs.readFileSync(p, 'utf8') !== t) fs.writeFileSync(p, t); };
+zapisz('tresc.gen.js', `// WYGENEROWANE przez tools/tresc.cjs — nie edytuj\nexport const PRODUKTY = ${JSON.stringify(PROD)};\nexport const PROGRAM = ${JSON.stringify(program)};\nexport default ${JSON.stringify(tresc)};\n`);
+zapisz('pliki.txt', unik.map(([p, k]) => `${p}\t${k}`).join('\n') + (unik.length ? '\n' : ''));
 console.log(`tresc: src/tresc.gen.js · plików do KV: ${unik.length}`);
