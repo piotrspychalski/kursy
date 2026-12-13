@@ -1,12 +1,11 @@
 {
- "_opis": "Cennik i dostęp do kursów House of EBM (czyta build.js i Worker). Kursy spoza list są publiczne (EBM 001). „logowanie”: darmowe po zalogowaniu (EBM 101, 201; treść w prywatnym kursy-tresc). „platne”: kupowane pojedynczo, bezterminowo (EBM 302, kursy o AI; treść w kursy-tresc). „podglad”: lekcje otwarte bez logowania/zakupu. „produkty”: cena kursu płatnego (na stronę idzie nazwa, cena, waluta). „pakiety”: jednorazowo; „dni” = czas dostępu (bez odnawiania). Ceny w groszach (9900 = 99,00 zł), ROBOCZE. Certyfikaty 101/201 (49 zł): w przygotowaniu.",
+ "_opis": "Cennik i dostęp do kursów House of EBM (czyta build.js i Worker). Kursy spoza list są publiczne (EBM 001, EBM AI 001). „platne”: kursy kupowane pojedynczo, dostęp bezterminowy, certyfikat w cenie (treść w prywatnym kursy-tresc; kurs dopisujemy dopiero, gdy jego treść jest w kursy-tresc). „logowanie”: darmowe po zalogowaniu (obecnie żaden). „podglad”: lekcje otwarte bez zakupu. „produkty”: cena kursu. „pakiety”: płatne jednorazowo; „kursy” = które kursy obejmuje (bez pola: wszystkie płatne); „dni” = czas dostępu (bez pola: bezterminowo); „konsultacje” = godziny konsultacji dodawane bezpłatnie w prezencie (nie część ceny). „abonamenty”: odnawiane automatycznie co „interwal” (month/year), tylko kartą, rezygnacja w każdej chwili ze skutkiem na koniec opłaconego okresu. „uslugi”: konsultacje (usługa, nie treść cyfrowa; osobne pole o 14 dniach). Ceny w groszach (9900 = 99,00 zł). Cennik: sesja PRICING, 2026-12-13.",
  "platne": [
+  "ebm-101",
+  "ebm-201",
   "ebm-302"
  ],
- "logowanie": [
-  "ebm-101",
-  "ebm-201"
- ],
+ "logowanie": [],
  "podglad": {
   "ebm-101": [
    "01-03",
@@ -22,6 +21,16 @@
   ]
  },
  "produkty": {
+  "ebm-101": {
+   "nazwa": "EBM 101 – Teoria",
+   "cena": 9900,
+   "waluta": "pln"
+  },
+  "ebm-201": {
+   "nazwa": "EBM 201 – Praktyka",
+   "cena": 9900,
+   "waluta": "pln"
+  },
   "ebm-302": {
    "nazwa": "EBM 302 – Przegląd systematyczny",
    "cena": 24900,
@@ -29,11 +38,44 @@
   }
  },
  "pakiety": {
+  "sciezka": {
+   "nazwa": "Ścieżka EBM: EBM 101, 201 i 302",
+   "cena": 29900,
+   "waluta": "pln",
+   "kursy": [
+    "ebm-101",
+    "ebm-201",
+    "ebm-302"
+   ]
+  },
   "rok": {
-   "nazwa": "Wszystkie kursy House of EBM – 12 miesięcy z aktualizacjami",
+   "nazwa": "Wszystkie kursy na 12 miesięcy (w prezencie 1 h konsultacji)",
+   "cena": 49900,
+   "waluta": "pln",
+   "dni": 365,
+   "konsultacje": 1
+  }
+ },
+ "abonamenty": {
+  "wszystko": {
+   "nazwa": "Wszystkie kursy (EBM i AI) – abonament miesięczny",
+   "cena": 3900,
+   "waluta": "pln",
+   "interwal": "month"
+  }
+ },
+ "uslugi": {
+  "konsultacja": {
+   "nazwa": "Konsultacja 1 h",
    "cena": 39900,
    "waluta": "pln",
-   "dni": 365
+   "konsultacje": 1
+  },
+  "konsultacje-5": {
+   "nazwa": "Pakiet 5 konsultacji po 1 h",
+   "cena": 149900,
+   "waluta": "pln",
+   "konsultacje": 5
   }
  }
 }

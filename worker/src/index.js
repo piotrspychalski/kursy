@@ -19,7 +19,10 @@
 // Cennik: worker/produkty.json (wspólny z build.js). Kursy spoza „platne” są otwarte dla wszystkich.
 // Pakiet albo abonament z polem "kursy": [slug] obejmuje tylko te kursy (np. „Ścieżka EBM” = 101 + 201 + 302);
 // bez tego pola — wszystkie płatne. Pakiet z "kursy" i bez "dni" przyznaje te kursy bezterminowo (jak zakup osobno).
-// Dane w KV (DOSTEP): u:<email> = {kursy:{slug:{od,zrodlo}}, wszystkie, abonament:{id,status,do,produkt,kursy}, klient}
+// Usługi (cennik: „uslugi”, np. konsultacje) i pakiety z polem "konsultacje": n dodają prawo do n konsultacji 1 h;
+// zużycie odnotowuje właściciel narzędziem tools/konsultacje.cjs. Usługa ma własne pole o 14 dniach (zgodaUsluga).
+// Dane w KV (DOSTEP): u:<email> = {kursy:{slug:{od,zrodlo}}, wszystkie, abonament:{id,status,do,produkt,kursy}, klient,
+//                     konsultacje:{kupione, wykorzystane, zakupy:[{zrodlo,ile,kiedy}], wizyty:[{kiedy,opis}]}}
 //                     sub:<id subskrypcji> = email · lim:<email> = licznik wysłanych linków
 //                     plik:<slug>/img|pliki/<nazwa> = obrazek/załącznik płatnej lekcji (tools/wyslij_pliki.sh)
 import TRESC, { PRODUKTY } from './tresc.gen.js'; // cennik i płatna treść: tools/tresc.cjs
@@ -72,7 +75,7 @@ function adresPowrotu(env, wroc) {
 }
 
 // ── uprawnienia
-const pusty = () => ({ kursy: {}, wszystkie: null, abonament: null, klient: null, zakupy: {}, zgody: {} });
+const pusty = () => ({ kursy: {}, wszystkie: null, abonament: null, klient: null, zakupy: {}, zgody: {}, konsultacje: null });
 async function wczytaj(env, email) { return { ...pusty(), ...((await env.DOSTEP.get('u:' + email, 'json')) || {}) }; }
 async function zapisz(env, email, rek) { await env.DOSTEP.put('u:' + email, JSON.stringify(rek)); }
 // Abonament: opłacony okres (+1 dzień zapasu na webhook). Nieudana płatność (past_due): dostęp do 14 dni po terminie,
@@ -104,15 +107,18 @@ function podsumowanie(email, rek) {
     zgody: { newsletter: !!(rek.zgody.newsletter && rek.zgody.newsletter.tak), marketing: !!(rek.zgody.marketing && rek.zgody.marketing.tak) },
     abonament: rek.abonament ? { status: rek.abonament.status, do: rek.abonament.do, aktywny: abonamentAktywny(rek.abonament),
       nazwa: (produkt(rek.abonament.produkt) || {}).nazwa || null, kursy: kursyAbonamentu(rek.abonament) } : null,
+    konsultacje: rek.konsultacje ? { kupione: rek.konsultacje.kupione, wykorzystane: rek.konsultacje.wykorzystane,
+      zostalo: Math.max(0, rek.konsultacje.kupione - rek.konsultacje.wykorzystane) } : null,
     portal: !!rek.klient };
 }
 
-// Produkt z cennika: "kurs:ebm-302", "pakiet:rok", "abonament:…"
+// Produkt z cennika: "kurs:ebm-302", "pakiet:rok", "abonament:…", "usluga:konsultacja"
 export function produkt(id) {
   const [rodzaj, klucz] = String(id || '').split(':');
-  const z = { kurs: PRODUKTY.produkty, pakiet: PRODUKTY.pakiety, abonament: PRODUKTY.abonamenty }[rodzaj];
+  const z = { kurs: PRODUKTY.produkty, pakiet: PRODUKTY.pakiety, abonament: PRODUKTY.abonamenty, usluga: PRODUKTY.uslugi }[rodzaj];
   const p = z && Object.prototype.hasOwnProperty.call(z, klucz) ? z[klucz] : null;
   if (rodzaj === 'kurs' && !platne().includes(klucz)) return null;
+  if (p && rodzaj === 'usluga' && !(p.konsultacje > 0)) return null;
   if (p && p.kursy && !(Array.isArray(p.kursy) && p.kursy.length && p.kursy.every(s => platne().includes(s)))) return null;
   return p && p.cena > 0 ? { id: `${rodzaj}:${klucz}`, rodzaj, klucz, waluta: 'pln', ...p } : null;
 }
@@ -170,8 +176,18 @@ async function przyznaj(env, sesja) {
     rek.abonament = { id: subId, status: sub.status, do: koniecOkresu(sub), produkt: p.id, kursy: p.kursy || null };
     await env.DOSTEP.put('sub:' + subId, email);
   }
+  // Konsultacje w cenie (usługa albo pakiet): prawo do n godzin, zużycie odnotowuje właściciel (tools/konsultacje.cjs)
+  if (p.konsultacje > 0) {
+    const k = rek.konsultacje || { kupione: 0, wykorzystane: 0, zakupy: [], wizyty: [] };
+    k.kupione += p.konsultacje; k.zakupy.push({ zrodlo, ile: p.konsultacje, kiedy: od });
+    rek.konsultacje = k;
+  }
+  const md = sesja.metadata || {};
   rek.zakupy[sesja.id] = { produkt: p.id, nazwa: p.nazwa, kwota: sesja.amount_total ?? p.cena, waluta: sesja.currency || p.waluta, kiedy: od,
-    do: p.rodzaj === 'pakiet' && !(p.kursy && !p.dni) ? rek.wszystkie.do : null, abonament: p.rodzaj === 'abonament' ? p.interwal : null, zgoda14: (sesja.metadata && sesja.metadata.zgoda_14dni) || null };
+    do: p.rodzaj === 'pakiet' && !(p.kursy && !p.dni) ? rek.wszystkie.do : null, abonament: p.rodzaj === 'abonament' ? p.interwal : null,
+    zgoda14: md.zgoda_14dni || null, konsultacje: p.konsultacje || 0, zgodaUsluga: md.zgoda_usluga || null };
+  // Konsultacja dołączona do pakietu treści to bezpłatny dodatek (nie część ceny), więc bez pola 14 dni dla usługi
+  if (p.rodzaj !== 'usluga') rek.zakupy[sesja.id].gratis = !!p.konsultacje;
   await zapisz(env, email, rek);
   try { await potwierdzenieZakupu(env, email, rek.zakupy[sesja.id]); } catch (e) { console.error('potwierdzenie', email, e.message); }
   return { email, przyznano: true, nowy: true };
@@ -187,22 +203,28 @@ export function trescPotwierdzenia(env, z) {
   const linie = [
     'Dziękujemy za zakup w House of EBM.',
     '',
-    'Potwierdzamy zawarcie umowy o dostarczanie treści cyfrowych:',
+    String(z.produkt || '').startsWith('usluga:') ? 'Potwierdzamy zawarcie umowy o świadczenie usługi:' : 'Potwierdzamy zawarcie umowy o dostarczanie treści cyfrowych:',
     `- produkt: ${z.nazwa}`,
     `- cena: ${kwota} (zapłacono)`,
     `- data zawarcia umowy: ${data(z.kiedy)}`,
-    z.abonament ? `- abonament odnawiany automatycznie co ${OKRES_TXT[z.abonament] || z.abonament}; anulujesz go w każdej chwili w Koncie („Zarządzaj abonamentem”), ze skutkiem na koniec opłaconego okresu`
+    String(z.produkt || '').startsWith('usluga:') ? null : z.abonament ? `- abonament odnawiany automatycznie co ${OKRES_TXT[z.abonament] || z.abonament}; anulujesz go w każdej chwili w Koncie („Zarządzaj abonamentem”), ze skutkiem na koniec opłaconego okresu`
       : z.do ? `- dostęp do: ${new Date(z.do * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' })}` : '- dostęp: bez ograniczenia czasu',
     '',
-    `Potwierdzamy też Twoje oświadczenie złożone przed zapłatą${z.zgoda14 ? ` (${data(Date.parse(z.zgoda14) / 1000)})` : ''}: zażądałeś(-aś) rozpoczęcia dostarczania treści cyfrowych przed upływem 14-dniowego terminu do odstąpienia od umowy i przyjąłeś(-ęłaś) do wiadomości, że z chwilą rozpoczęcia dostępu tracisz prawo odstąpienia od umowy.`,
+    ...(z.konsultacje ? [z.gratis
+      ? `- w prezencie dodajemy bezpłatnie ${z.konsultacje} h konsultacji (dodatek, nie część ceny); termin ustalimy e-mailem (napisz na info@houseofebm.com)`
+      : `- konsultacje 1 h: ${z.konsultacje}; termin ustalimy e-mailem (napisz na info@houseofebm.com)`] : []),
     '',
+    ...(z.zgoda14 ? [`Potwierdzamy też Twoje oświadczenie złożone przed zapłatą (${data(Date.parse(z.zgoda14) / 1000)}): zażądałeś(-aś) rozpoczęcia dostarczania treści cyfrowych przed upływem 14-dniowego terminu do odstąpienia od umowy i przyjąłeś(-ęłaś) do wiadomości, że z chwilą rozpoczęcia dostępu tracisz prawo odstąpienia od umowy.`, ''] : []),
+    ...(z.konsultacje && !z.gratis ? [z.zgodaUsluga
+      ? `Konsultacje: zażądałeś(-aś) rozpoczęcia świadczenia usługi przed upływem 14 dni od zawarcia umowy (${data(Date.parse(z.zgodaUsluga) / 1000)}). Po pełnym wykonaniu usługi tracisz prawo odstąpienia od umowy; jeśli odstąpisz wcześniej, zapłacisz za część usługi wykonaną do chwili odstąpienia.`
+      : 'Konsultacje: nie zażądałeś(-aś) rozpoczęcia usługi przed upływem 14 dni od zawarcia umowy, więc pierwszy termin zaproponujemy po tym czasie. W ciągu 14 dni możesz odstąpić od umowy w tej części bez podania przyczyny.', ''] : []),
     `Kursy: ${env.ADRES_KURSOW || 'https://houseofebm.com/kursy/'} (zaloguj się tym adresem e-mail).`,
     'Rachunek lub fakturę wysyła osobno Stripe.',
     '',
     `Sprzedawca: ${sprzedawca}`,
     'Kontakt: info@houseofebm.com',
   ];
-  return { subject: `Potwierdzenie zakupu: ${z.nazwa}`, text: linie.join('\n') };
+  return { subject: `Potwierdzenie zakupu: ${z.nazwa}`, text: linie.filter(x => x !== null).join('\n') };
 }
 async function potwierdzenieZakupu(env, email, z) {
   const m = trescPotwierdzenia(env, z);
@@ -380,8 +402,8 @@ async function obsluz(req, env) {
 
   if (s === '/api/produkty' && M === 'GET') {
     const lista = [];
-    for (const [rodzaj, z] of [['kurs', PRODUKTY.produkty], ['pakiet', PRODUKTY.pakiety], ['abonament', PRODUKTY.abonamenty]])
-      for (const klucz of Object.keys(z || {})) { const p = produkt(`${rodzaj}:${klucz}`); if (p) lista.push({ id: p.id, rodzaj, kurs: rodzaj === 'kurs' ? klucz : null, nazwa: p.nazwa, cena: p.cena, waluta: p.waluta, interwal: p.interwal || null, dni: p.dni || null, kursy: p.kursy || null }); }
+    for (const [rodzaj, z] of [['kurs', PRODUKTY.produkty], ['pakiet', PRODUKTY.pakiety], ['abonament', PRODUKTY.abonamenty], ['usluga', PRODUKTY.uslugi]])
+      for (const klucz of Object.keys(z || {})) { const p = produkt(`${rodzaj}:${klucz}`); if (p) lista.push({ id: p.id, rodzaj, kurs: rodzaj === 'kurs' ? klucz : null, nazwa: p.nazwa, cena: p.cena, waluta: p.waluta, interwal: p.interwal || null, dni: p.dni || null, kursy: p.kursy || null, konsultacje: p.konsultacje || null }); }
     return json({ produkty: lista, google: env.GOOGLE_CLIENT_ID || null });
   }
 
@@ -424,8 +446,11 @@ async function obsluz(req, env) {
   if (s === '/api/kup' && M === 'POST') {
     const b = await cialo(req), p = produkt(b.produkt), wroc = adresPowrotu(env, b.wroc);
     if (!p) throw new Blad(400, 'zly_produkt');
-    // Treść cyfrowa dostępna od razu: kupujący musi wyraźnie zażądać dostępu przed upływem 14 dni (pole na stronie przed kasą)
-    if (b.zgoda14 !== true) throw new Blad(400, 'brak_zgody_14');
+    // Treść cyfrowa dostępna od razu: kupujący musi wyraźnie zażądać dostępu przed upływem 14 dni (pole na stronie przed kasą).
+    // Sama usługa (konsultacje) to nie treść cyfrowa: osobne, dobrowolne pole zgodaUsluga (żądanie usługi przed upływem 14 dni).
+    const usluga = p.rodzaj === 'usluga';
+    if (!usluga && b.zgoda14 !== true) throw new Blad(400, 'brak_zgody_14');
+    const zgUsl = usluga && b.zgodaUsluga === true ? new Date().toISOString() : null;
     let email = null;
     try { email = await zalogowany(env, req); } catch (e) { /* zakup bez logowania: e-mail poda w Stripe */ }
     const powrot = b.hash && /^#\/[\w\-/]*$/.test(b.hash) ? b.hash : '#/';
@@ -436,8 +461,10 @@ async function obsluz(req, env) {
       line_items: { 0: { price_data: cena, quantity: 1 } },
       success_url: `${wroc}?kupiono={CHECKOUT_SESSION_ID}${powrot}`,
       cancel_url: `${wroc}${powrot}`,
-      metadata: { produkt: p.id, zgoda_14dni: new Date().toISOString() },
-      custom_text: { submit: { message: 'Klikając „Zapłać”, składasz zamówienie z obowiązkiem zapłaty. Dostęp do kursu zaczyna się od razu po zapłacie, zgodnie z Twoim żądaniem złożonym na stronie. Prawo odstąpienia od umowy wygasa z chwilą rozpoczęcia dostępu.'
+      metadata: { produkt: p.id, ...(usluga ? {} : { zgoda_14dni: new Date().toISOString() }), ...(zgUsl ? { zgoda_usluga: zgUsl } : {}) },
+      custom_text: { submit: { message: 'Klikając „Zapłać”, składasz zamówienie z obowiązkiem zapłaty.'
+        + (usluga ? ' Termin konsultacji ustalimy e-mailem.' : ' Dostęp do kursu zaczyna się od razu po zapłacie, zgodnie z Twoim żądaniem złożonym na stronie. Prawo odstąpienia od umowy wygasa z chwilą rozpoczęcia dostępu.')
+        + (!usluga && p.konsultacje ? ' W prezencie dodajemy bezpłatnie konsultację; termin ustalimy e-mailem.' : '')
         + (abon ? ` Abonament odnawia się automatycznie co ${OKRES_TXT[p.interwal] || p.interwal}; anulujesz go w każdej chwili w Koncie, ze skutkiem na koniec opłaconego okresu.` : '') } },
       locale: 'pl',
       allow_promotion_codes: 'true',

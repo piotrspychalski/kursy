@@ -96,6 +96,8 @@ test('prawdziwy cennik (worker/produkty.json): format wspólny z build.js', () =
   for (const [k, a] of Object.entries(P.pakiety || {})) assert.ok(a.cena > 0, `pakiet ${k}`);
   for (const [k, a] of [...Object.entries(P.pakiety || {}), ...Object.entries(P.abonamenty || {})])
     if (a.kursy) assert.ok(Array.isArray(a.kursy) && a.kursy.length && a.kursy.every(s => P.platne.includes(s)), `${k}: kursy tylko z „platne”`);
+  for (const [k, u] of Object.entries(P.uslugi || {})) assert.ok(u.cena > 0 && u.konsultacje > 0, `usługa ${k}: cena i liczba konsultacji`);
+  for (const s of P.logowanie || []) assert.ok(!P.platne.includes(s), `${s} i w platne, i w logowanie`);
 });
 
 test('tokeny: podpis, typ, wygaśnięcie, podróbka', async () => {
@@ -438,6 +440,47 @@ test('usunięcie konta: wymaga potwierdzenia, anuluje abonament w Stripe, kasuje
   assert.equal(z && z.o.method, 'DELETE', 'abonament anulowany od razu');
   assert.equal(await env.DOSTEP.get('u:us@example.com'), null);
   assert.equal(await env.DOSTEP.get('sub:sub_u'), null);
+});
+
+test('konsultacje: usługa bez pola 14 dni treści, dobrowolne pole usługi, prawo zapisane i sumowane', async () => {
+  const env = srodowisko({ RESEND_KEY: 're_test' });
+  stripeOdp['checkout/sessions'] = { id: 'cs_test_k', url: 'https://checkout.stripe.com/k' };
+  zadania = [];
+  assert.equal((await zapytanie(env, 'POST', '/api/kup', { produkt: 'usluga:konsultacja', wroc: SITE + '/kursy/' })).status, 200, 'usługa bez zgoda14');
+  let g = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
+  assert.equal(g.get('mode'), 'payment');
+  assert.equal(g.get('metadata[zgoda_14dni]'), null);
+  assert.equal(g.get('metadata[zgoda_usluga]'), null);
+  assert.match(g.get('custom_text[submit][message]'), /Termin konsultacji ustalimy e-mailem/);
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/kup', { produkt: 'usluga:konsultacje-5', wroc: SITE + '/kursy/', zgodaUsluga: true });
+  g = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
+  assert.match(g.get('metadata[zgoda_usluga]'), /^\d{4}-/);
+  assert.equal(produkt('usluga:bez-liczby'), null, 'usługa bez liczby konsultacji nie jest do kupienia');
+  // Pakiet z konsultacją: treść wymaga zgoda14 jak dotąd
+  assert.equal((await zapytanie(env, 'POST', '/api/kup', { produkt: 'pakiet:rok', wroc: SITE + '/kursy/' })).status, 400);
+
+  zadania = [];
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_k1', amount_total: 39900, currency: 'pln', metadata: { produkt: 'usluga:konsultacja' }, customer_details: { email: 'k@example.com' } }) } });
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_k2', metadata: { produkt: 'pakiet:rok', zgoda_14dni: new Date().toISOString(), zgoda_usluga: new Date().toISOString() }, customer_details: { email: 'k@example.com' } }) } });
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_k2', metadata: { produkt: 'pakiet:rok' }, customer_details: { email: 'k@example.com' } }) } });
+  const rek = await env.DOSTEP.get('u:k@example.com', 'json');
+  assert.equal(rek.konsultacje.kupione, 2, 'usługa 1 + pakiet roczny 1; powtórzony webhook nie dodaje');
+  assert.equal(rek.konsultacje.wykorzystane, 0);
+  assert.equal(Object.keys(rek.kursy).length, 0, 'sama konsultacja nie daje kursów');
+  assert.ok(maDostep(rek, KURS), 'pakiet roczny daje kursy');
+  const m = maileDo();
+  assert.equal(m.length, 2);
+  assert.ok(!/treści cyfrowych/.test(m[0].text), 'usługa: bez oświadczenia o treści cyfrowej');
+  assert.match(m[0].text, /nie zażądałeś\(-aś\) rozpoczęcia usługi przed upływem 14 dni/);
+  assert.match(m[1].text, /treści cyfrowych/);
+  assert.match(m[1].text, /w prezencie dodajemy bezpłatnie 1 h konsultacji/);
+  assert.ok(!/świadczenia usługi|rozpoczęcia usługi/.test(m[1].text), 'konsultacja-prezent bez pola 14 dni usługi');
+  const s = await zaloguj(env, 'k@example.com');
+  assert.deepEqual(s.konsultacje, { kupione: 2, wykorzystane: 0, zostalo: 2 });
+  const { d } = await zJson(await zapytanie(env, 'GET', '/api/produkty'));
+  assert.equal(d.produkty.find(x => x.id === 'usluga:konsultacje-5').konsultacje, 5);
+  assert.ok(!d.produkty.find(x => x.id === 'usluga:bez-liczby'));
 });
 
 for (const [nazwa, f] of testy) {
