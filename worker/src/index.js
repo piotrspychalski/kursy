@@ -185,13 +185,22 @@ export function trescPotwierdzenia(env, z) {
 }
 async function potwierdzenieZakupu(env, email, z) {
   const m = trescPotwierdzenia(env, z);
-  if (!env.RESEND_KEY) { console.log('potwierdzenie zakupu (brak RESEND_KEY):', email, m.subject); return; }
-  await mail(env, email, m.subject, m.text);
+  const klucz = await kluczResend(env);
+  if (!klucz) { console.log('potwierdzenie zakupu (brak klucza Resend):', email, m.subject); return; }
+  await mail(env, klucz, email, m.subject, m.text);
 }
-async function mail(env, do_, subject, text, html) {
+// Klucz Resend: sekret Workera RESEND_KEY (tekst, też .dev.vars) albo powiązanie RESEND z Cloudflare Secrets Store (.get())
+async function kluczResend(env) {
+  if (env.RESEND_KEY) return env.RESEND_KEY;
+  if (env.RESEND && typeof env.RESEND.get === 'function') {
+    try { return await env.RESEND.get(); } catch (e) { console.error('Secrets Store: Resend', e && e.message); }
+  }
+  return null;
+}
+async function mail(env, klucz, do_, subject, text, html) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${env.RESEND_KEY}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${klucz}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: env.MAIL_OD || 'House of EBM <kursy@houseofebm.com>', to: [do_], reply_to: 'info@houseofebm.com', subject, text, ...(html ? { html } : {}) }),
   });
   if (!r.ok) { console.error('resend', r.status, await r.text()); throw new Blad(502, 'mail'); }
@@ -232,8 +241,9 @@ export async function sprawdzGoogle(env, jwt, pobierzKlucz = kluczGoogle) {
 
 // ── e-mail z linkiem (Resend)
 async function wyslijLink(env, email, link) {
-  if (!env.RESEND_KEY) { console.log('link logowania (brak RESEND_KEY):', email, link); return; }
-  await mail(env, email, 'Logowanie do kursów House of EBM',
+  const klucz = await kluczResend(env);
+  if (!klucz) { console.log('link logowania (brak klucza Resend):', email, link); return; }
+  await mail(env, klucz, email, 'Logowanie do kursów House of EBM',
     `Kliknij, żeby się zalogować do kursów House of EBM:\n\n${link}\n\nLink działa przez 20 minut. Jeśli to nie Ty prosisz o logowanie, zignoruj tę wiadomość.\n\nHouse of EBM · info@houseofebm.com`,
     `<p>Kliknij, żeby się zalogować do kursów House of EBM:</p><p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#1B5996;color:#fff;text-decoration:none;border-radius:4px">Zaloguj się</a></p><p style="color:#666;font-size:13px">Link działa przez 20 minut. Jeśli to nie Ty prosisz o logowanie, zignoruj tę wiadomość.</p><p style="color:#666;font-size:13px">House of EBM · info@houseofebm.com</p>`);
 }

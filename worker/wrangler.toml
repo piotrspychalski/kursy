@@ -21,5 +21,12 @@ id = "45aa480dab344273b7d091324359fed9"
 # binding = "PLIKI"
 # bucket_name = "kursy-pliki"
 
-# Sekrety (wrangler secret put …, NIE w tym pliku): SEKRET, STRIPE_KEY, STRIPE_WHSEC, RESEND_KEY, BUNNY_TOKEN_KEY
+# Klucz Resend z Cloudflare Secrets Store konta (sekret „Resend”); w kodzie env.RESEND.get()
+[[secrets_store_secrets]]
+binding = "RESEND"
+store_id = "c15caaa42a0c47fd9ed9e7128d3b0c8e"
+secret_name = "Resend"
+
+# Sekrety (wrangler secret put …, NIE w tym pliku): SEKRET, STRIPE_KEY, STRIPE_WHSEC, BUNNY_TOKEN_KEY
+# (zamiast RESEND z Secrets Store można dać sekret Workera RESEND_KEY)
 # Lokalnie: plik .dev.vars (w .gitignore), wzór w .dev.vars.wzor
