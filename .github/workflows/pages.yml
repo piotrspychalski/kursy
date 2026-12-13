@@ -16,8 +16,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Testy (treść, budowa, odtwarzacz; każdy plik tests/*.js)
-        run: for f in tests/*.js; do echo "── $f"; node "$f" || exit 1; done
+      - name: Testy (treść, budowa, odtwarzacz, worker; każdy plik tests/*.js i worker/tests/*.js)
+        run: shopt -s nullglob; for f in tests/*.js worker/tests/*.js; do echo "── $f"; node "$f" || exit 1; done
       - name: Budowa (strona domowa, /kursy/, /courses/, 404)
         run: node build.js
       - uses: actions/upload-pages-artifact@v3

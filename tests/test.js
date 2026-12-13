@@ -24,6 +24,10 @@ for (const slug of fs.readdirSync(path.join(R, 'content')).filter(d => fs.exists
     ok(!/thinkific|wistia|courses\.houseofebm\.com|fr-view|style=/i.test(h), `${slug} ${l.id}: pozostałości po Thinkific (adresy, klasy, style)`);
     ok(!/<(script|iframe|object|embed|form)\b/i.test(h), `${slug} ${l.id}: niedozwolony znacznik`);
     for (const m of (l.html || '').matchAll(/src="img\/([^"]+)"/g)) ok(fs.existsSync(path.join(R, 'content', slug, 'img', m[1])), `${slug} ${l.id}: brak obrazka ${m[1]}`);
+    for (const f of l.files || []) {
+      ok(f.name && f.file && !/[\\/]|^\./.test(f.file), `${slug} ${l.id}: załącznik bez nazwy albo ze ścieżką (${f.file})`);
+      ok(f.file && fs.existsSync(path.join(R, 'content', slug, 'pliki', f.file)), `${slug} ${l.id}: brak załącznika ${f.file}`);
+    }
   }
 }
 
@@ -51,6 +55,42 @@ for (const k of KATALOG.kursy) {
   const dane = JSON.parse(s.slice('KURSY.dodaj('.length, -3));
   for (const [id, m] of Object.entries(dane.media)) ok(!m.file, `${k.slug} ${id}: lokalny plik wideo w publikacji`);
 }
+
+// 2b. Kurs płatny z prywatnego repo (przykładowe kursy-tresc i produkty.json): na stronę sam program i podgląd,
+//     pełną treść wydaje worker. Przykładowy kurs to kopia EBM 001 pod inną nazwą.
+{
+  const P = fs.mkdtempSync(path.join(require('os').tmpdir(), 'kursy-platne-'));
+  process.on('exit', () => fs.rmSync(P, { recursive: true, force: true }));
+  fs.cpSync(path.join(R, 'content/ebm-001'), path.join(P, 'tresc/content/test-platny'), { recursive: true });
+  const c = JSON.parse(fs.readFileSync(path.join(R, 'content/ebm-001/course.json'), 'utf8'));
+  const lekcje = c.chapters.flatMap(ch => ch.lessons), wolna = lekcje[0].id;
+  const produkty = { platne: ['test-platny'], podglad: { 'test-platny': [wolna] },
+    produkty: { 'test-platny': { nazwa: 'Test', cena: 9900, waluta: 'pln', stripePrice: 'price_test', sekret: 'x' } } };
+  const buduj = (prod, nazwa) => {
+    fs.writeFileSync(path.join(P, nazwa + '.json'), JSON.stringify(prod));
+    execFileSync('node', ['build.js'], { cwd: R, stdio: 'pipe', env: { ...process.env, ONEDRIVE: '/nie-ma', TRESC: path.join(P, 'tresc'),
+      DIST: path.join(P, nazwa), PRODUKTY: path.join(P, nazwa + '.json') } });
+  };
+  const pada = (prod, nazwa) => { try { buduj(prod, nazwa); return false; } catch (e) { return true; } };
+  buduj(produkty, 'ok');
+  const s = fs.readFileSync(path.join(P, 'ok/kursy/k/test-platny.js'), 'utf8'), dane = JSON.parse(s.slice('KURSY.dodaj('.length, -3));
+  const pl = dane.chapters.flatMap(ch => ch.lessons);
+  ok(pl.length === lekcje.length && pl.every(l => l.title), 'płatny: program kursu w całości');
+  ok(pl.filter(l => l.id !== wolna).every(l => l.platna && !l.html && !l.quiz && !l.files), 'płatny: lekcje spoza podglądu bez treści');
+  ok(!pl.find(l => l.id === wolna).platna, 'płatny: lekcja z podglądu dostępna');
+  ok(Object.keys(dane.media).every(id => id === wolna || id.startsWith(wolna + '-')), 'płatny: wideo tylko dla podglądu');
+  const uzyte = new Set([...(pl.find(l => l.id === wolna).html || '').matchAll(/src="img\/[^/"]+\/([^"]+)"/g)].map(m => m[1]));
+  const img = path.join(P, 'ok/kursy/img/test-platny');
+  ok((fs.existsSync(img) ? fs.readdirSync(img) : []).every(f => uzyte.has(f)), 'płatny: na stronie tylko obrazki lekcji z podglądu');
+  const K = JSON.parse(fs.readFileSync(path.join(P, 'ok/kursy/index.html'), 'utf8').match(/const KATALOG = (.*);\n/)[1]);
+  ok(K.kursy.find(k => k.slug === 'test-platny').platny === true && K.produkty['test-platny'].cena === 9900, 'płatny: cena i oznaczenie w katalogu');
+  ok(!JSON.stringify(K).includes('price_test') && !JSON.stringify(K).includes('sekret'), 'płatny: do katalogu tylko nazwa, cena i waluta');
+  // Bezpieczniki: kurs z prywatnego repo bez opłaty, płatny kurs z publicznego repo, literówka
+  ok(pada({}, 'bez-oplaty'), 'płatny: kurs z kursy-tresc spoza „platne” zatrzymuje budowę');
+  ok(pada({ ...produkty, platne: ['test-platny', 'ebm-001'] }, 'publiczny-platny'), 'płatny: płatny kurs z publicznego content/ zatrzymuje budowę');
+  ok(pada({ ...produkty, platne: ['test-platny', 'ebm-01'] }, 'literowka'), 'płatny: literówka w nazwie kursu zatrzymuje budowę');
+}
+ok(KATALOG.produkty && Object.keys(KATALOG.produkty).length === 0 && !KATALOG.kursy.some(k => k.platny) || fs.existsSync(path.join(R, 'worker/produkty.json')), 'bez produkty.json wszystko darmowe');
 
 // 3. Logika postępu i tras w przeglądarce bez przeglądarki (minimalny DOM)
 const ls = {};

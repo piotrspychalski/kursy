@@ -7,9 +7,17 @@
 //   kursy/index.html    kursy po polsku: katalog + odtwarzacz (src/shell.html + src/app/*.js, katalog wpisany do strony)
 //   kursy/k/<slug>.js   dane kursu (program, teksty lekcji, quizy), ładowane na żądanie; działa też z file://
 //   kursy/img/<slug>/…  obrazki lekcji
+//   kursy/pliki/<slug>/… załączniki lekcji do pobrania (content/<slug>/pliki/, lekcja: "files": [{name, file, size}])
 //   kursy/media/<slug>/… TYLKO lokalnie: kopie oryginałów wideo z OneDrive (lista w media/zrodla-<slug>.json, kopie
 //                       w media/pliki/, oba w .gitignore), żeby podgląd odtwarzał filmy, zanim trafią do Bunny Stream.
 //                       Pliki powyżej MEDIA_MAX_MB (domyślnie 200) są pomijane. W CI tego katalogu nie ma.
+// Kursy płatne (worker/produkty.json, inna ścieżka: PRODUKTY=…): {"platne": [slug], "podglad": {slug: [id lekcji]},
+//   "produkty": {slug: {nazwa, cena, waluta}}}. Treść płatnych kursów leży TYLKO w prywatnym repo kursy-tresc
+//   (TRESC=…, domyślnie ../kursy-tresc, układ jak content/), bo to repo jest publiczne. Budowa pilnuje obu stron:
+//   kurs z kursy-tresc musi być płatny, a płatny kurs nie może mieć treści w publicznym content/.
+//   Na stronę (k/<slug>.js) lekcje spoza podglądu trafiają tylko jako program (tytuł, typ, czas) z "platna": true,
+//   bez html, quizu, załączników i wideo; obrazki i załączniki tylko te, których używają lekcje darmowe.
+//   Pełne lekcje płatne wydaje worker: jego generator (worker/tools/tresc.cjs) czyta to samo kursy-tresc i produkty.json.
 const fs = require('fs'), path = require('path'), os = require('os');
 const R = __dirname, DIST = process.env.DIST ? path.resolve(process.env.DIST) : path.join(R, 'dist'), OUT = path.join(DIST, 'kursy');  // DIST=… : inny katalog wyniku (testy)
 const read = f => fs.readFileSync(path.join(R, f), 'utf8');
@@ -17,18 +25,42 @@ const must = (s, from, to, what) => { if (!s.includes(from)) { console.error(`bu
 const b64 = f => 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(R, f)).toString('base64');
 
 const site = JSON.parse(read('content/site.json'));
+const PLIK_PRODUKTOW = process.env.PRODUKTY ? path.resolve(process.env.PRODUKTY) : path.join(R, 'worker', 'produkty.json');
+const PROD = fs.existsSync(PLIK_PRODUKTOW) ? JSON.parse(fs.readFileSync(PLIK_PRODUKTOW, 'utf8')) : {};
+const platne = new Set(PROD.platne || []), podglad = PROD.podglad || {};
 const ONEDRIVE = process.env.ONEDRIVE || path.join(os.homedir(), 'Library/CloudStorage/OneDrive-Personal');
 const MEDIA_MAX_MB = +process.env.MEDIA_MAX_MB || 200;
-const slugs = fs.readdirSync(path.join(R, 'content')).filter(d => fs.existsSync(path.join(R, 'content', d, 'course.json'))).sort();
+const TRESC = process.env.TRESC ? path.resolve(process.env.TRESC) : path.join(R, '..', 'kursy-tresc');
+const stop = msg => { console.error('build: ' + msg); process.exit(1); };
+// Skąd jest każdy kurs: publiczne content/ albo prywatne kursy-tresc/content/
+const zrodlo = {};
+for (const [baza, prywatny] of [[path.join(R, 'content'), false], [path.join(TRESC, 'content'), true]]) {
+  if (!fs.existsSync(baza)) continue;
+  for (const d of fs.readdirSync(baza)) if (fs.existsSync(path.join(baza, d, 'course.json'))) {
+    if (zrodlo[d]) stop(`kurs ${d} jest i w publicznym content/, i w kursy-tresc`);
+    zrodlo[d] = { dir: path.join(baza, d), prywatny };
+  }
+}
+const slugs = Object.keys(zrodlo).sort();
+for (const sl of slugs) {
+  if (zrodlo[sl].prywatny && !platne.has(sl)) stop(`${sl} jest w prywatnym kursy-tresc, ale nie ma go w produkty.json → platne (jego treść trafiłaby na publiczną stronę)`);
+  if (!zrodlo[sl].prywatny && platne.has(sl)) stop(`${sl} jest płatny, a jego treść leży w publicznym repo (content/${sl}); przenieś ją do kursy-tresc`);
+}
 
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(path.join(OUT, 'k'), { recursive: true });
 
+for (const sl of [...platne, ...Object.keys(podglad)]) if (!slugs.includes(sl)) stop(`produkty.json — nieznany kurs „${sl}” (brak w content/ i w kursy-tresc)`);
+// Tylko pola publiczne: nazwa i cena do pokazania w katalogu (identyfikatory Stripe i sekrety zostają w workerze)
+const produkty = {};
+for (const [sl, v] of Object.entries(PROD.produkty || {})) produkty[sl] = { nazwa: v.nazwa, cena: v.cena, waluta: v.waluta };
+
 const catalog = [];
 let localVideos = 0;
 for (const slug of slugs) {
-  const c = JSON.parse(read(`content/${slug}/course.json`));
-  const wideo = fs.existsSync(path.join(R, 'content', slug, 'wideo.json')) ? JSON.parse(read(`content/${slug}/wideo.json`)) : {};
+  const dir = zrodlo[slug].dir;
+  const c = JSON.parse(fs.readFileSync(path.join(dir, 'course.json'), 'utf8'));
+  const wideo = fs.existsSync(path.join(dir, 'wideo.json')) ? JSON.parse(fs.readFileSync(path.join(dir, 'wideo.json'), 'utf8')) : {};
   // Źródła wideo: Bunny Stream (publiczne id z content/<slug>/wideo.json) albo lokalny plik (tylko na tym komputerze)
   const media = {};
   for (const [id, v] of Object.entries(wideo)) if (v.bunny) media[id] = { bunny: v.bunny };
@@ -53,15 +85,40 @@ for (const slug of slugs) {
     }
   }
   const lessons = c.chapters.flatMap(ch => ch.lessons);
+  // Wideo lekcji, których nie ma w kursie (np. ukrytych w poprawkach), nie trafia na stronę
+  for (const id of Object.keys(media)) if (!lessons.some(l => id === l.id || id.startsWith(l.id + '-'))) delete media[id];
   const missingImg = [];
   for (const l of lessons) for (const m of (l.html || '').matchAll(/src="img\/([^"]+)"/g))
-    if (!fs.existsSync(path.join(R, 'content', slug, 'img', m[1]))) missingImg.push(`${l.id}: ${m[1]}`);
+    if (!fs.existsSync(path.join(dir, 'img', m[1]))) missingImg.push(`${l.id}: ${m[1]}`);
   if (missingImg.length) { console.error(`build: ${slug} — brak obrazków:\n  ` + missingImg.join('\n  ')); process.exit(1); }
   // Ścieżki obrazków względem dist/kursy/index.html
   for (const l of lessons) if (l.html) l.html = l.html.replace(/src="img\//g, `src="img/${slug}/`);
-  fs.cpSync(path.join(R, 'content', slug, 'img'), path.join(OUT, 'img', slug), { recursive: true });
+  const zalaczniki = lessons.flatMap(l => (l.files || []).map(f => [l.id, f.file]));
+  const zleZal = zalaczniki.filter(([, f]) => !f || /[\\/]|^\./.test(f) || !fs.existsSync(path.join(dir, 'pliki', f)));
+  if (zleZal.length) { console.error(`build: ${slug} — brak załączników albo zła nazwa:\n  ` + zleZal.map(([id, f]) => `${id}: ${f}`).join('\n  ')); process.exit(1); }
+  // Kurs płatny: poza podglądem zostaje sam program lekcji
+  const platny = platne.has(slug);
+  if (platny) {
+    const wolne = new Set(podglad[slug] || []);
+    for (const id of wolne) if (!lessons.some(l => l.id === id)) { console.error(`build: produkty.json — ${slug} nie ma lekcji ${id}`); process.exit(1); }
+    for (const l of lessons) if (!wolne.has(l.id)) {
+      // Na stronę sam program; pełną lekcję wydaje worker
+      l.platna = true; delete l.html; delete l.quiz; delete l.files;
+      for (const id of Object.keys(media)) if (id === l.id || id.startsWith(l.id + '-')) delete media[id];
+    }
+  }
+  const uzyte = {
+    img: new Set(lessons.flatMap(l => [...(l.html || '').matchAll(/src="img\/[^/"]+\/([^"]+)"/g)].map(m => m[1]))),
+    pliki: new Set(lessons.flatMap(l => (l.files || []).map(f => f.file))),
+  };
+  for (const d of ['img', 'pliki']) {
+    const src = path.join(dir, d);
+    if (!fs.existsSync(src)) continue;
+    if (!platny) { fs.cpSync(src, path.join(OUT, d, slug), { recursive: true }); continue; }
+    for (const f of uzyte[d]) { fs.mkdirSync(path.join(OUT, d, slug), { recursive: true }); fs.copyFileSync(path.join(src, f), path.join(OUT, d, slug, f)); }
+  }
   fs.writeFileSync(path.join(OUT, 'k', `${slug}.js`), `KURSY.dodaj(${JSON.stringify({ ...c, media })});\n`);
-  catalog.push({ slug, title: c.title, lang: c.lang, summary: c.summary, chapters: c.chapters.length, lessons: lessons.length,
+  catalog.push({ slug, title: c.title, lang: c.lang, summary: c.summary, chapters: c.chapters.length, lessons: lessons.length, ...(platny && { platny: true }),
     videoMin: Math.round(lessons.reduce((s, l) => s + (l.duration || 0), 0) / 60) });
 }
 
@@ -69,7 +126,7 @@ const app = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js'
   .map(f => `// ── src/app/${f}\n` + read(`src/app/${f}`)).join('\n');
 let html = read('src/shell.html');
 html = must(html, '/*APP*/', () => app, '/*APP*/');
-html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, zapowiedzi: site.zapowiedzi || [], bunnyLibrary: site.bunnyLibrary || null }), '%KATALOG%');
+html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, zapowiedzi: site.zapowiedzi || [], bunnyLibrary: site.bunnyLibrary || null, api: site.api || null, produkty }), '%KATALOG%');
 html = must(html, '%LOGO%', () => b64('assets/logo.svg'), '%LOGO%');
 html = must(html, '%FAVICON%', () => b64('assets/favicon.svg'), '%FAVICON%');
 html = must(html, '%VERSION%', () => require('./package.json').version, '%VERSION%');
