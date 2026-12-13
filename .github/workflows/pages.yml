@@ -8,7 +8,7 @@ on:
   push: { branches: [main] }
   pull_request:
   workflow_dispatch:
-  repository_dispatch: { types: [tresc] }   # wywołanie z kursy-tresc po zmianie treści (nowy program kursu)
+  repository_dispatch: { types: [tresc, sports-academy] }   # kursy-tresc po zmianie treści; sports-academy po pushu na main
 permissions: { contents: read, pages: write, id-token: write }
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'pages' }}
@@ -31,6 +31,26 @@ jobs:
         run: shopt -s nullglob; for f in tests/*.js worker/tests/*.js; do echo "── $f"; node "$f" || exit 1; done
       - name: Budowa (strona domowa, /kursy/, /courses/, 404)
         run: node build.js
+      # Sports Academy (publiczne repo piotrspychalski/sports-academy) → /sports-academy/. Jego własne Pages podają już tylko
+      # przekierowanie ze starego adresu piotrspychalski.pl/sports-academy/. STUDIO_PASSWORD: hasło studia online (puste = bez studia).
+      - name: Sports Academy (pobranie)
+        uses: actions/checkout@v4
+        with: { repository: piotrspychalski/sports-academy, path: sports-academy }
+      - name: Sports Academy (testy, budowa, kopia do dist/sports-academy/)
+        env:
+          STUDIO_PASSWORD: ${{ secrets.STUDIO_PASSWORD }}
+        run: |
+          cd sports-academy
+          bash tests/uruchom_wszystkie.sh
+          node build.js
+          node -e "
+          const fs = require('fs');
+          for (const f of ['dist/studio/index.html', 'dist/studio/sketch/index.html']) {
+            if (!fs.existsSync(f)) continue;
+            const h = fs.readFileSync(f, 'utf8');
+            if (/initStudio|ROLKA/.test(h) || !h.includes('crypto.subtle.decrypt')) { console.error(f + ' nie jest zaszyfrowane'); process.exit(1); }
+          }"
+          cp -R dist ../dist/sports-academy
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with: { path: dist }

@@ -158,6 +158,7 @@ test('zakup: Checkout dla kursu i abonamentu, zły produkt i obca strona odrzuco
   assert.equal(f.get('line_items[0][price_data][currency]'), 'pln');
   assert.equal(f.get('success_url'), SITE + '/kursy/?kupiono={CHECKOUT_SESSION_ID}#/test-platny');
   assert.equal(f.get('cancel_url'), SITE + '/kursy/#/test-platny');
+  assert.equal(f.get('invoice_creation[enabled]'), null, 'bez faktur Stripe przy zakupie jednorazowym');
 
   zadania = [];
   const s = await zaloguj(env, 'abo@example.com');
@@ -330,7 +331,7 @@ test('pakiet 12 miesięcy: jednorazowy, kolejny przedłuża, po terminie brak do
 });
 
 test('potwierdzenie zakupu e-mailem: raz, z oświadczeniem o 14 dniach', async () => {
-  const env = srodowisko({ RESEND: { get: async () => 're_ze_store' }, SPRZEDAWCA: 'Firma Testowa' });
+  const env = srodowisko({ RESEND: { get: async () => 're_ze_store' }, SPRZEDAWCA: 'Firma Testowa', REGULAMIN_PDF: 'https://example.com/r.pdf', FORMULARZ_PDF: 'https://example.com/f.pdf' });
   const ses = sesjaCheckout({ id: 'cs_test_m', amount_total: 9900, currency: 'pln', metadata: { produkt: 'kurs:test-platny', zgoda_14dni: new Date().toISOString() } });
   stripeOdp['checkout/sessions/cs_test_m'] = ses;
   zadania = [];
@@ -341,9 +342,12 @@ test('potwierdzenie zakupu e-mailem: raz, z oświadczeniem o 14 dniach', async (
   assert.equal(maile.length, 1, 'jeden e-mail mimo powrotu z kasy i webhooka');
   assert.equal(zadania.find(z => z.u.includes('resend')).o.headers.Authorization, 'Bearer re_ze_store', 'klucz z Secrets Store');
   assert.equal(maile[0].subject, 'Potwierdzenie zakupu: Kurs testowy');
+  assert.deepEqual(maile[0].attachments.map(x => x.filename), ['Regulamin-House-of-EBM.pdf', 'Formularz-odstapienia-od-umowy.pdf'], 'Regulamin i formularz w PDF');
   assert.match(maile[0].text, /99,00 zł/);
-  assert.match(maile[0].text, /przed upływem 14-dniowego terminu/);
-  assert.match(maile[0].text, /tracisz prawo odstąpienia/);
+  assert.match(maile[0].text, /przed upływem 14 dni na odstąpienie od umowy/);
+  assert.match(maile[0].text, /tracisz wtedy prawo odstąpienia/);
+  assert.match(maile[0].text, /Fakturę \(bez VAT – sprzedawca zwolniony z VAT na podstawie art\. 113 ust\. 1 ustawy o VAT\) wystawimy na Twoje żądanie/);
+  assert.ok(!/Rachunek/.test(maile[0].text));
   assert.match(maile[0].text, /Sprzedawca: Firma Testowa/);
   const rek = await env.DOSTEP.get('u:kursant@example.com', 'json');
   assert.ok(rek.zakupy.cs_test_m.zgoda14);
@@ -457,8 +461,11 @@ test('konsultacje: usługa bez pola 14 dni treści, dobrowolne pole usługi, pra
   g = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
   assert.match(g.get('metadata[zgoda_usluga]'), /^\d{4}-/);
   assert.equal(produkt('usluga:bez-liczby'), null, 'usługa bez liczby konsultacji nie jest do kupienia');
-  // Pakiet z konsultacją: treść wymaga zgoda14 jak dotąd
-  assert.equal((await zapytanie(env, 'POST', '/api/kup', { produkt: 'pakiet:rok', wroc: SITE + '/kursy/' })).status, 400);
+  // Każdy produkt cyfrowy (kurs, ścieżka, pakiet roczny, abonament) bez pola „dostęp od razu”: brak zakupu
+  for (const pr of ['kurs:test-platny', 'pakiet:sciezka', 'pakiet:rok', 'pakiet:wszystkie', 'abonament:miesiac', 'abonament:sciezka']) {
+    const { status, d } = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: pr, wroc: SITE + '/kursy/', zgodaUsluga: true }));
+    assert.equal(status, 400, pr); assert.equal(d.blad, 'brak_zgody_14', pr);
+  }
 
   zadania = [];
   await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_k1', amount_total: 39900, currency: 'pln', metadata: { produkt: 'usluga:konsultacja' }, customer_details: { email: 'k@example.com' } }) } });
@@ -472,10 +479,12 @@ test('konsultacje: usługa bez pola 14 dni treści, dobrowolne pole usługi, pra
   const m = maileDo();
   assert.equal(m.length, 2);
   assert.ok(!/treści cyfrowych/.test(m[0].text), 'usługa: bez oświadczenia o treści cyfrowej');
-  assert.match(m[0].text, /nie zażądałeś\(-aś\) rozpoczęcia usługi przed upływem 14 dni/);
+  assert.match(m[0].text, /Pierwszą konsultację wyznaczymy po upływie tych 14 dni/);
   assert.match(m[1].text, /treści cyfrowych/);
-  assert.match(m[1].text, /w prezencie dodajemy bezpłatnie 1 h konsultacji/);
-  assert.ok(!/świadczenia usługi|rozpoczęcia usługi/.test(m[1].text), 'konsultacja-prezent bez pola 14 dni usługi');
+  assert.match(m[1].text, /w Pakiecie bezpłatnie dodajemy 1 h konsultacji/);
+  assert.ok(!/w cenie|w prezencie/.test(m[1].text), 'nie „w cenie” ani „w prezencie”');
+  assert.match(m[1].text, /prawo odstąpienia od tej umowy wygasło/);
+  assert.ok(!/rozpoczęcia konsultacji|Pierwszą konsultację wyznaczymy/.test(m[1].text), 'konsultacja w pakiecie bez pola 14 dni usługi');
   const s = await zaloguj(env, 'k@example.com');
   assert.deepEqual(s.konsultacje, { kupione: 2, wykorzystane: 0, zostalo: 2 });
   const { d } = await zJson(await zapytanie(env, 'GET', '/api/produkty'));

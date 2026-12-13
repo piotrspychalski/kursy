@@ -72,13 +72,15 @@ const KONTO = (() => {
       const ile = x => x.kursy ? `${x.kursy.length} ${x.kursy.length < 5 ? 'kursy' : 'kursów'}` : 'wszystkie kursy';
       el.innerHTML = (kurs ? `<button type="button" class="btn" data-kup="${esc(kurs.id)}">Kup kurs<small>${zl(kurs.cena, kurs.waluta)} · dostęp bez limitu czasu</small></button>` : '') +
         pakiety.map(pakiet => `<button type="button" class="btn jasny" data-kup="${esc(pakiet.id)}">${esc(pakiet.nazwa)}<small>${zl(pakiet.cena, pakiet.waluta)} jednorazowo · ${ile(pakiet)} ${pakiet.dni
-          ? `na ${pakiet.dni >= 360 ? `${Math.round(pakiet.dni / 365) * 12} miesięcy` : `${pakiet.dni} dni`}, bez odnawiania` : 'bez limitu czasu'}${pakiet.konsultacje ? ` · w prezencie ${pakiet.konsultacje} h konsultacji` : ''}</small></button>`).join('') +
+          ? `na ${pakiet.dni >= 360 ? `${Math.round(pakiet.dni / 365) * 12} miesięcy` : `${pakiet.dni} dni`}, bez odnawiania` : 'bez limitu czasu'}${pakiet.konsultacje ? ` · w Pakiecie bezpłatnie dodajemy ${pakiet.konsultacje} h konsultacji` : ''}</small></button>`).join('') +
         abo.map(a => `<button type="button" class="btn jasny" data-kup="${esc(a.id)}">${esc(a.nazwa)}<small>${zl(a.cena, a.waluta)} / ${OKRES[a.interwal] || a.interwal} · ${ile(a)} · odnawia się automatycznie, anulujesz w każdej chwili · płatność kartą</small></button>`).join('') +
-        `<label class="k-zgoda"><input type="checkbox" name="zgoda14"><span>Żądam rozpoczęcia dostępu do kursu przed upływem 14 dni od zawarcia umowy i przyjmuję do wiadomości, że z chwilą rozpoczęcia dostępu tracę prawo odstąpienia od umowy.</span></label>` +
-        '';
-      const zgoda = $('[name=zgoda14]', el), zgodaUsl = $('[name=zgodaUsluga]', el);
-      zgoda.addEventListener('change', () => zgoda.closest('.k-zgoda').classList.toggle('brak', false));
-      $$('[data-kup]', el).forEach(b => b.addEventListener('click', () => kup(b.dataset.kup, b, zgoda, zgodaUsl)));
+        `<p class="k-meta">Dostęp dostajesz od razu po zapłacie. Dlatego zakup wymaga zaznaczenia poniższego pola: po rozpoczęciu dostępu nie możesz odstąpić od umowy (art. 38 ust. 1 pkt 13 ustawy o prawach konsumenta).</p><label class="k-zgoda"><input type="checkbox" name="zgoda14"><span>Żądam rozpoczęcia dostarczania treści cyfrowych przed upływem 14 dni na odstąpienie od umowy i przyjmuję do wiadomości, że z chwilą rozpoczęcia dostępu tracę prawo odstąpienia od umowy.</span></label>`;
+      // Pole „dostęp od razu” wymagane (Teksty zgód, decyzja 13.12): bez zaznaczenia przyciski zakupu są nieaktywne
+      const zgoda = $('[name=zgoda14]', el), przyciski = $$('[data-kup]', el);
+      const stanPrzyciskow = () => przyciski.forEach(b => { b.disabled = !zgoda.checked; });
+      zgoda.addEventListener('change', () => { zgoda.closest('.k-zgoda').classList.toggle('brak', false); stanPrzyciskow(); });
+      przyciski.forEach(b => b.addEventListener('click', () => kup(b.dataset.kup, b, zgoda, null)));
+      stanPrzyciskow();
     };
     rysuj(null);
     pobierzCennik().then(c => { if (c && el.isConnected) rysuj(c); });
@@ -228,6 +230,31 @@ const KONTO = (() => {
     d.showModal();
   }
 
+  // Konsultacje (usługa): okno z ofertą, otwierane adresem kursy/?konsultacje (strona główna, opis EBM 302)
+  // albo kliknięciem elementu z atrybutem data-konsultacje. Pole o 14 dniach dobrowolne (zgodaUsluga).
+  function otworzKonsultacje() {
+    let d = $('#konsultacjeOkno');
+    if (!d) {
+      d = document.createElement('dialog'); d.id = 'konsultacjeOkno'; d.className = 'k-okno'; d.setAttribute('aria-labelledby', 'konsTytul');
+      d.addEventListener('click', e => { if (e.target === d) d.close(); });
+      document.body.appendChild(d);
+    }
+    d.innerHTML = `<form method="dialog"><button class="zamknij" aria-label="Zamknij">✕</button></form><h2 id="konsTytul">Konsultacje indywidualne</h2>
+      <div class="k-tresc"><p>Spotkania on-line po 60 minut: temat i PICO, strategia wyszukiwania, tabela danych, wyniki, sprawdzenie artykułu. Nie musisz kupować kursu. Terminy ustalamy e-mailem; konsultacje wykorzystasz w ciągu 12 miesięcy. Zmiana terminu bezpłatnie do 24 godzin przed spotkaniem (<a href="../regulamin/#konsultacje">Regulamin, § 9</a>).</p>
+      <div class="k-oferta"><p class="k-meta">Wczytuję cennik…</p></div></div>`;
+    const el = $('.k-oferta', d);
+    pobierzCennik().then(c => {
+      const u = (c ? c.produkty : []).filter(x => x.rodzaj === 'usluga').sort((a, b) => a.cena - b.cena);
+      if (!u.length) { el.innerHTML = '<p class="k-meta">Nie udało się wczytać cennika. Spróbuj za chwilę albo napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>.</p>'; return; }
+      el.innerHTML = u.map(x => `<button type="button" class="btn${x.konsultacje > 1 ? ' jasny' : ''}" data-kup="${esc(x.id)}">${esc(x.nazwa)}<small>${zl(x.cena, x.waluta)} (cena końcowa)</small></button>`).join('') +
+        `<label class="k-zgoda"><input type="checkbox" name="zgodaUsluga"><span>Chcę zacząć konsultacje przed upływem 14 dni. Żądam rozpoczęcia świadczenia usługi przed upływem terminu do odstąpienia od umowy. Przyjmuję do wiadomości, że jeśli odstąpię od umowy, zapłacę za konsultacje odbyte do tej chwili, a po odbyciu wszystkich konsultacji stracę prawo odstąpienia od umowy.</span></label><p class="k-meta">Jeśli nie zaznaczysz tego pola, pierwszą konsultację wyznaczymy po 14 dniach od zakupu. Do tego czasu możesz odstąpić od umowy bez podania przyczyny i bez kosztów.</p>`;
+      const zu = $('[name=zgodaUsluga]', el);
+      $$('[data-kup]', el).forEach(b => b.addEventListener('click', () => kup(b.dataset.kup, b, null, zu)));
+    });
+    d.showModal();
+  }
+  document.addEventListener('click', e => { const t = e.target.closest && e.target.closest('[data-konsultacje]'); if (t) { e.preventDefault(); otworzKonsultacje(); } });
+
   function pasek(tekst) {
     const p = document.createElement('p');
     p.className = 'k-pasek'; p.setAttribute('role', 'status'); p.textContent = tekst;
@@ -239,8 +266,9 @@ const KONTO = (() => {
   async function start() {
     pokazKonto();
     if (!API) return;
-    const q = new URLSearchParams(location.search), t = q.get('zaloguj'), s = q.get('kupiono');
-    if (t || s) history.replaceState(null, '', location.pathname + location.hash);
+    const q = new URLSearchParams(location.search), t = q.get('zaloguj'), s = q.get('kupiono'), kons = q.has('konsultacje');
+    if (t || s || kons) history.replaceState(null, '', location.pathname + location.hash);
+    if (kons) otworzKonsultacje();
     if (t) {
       const { status, d } = await api('POST', '/api/zaloguj/link', { t });
       if (status === 200) { zapisz(d); pasek(`Zalogowano: ${d.email}`); } else pasek(komunikat(d));
@@ -259,10 +287,11 @@ const KONTO = (() => {
   }
 
   // Bez prawdziwego DOM (testy odtwarzacza w Node) moduł tylko się definiuje
-  if (typeof document.createElement !== 'function') return { blokada, otworz: otworzKonto, api, stan: () => stan, maDostep };
+  if (typeof document.createElement !== 'function') return { blokada, otworz: otworzKonto, konsultacje: otworzKonsultacje, api, stan: () => stan, maDostep };
   const css = document.createElement('style');
   css.textContent = `
-  .k-btn{margin-left:auto;font:500 13px/1 var(--sans);color:var(--ink);white-space:nowrap;max-width:40vw;overflow:hidden;text-overflow:ellipsis}
+  .k-btn{margin-left:auto;display:inline-flex;align-items:center;min-height:40px;font:500 13px/1 var(--sans);color:var(--ink);white-space:nowrap;max-width:40vw;overflow:hidden;text-overflow:ellipsis}
+  /* iPhone przybliża stronę przy fokusie na polu < 16px; pasek: cel dotyku min. 40px */
   .k-oferta{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
   .k-oferta .btn{text-align:left}
   .k-zakup{border:1px solid var(--hair);background:var(--sheet);padding:18px 20px;margin:22px 0}
@@ -271,7 +300,7 @@ const KONTO = (() => {
   .k-h{font-size:17px;margin:22px 0 6px}
   .k-login label{display:block;font-size:14px;color:var(--muted);margin-bottom:6px}
   .k-wiersz{display:flex;gap:8px;flex-wrap:wrap}
-  .k-wiersz input{flex:1 1 220px;font:16px var(--sans);padding:9px 11px;border:1px solid var(--hair);background:#fff;color:var(--ink-2)}
+  .k-wiersz input,.k-login input[type=email]{flex:1 1 220px;font:400 16px/1.4 var(--sans);padding:9px 11px;border:1px solid var(--hair);background:#fff;color:var(--ink-2)}
   .k-wiersz input:focus{outline:2px solid var(--ink);outline-offset:1px}
   .k-info{font-size:14px;margin-top:10px}
   .k-google{margin-top:14px}.k-google>span{display:block;font-size:13px;color:var(--muted);margin-bottom:8px}
@@ -283,11 +312,12 @@ const KONTO = (() => {
   .k-zgoda,.k-pole{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.45;color:var(--ink-2);margin:8px 0;flex-basis:100%;cursor:pointer}
   .k-zgoda input,.k-pole input{margin-top:3px;flex:none}
   .k-zgoda.brak span{color:var(--blood)}
+  .k-oferta .btn:disabled{opacity:.45;cursor:not-allowed}
   .k-zgody{border:0;padding:0;margin:14px 0}.k-zgody legend{font-size:13px;color:var(--muted);padding:0;margin-bottom:4px}
   .k-pasek{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink-2);color:#fff;padding:10px 16px;font:14px var(--sans);z-index:50;max-width:calc(100% - 32px)}
   `;
   document.head.appendChild(css);
   start();
 
-  return { blokada, otworz: otworzKonto, api, stan: () => stan, maDostep };
+  return { blokada, otworz: otworzKonto, konsultacje: otworzKonsultacje, api, stan: () => stan, maDostep };
 })();
