@@ -19,6 +19,8 @@ Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sand
 | `tools/tresc.cjs` | z `$TRESC/content` (domyślnie `../../kursy-tresc`) robi `src/tresc.gen.js` i listę plików `src/pliki.txt` |
 | `tools/wyslij_pliki.sh` | obrazki i załączniki zamkniętych lekcji → KV (`plik:<slug>/img|pliki/<nazwa>`, jedno `kv bulk put`); tylko nowe i zmienione pliki według skrótów w kluczu `pliki-manifest` (limit 1000 zapisów KV dziennie); `WSZYSTKIE=1` wgrywa wszystko |
 | `tools/sekrety_test.sh` | ustawia `SEKRET` (losowy) i testowy `STRIPE_KEY` z `.dev.vars` |
+| `src/certyfikaty.js` | zapis postępu i certyfikaty (próg quizu 70%, numer `HOEBM-<kurs>-<rr>-<6 znaków>`) |
+| `tests/certyfikaty.js` | testy postępu i certyfikatów |
 | `tests/worker.js` | testy (atrapy Stripe, KV, Google, Resend; przykładowy kurs w `tests/fixture/`) |
 | `../src/app/09b-konto.js` | strona: przycisk konta, logowanie, oferta w zablokowanej lekcji i na stronie kursu, powrót z Checkout |
 | `../.github/workflows/worker.yml` | testy, a na `main` wdrożenie (gdy są sekrety) |
@@ -38,6 +40,9 @@ Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sand
 | `POST /api/konto/usun` `{potwierdz: true}` | usuwa konto; aktywny abonament anulowany od razu |
 | `GET /api/tresc/<slug>` | zamknięte lekcje + podpisane filmy (tylko z dostępem) |
 | `GET /api/plik/<slug>/img|pliki/<nazwa>?x=&p=` | obrazek lub załącznik (podpisany link) |
+| `GET /api/postep/<kurs>` · `POST /api/postep/<kurs>` `{ukonczone, quizy}` | postęp na koncie (dopisywany, nigdy cofany); quizy ocenia serwer z odpowiedzi |
+| `POST /api/certyfikat/<kurs>` `{imie}` | wystawia certyfikat ukończenia (raz; imię i nazwisko na stałe) i wysyła link e-mailem |
+| `GET /api/certyfikat/<numer>` | publiczna weryfikacja (strona `houseofebm.com/certyfikat/?nr=…`) |
 | `POST /api/stripe/webhook` | `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.*` |
 
 ## Oferta od 2026-12-13 (ceny robocze)
@@ -73,3 +78,13 @@ Kroki 1–3 są zrobione dla wersji testowej.
 6. Google: Google Cloud → Credentials → OAuth client ID (Web), z autoryzowanymi źródłami JavaScript `https://houseofebm.com` i `http://localhost:8751`. Id klienta wpisz jako `GOOGLE_CLIENT_ID` w `wrangler.toml`.
 7. Bunny (biblioteka 841137): Security → Token authentication. Klucz zapisz jako `BUNNY_TOKEN_KEY`. Wyłącz „direct play”. Włącz to dopiero po wdrożeniu Workera, bo inaczej filmy przestaną grać.
 8. GitHub → kursy → Settings → Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `KURSY_TRESC_TOKEN`. Od tej pory `main` wdraża się sam.
+
+## Certyfikaty: unieważnienie i usunięcie (ręcznie)
+
+Rekord `cert:<numer>` w KV nie ma e-maila ani powiązania z kontem (Polityka prywatności 3.4, Regulamin § 8). Usunięcie konta kasuje postęp (`usunDaneKursanta`), certyfikat zostaje.
+
+```bash
+npx wrangler@4 kv key get --binding DOSTEP --remote "cert:HOEBM-302-26-XXXXXX"   # podgląd
+npx wrangler@4 kv key put --binding DOSTEP --remote "cert:HOEBM-302-26-XXXXXX" '{…,"wazny":false}'   # unieważnienie: strona pokazuje „Certyfikat unieważniony”
+npx wrangler@4 kv key delete --binding DOSTEP --remote "cert:HOEBM-302-26-XXXXXX"   # usunięcie (sprzeciw): strona pokazuje „Nie ma takiego certyfikatu”
+```
