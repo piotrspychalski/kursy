@@ -1,0 +1,102 @@
+// Zgłaszanie uwag (jak w SURGITOME): przycisk z dymkiem w górnym pasku → formularz → Web3Forms → e-mail do autora.
+// Klucz Web3Forms (content/site.json: "uwagiKlucz") jest publiczny z założenia: pozwala tylko wysłać wiadomość
+// na adres przypisany do klucza; adresu nie ma na stronie. Bez klucza albo przy błędzie: zapasowo program pocztowy.
+const UWAGI = (() => {
+  const URL_W3F = 'https://api.web3forms.com/submit', MAIL = 'info@houseofebm.com';
+  const okMail = s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+
+  // Gdzie jest kursant: kurs, lekcja, urządzenie, adres i czas (dołączane do każdej uwagi)
+  function kontekst() {
+    const [slug, id] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+    const k = slug ? KURSY.dane[slug] : null, l = k && id ? k.lekcje.find(x => x.id === id) : null;
+    const gdzie = k ? k.title + (l ? ` · ${l.id} ${l.title}` : '') : (slug ? slug : 'Katalog kursów');
+    return { gdzie, url: location.href, czas: new Date().toISOString(),
+      urzadzenie: `${matchMedia('(max-width: 860px)').matches ? 'telefon' : 'komputer'}, ${innerWidth}×${innerHeight}` };
+  }
+  const temat = c => `Kursy HoEBM — uwaga: ${c.gdzie}`;
+  const mailto = (msg, c) => `mailto:${MAIL}?subject=${encodeURIComponent(temat(c))}&body=${encodeURIComponent(`${msg}\n\n— ${c.gdzie}\n${c.urzadzenie}\n${c.url}`)}`;
+
+  let d = null;
+  function okno() {
+    if (d) return d;
+    d = document.createElement('dialog');
+    d.id = 'uwagi'; d.className = 'uwagi'; d.setAttribute('aria-labelledby', 'uwagiTytul');
+    d.innerHTML = `<form class="uw-form" novalidate>
+      <h2 id="uwagiTytul">Zgłoś uwagę</h2>
+      <p class="wsk">Błąd w treści, literówka, niedziałający film albo pomysł. Uwaga trafi do autora kursu.</p>
+      <label class="uw-et" for="uwTresc">Treść uwagi</label>
+      <textarea id="uwTresc" rows="5" maxlength="4000" required></textarea>
+      <label class="uw-et" for="uwMail">E-mail do odpowiedzi <span class="wsk">(opcjonalnie)</span></label>
+      <input id="uwMail" type="email" autocomplete="email" maxlength="200">
+      <input id="uwPulapka" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" class="uw-pulapka">
+      <p class="wsk">Dołączony kontekst: <span id="uwKontekst"></span></p>
+      <p class="uw-stan" id="uwStan" role="status" aria-live="polite"></p>
+      <div class="uw-przyciski"><button class="btn jasny" type="button" id="uwAnuluj">Anuluj</button><button class="btn" type="submit" id="uwWyslij">Wyślij</button></div>
+    </form>`;
+    d.addEventListener('click', e => { if (e.target === d) d.close(); }); // klik w tło zamyka
+    $('#uwAnuluj', d).addEventListener('click', () => d.close());
+    $('form', d).addEventListener('submit', wyslij);
+    document.body.appendChild(d);
+    return d;
+  }
+  function stan(tekst, klasa, link) {
+    const s = $('#uwStan', d);
+    s.className = 'uw-stan' + (klasa ? ' ' + klasa : ''); s.textContent = tekst;
+    if (link) { const a = document.createElement('a'); a.href = link; a.textContent = 'Wyślij z programu pocztowego'; s.append(' ', a); }
+  }
+  function pokaz() {
+    okno();
+    $('#uwKontekst', d).textContent = kontekst().gdzie;
+    stan(''); $('#uwWyslij', d).disabled = false;
+    if (!d.open) d.showModal();
+    $('#uwTresc', d).focus();
+  }
+  async function wyslij(e) {
+    e.preventDefault();
+    let msg = $('#uwTresc', d).value.trim(), mail = $('#uwMail', d).value.trim();
+    const c = kontekst();
+    if (!msg) { stan('Wpisz treść uwagi.', 'zle'); $('#uwTresc', d).focus(); return; }
+    if ($('#uwPulapka', d).value) { stan('Dziękuję, uwaga wysłana.', 'ok'); return; } // pułapka na boty
+    // W polu e-mail coś, co nie jest adresem: dopisz na końcu uwagi (Web3Forms odrzuciłby zły adres jako spam)
+    if (mail && !okMail(mail)) { msg += ' ' + mail; mail = ''; }
+    if (!KATALOG.uwagi) { stan('Wysyłka z formularza nie jest jeszcze włączona.', 'zle', mailto(msg, c)); return; }
+    const dane = { access_key: KATALOG.uwagi, subject: temat(c), from_name: 'Kursy House of EBM', botcheck: false,
+      'Uwaga': msg, 'Kurs / lekcja': c.gdzie, 'Urządzenie': c.urzadzenie, 'Adres strony': c.url, 'Czas (UTC)': c.czas };
+    if (mail) { dane.email = mail; dane.replyto = mail; }
+    const b = $('#uwWyslij', d); b.disabled = true; stan('Wysyłanie…');
+    try {
+      const r = await fetch(URL_W3F, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(dane) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.success === true) {
+        stan('Dziękuję, uwaga wysłana.', 'ok'); $('#uwTresc', d).value = '';
+        setTimeout(() => { if (d.open) d.close(); }, 1800);
+        return;
+      }
+      throw new Error(j.message || '');
+    } catch (err) {
+      b.disabled = false;
+      stan('Nie udało się wysłać.' + (err.message ? ` (${String(err.message).slice(0, 120)})` : ''), 'zle', mailto(msg, c));
+    }
+  }
+
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return { kontekst };
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.id = 'uwagiBtn'; btn.className = 'uwagi-btn'; btn.title = 'Zgłoś uwagę'; btn.setAttribute('aria-label', 'Zgłoś uwagę');
+  btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4A1.5 1.5 0 0 1 4 14.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 8.5h8M8 12h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  btn.addEventListener('click', pokaz);
+  const top = $('header.top');
+  if (top) top.appendChild(btn);
+  const css = document.createElement('style');
+  css.textContent = `.uwagi-btn{flex:none;display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+  .uwagi-btn:hover{background:var(--ink);color:#fff}.uwagi-btn svg{width:20px;height:20px}
+  dialog.uwagi{border:2px solid var(--ink);background:var(--paper);color:var(--ink-2);padding:22px 26px 18px;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box}
+  dialog.uwagi::backdrop{background:rgba(56,48,95,.28)}dialog.uwagi .wsk{font-size:13px;color:var(--muted)}.uw-form{display:grid;gap:6px}.uw-form h2{margin:0 0 4px}.uw-form .wsk{margin:0 0 6px}
+  .uw-et{font:600 14px var(--sans);color:var(--ink)}.uw-form textarea,.uw-form input{font:400 16px/1.4 var(--sans);border:1.5px solid var(--hair);background:#fff;padding:8px 10px;width:100%;box-sizing:border-box}
+  .uw-form textarea:focus,.uw-form input:focus{outline:2px solid var(--ink);outline-offset:0}
+  .uw-pulapka{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+  .uw-stan{margin:0;min-height:1.2em;font-size:14px}.uw-stan.ok{color:var(--ink);font-weight:700}.uw-stan.zle{color:var(--blood)}
+  .uw-przyciski{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+  @media (max-width:480px){.top .bar{display:none}.uwagi-btn{width:32px;height:32px}dialog.uwagi{padding:16px 16px 14px}}`;
+  document.head.appendChild(css);
+  return { kontekst, pokaz };
+})();
