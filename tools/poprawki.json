@@ -1,0 +1,16 @@
+{
+ "ebm-001": {
+  "title": "EBM 001 – Wprowadzenie",
+  "summary": "Kurs z podstawowych zagadnień dotyczących EBM i pracy naukowej. Przeznaczony zwłaszcza dla osób bez doświadczenia, a szczególnie studentów kierunków biomedycznych.",
+  "outcomes": [
+   "Dowiesz się, co to jest EBM, i poznasz podstawowe pojęcia z zakresu pracy naukowej",
+   "Dowiesz się, jak i kiedy zacząć przygodę z nauką",
+   "Dowiesz się, jakie są ścieżki rozwoju w kierunku pracy naukowej oraz co taki rozwój daje"
+  ],
+  "video": {
+   "05-03": "40 House of EBM/Lessons/PL-001/Filmy/Budowanie dorobku 1080p.mp4",
+   "06-04": "40 House of EBM/Lessons/PL-001/Filmy/Drogi rozwoju 1080p.mp4",
+   "03-02-w1": "40 House of EBM/Lessons/PL-001/OLD/PubMed2.mov"
+  }
+ }
+}

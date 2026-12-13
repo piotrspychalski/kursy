@@ -1,0 +1,12 @@
+Kursy House of EBM — treść kursów
+
+Copyright (c) 2020–2026 Piotr Spychalski, MD, PhD. Wszelkie prawa zastrzeżone.
+
+Treść kursów (teksty lekcji, quizy, opisy, obrazki i filmy w content/ oraz na stronie) nie jest objęta
+licencją MIT. Nie wolno jej kopiować, rozpowszechniać ani wykorzystywać w innych kursach bez pisemnej zgody.
+
+Krótkie cytaty i zrzuty ekranu z publikacji naukowych pozostają własnością ich autorów i wydawców;
+są użyte w celach dydaktycznych, z podaniem źródła.
+
+Licencja MIT (LICENSE) obejmuje wyłącznie kod: build.js, src/, tools/, tests/.
+Nazwa i logo House of EBM: zob. LICENSE-LOGO.

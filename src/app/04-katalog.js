@@ -1,0 +1,19 @@
+// Katalog kursów (strona główna)
+function katalog() {
+  document.title = 'Kursy · House of EBM';
+  const pozycje = KATALOG.kursy.map(k => {
+    const p = Postep.wczytaj(k.slug), zrob = p.done.length;
+    return `<li><a href="#/${k.slug}">
+      <h3>${esc(k.title)}</h3>
+      <p>${esc(k.summary)}</p>
+      <span class="meta">${k.chapters} rozdziałów · ${lekcjiSlownie(k.lessons)}${k.videoMin ? ` · ${czasSlownie(k.videoMin)} wideo` : ''}${zrob ? `<br>ukończone ${zrob}/${k.lessons}` : ''}</span>
+    </a></li>`;
+  }).join('');
+  const zap = KATALOG.zapowiedzi.length ? `<h2>Wkrótce</h2><ul class="zapowiedzi">${KATALOG.zapowiedzi.map(z => `<li>${esc(z.title)}</li>`).join('')}</ul>` : '';
+  app.innerHTML = `<div class="strona">
+    <p class="kicker">House of EBM · Science made clear</p>
+    <h1>Kursy</h1>
+    <p class="lead">Medycyna oparta na faktach, metodologia badań i praca naukowa: krótkie lekcje wideo, teksty i quizy.</p>
+    <ul class="katalog">${pozycje}</ul>${zap}</div>`;
+  window.scrollTo(0, 0);
+}

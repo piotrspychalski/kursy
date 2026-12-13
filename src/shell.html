@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kursy · House of EBM</title>
+<meta name="description" content="Kursy House of EBM: medycyna oparta na faktach, metodologia badań i praca naukowa.">
+<link rel="icon" type="image/svg+xml" href="%FAVICON%">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+:root {
+  --paper: #F2F0F1; --sheet: #FAF9F9; --ink: #1B5996; --ink-2: #38305F; --muted: #6E6787; --hair: #D9C0CF; --marker: #D9C0CF; --blood: #C2185B;
+  --display: "Montserrat", "Helvetica Neue", Arial, sans-serif;
+  --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --side: 320px; --top: 52px;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink-2); font: 400 16px/1.6 var(--sans); min-height: 100vh; }
+a { color: var(--ink); }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--blood); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Pasek marki */
+.top { position: sticky; top: 0; z-index: 20; height: var(--top); display: flex; align-items: center; gap: 14px; padding: 0 18px;
+  background: var(--paper); border-bottom: 2px solid var(--ink); }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); flex: none; }
+.brand img { height: 28px; width: auto; display: block; }
+.brand span { font: 600 13px var(--sans); color: var(--ink-2); border-left: 2px solid var(--ink); padding-left: 10px; }
+.top .kurs { min-width: 0; flex: 1; font: 700 14px var(--display); color: var(--ink); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .postep { flex: none; display: flex; align-items: center; gap: 10px; font: 400 12px var(--mono); color: var(--ink-2); }
+.bar { width: 120px; height: 4px; background: var(--hair); position: relative; }
+.bar i { position: absolute; inset: 0 auto 0 0; background: var(--ink); }
+
+/* Strony katalogu i kursu */
+.strona { max-width: 860px; margin: 0 auto; padding: 36px 22px 80px; }
+.kicker { font: 600 13px var(--sans); color: var(--muted); margin: 0 0 6px; }
+h1 { font: 800 32px/1.15 var(--display); color: var(--ink); margin: 0 0 14px; letter-spacing: -.01em; }
+h2 { font: 700 20px/1.3 var(--display); color: var(--ink); margin: 34px 0 10px; }
+.lead { font-size: 18px; max-width: 62ch; margin: 0 0 18px; }
+.meta { font: 400 13px var(--mono); color: var(--ink-2); margin: 0 0 22px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; border: 2px solid var(--ink); background: var(--ink); color: #fff; padding: 9px 18px;
+  font: 600 15px var(--sans); text-decoration: none; }
+.btn.jasny { background: transparent; color: var(--ink); }
+.btn:hover { background: var(--ink-2); border-color: var(--ink-2); color: #fff; }
+ul.cele { margin: 0 0 8px; padding-left: 20px; max-width: 62ch; }
+ul.cele li { margin: 4px 0; }
+.katalog { list-style: none; padding: 0; margin: 18px 0 0; border-top: 1px solid var(--hair); }
+.katalog li { border-bottom: 1px solid var(--hair); }
+.katalog a { display: grid; grid-template-columns: 1fr auto; gap: 4px 20px; padding: 18px 0; text-decoration: none; color: inherit; }
+.katalog a:hover h3 { text-decoration: underline; }
+.katalog h3 { font: 700 20px/1.25 var(--display); color: var(--ink); margin: 0; }
+.katalog p { margin: 0; grid-column: 1; max-width: 60ch; }
+.katalog .meta { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin: 0; text-align: right; }
+.zapowiedzi { color: var(--muted); padding-left: 20px; }
+
+/* Program kursu (strona kursu) */
+.program { counter-reset: rozdz; margin-top: 8px; }
+.program section { border-top: 1px solid var(--hair); padding: 12px 0 6px; }
+.program h3 { font: 700 15px var(--display); color: var(--ink); margin: 0 0 6px; }
+.program h3 b { font: 600 13px var(--mono); color: var(--muted); margin-right: 8px; }
+.program ol { list-style: none; margin: 0; padding: 0; }
+.program a { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; padding: 5px 0; text-decoration: none; color: var(--ink-2); }
+.program a:hover .t { text-decoration: underline; color: var(--ink); }
+.typ { font: 400 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.znak { width: 14px; height: 14px; margin-top: 5px; border: 1.5px solid var(--hair); border-radius: 50%; display: inline-block; position: relative; }
+.znak.ok { border-color: var(--ink); background: var(--ink); }
+.znak.ok::after { content: ""; position: absolute; left: 3.5px; top: 1px; width: 3px; height: 7px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+
+/* Odtwarzacz lekcji */
+.odtw { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); min-height: calc(100vh - var(--top)); }
+.spis { position: sticky; top: var(--top); height: calc(100vh - var(--top)); overflow: auto; border-right: 1px solid var(--hair); padding: 8px 0 40px; background: var(--paper); }
+.spis section { padding: 10px 0 4px; }
+.spis h3 { font: 700 13px/1.3 var(--display); color: var(--ink); margin: 0; padding: 4px 18px 4px; }
+.spis h3 b { font: 600 12px var(--mono); color: var(--muted); margin-right: 6px; }
+.spis ol { list-style: none; margin: 0; padding: 0; }
+.spis a { display: grid; grid-template-columns: 16px 1fr auto; gap: 10px; padding: 6px 18px 6px 15px; border-left: 3px solid transparent;
+  text-decoration: none; color: var(--ink-2); font-size: 14px; line-height: 1.35; }
+.spis a:hover { background: var(--sheet); }
+.spis a[aria-current] { border-left-color: var(--ink); background: var(--sheet); color: var(--ink); font-weight: 600; }
+.spis .znak { margin-top: 2px; }
+.lekcja { padding: 26px 40px 60px; max-width: 980px; width: 100%; }
+.lekcja .kicker a { color: inherit; }
+.lekcja h1 { font-size: 28px; margin-bottom: 18px; }
+.wideo { position: relative; aspect-ratio: 16 / 9; background: #14112a; margin: 0 0 22px; }
+.wideo video, .wideo iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+.wideo .brak { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: #cfc9e0; font: 400 14px var(--sans); padding: 20px; }
+.wideo .brak b { display: block; font: 600 15px var(--sans); color: #fff; margin-bottom: 4px; }
+video.wplecione { display: block; width: 100%; max-width: 720px; aspect-ratio: 16 / 9; background: #000; margin: 12px 0; }
+
+/* Tekst lekcji */
+.tresc { max-width: 70ch; font-size: 17px; line-height: 1.65; }
+.tresc p { margin: 0 0 .9em; }
+.tresc ul, .tresc ol { margin: 0 0 1em; padding-left: 1.4em; }
+.tresc li { margin: .3em 0; }
+.tresc h2, .tresc h3, .tresc h4 { font-family: var(--display); color: var(--ink); line-height: 1.3; margin: 1.4em 0 .5em; }
+.tresc h2 { font-size: 21px; } .tresc h3 { font-size: 18px; } .tresc h4 { font-size: 16px; }
+.tresc strong { color: var(--ink); font-weight: 600; }
+.tresc hr { border: 0; border-top: 1px solid var(--hair); margin: 1.6em 0; }
+.tresc img { display: block; max-width: 100%; height: auto; margin: .6em 0 .2em; border: 1px solid var(--hair); background: #fff; }
+.tresc img.prawo { float: right; max-width: 42%; margin: .2em 0 .8em 1.2em; }
+.tresc img.lewo { float: left; max-width: 42%; margin: .2em 1.2em .8em 0; }
+.tresc .podpis { display: block; font-size: 13.5px; color: var(--muted); margin: 0 0 1em; }
+.tresc .tabela { overflow-x: auto; margin: 1em 0; max-width: 100%; }
+.tresc table { border-collapse: collapse; font-size: 15px; width: 100%; }
+.tresc td, .tresc th { border: 1px solid var(--hair); padding: 6px 10px; vertical-align: top; }
+.tresc a { word-break: break-word; }
+.tresc::after { content: ""; display: block; clear: both; }
+
+/* Quiz */
+.quiz { max-width: 70ch; }
+.pyt { border-top: 1px solid var(--hair); padding: 16px 0 8px; }
+.pyt .tr { font-weight: 600; color: var(--ink); margin: 0 0 4px; }
+.pyt .tr p { margin: 0; }
+.pyt .wsk { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.odp { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; margin: 0 -8px; border-left: 3px solid transparent; }
+.odp input { margin-top: 5px; accent-color: var(--ink); }
+.odp p { margin: 0; }
+.odp.dobrze { border-left-color: var(--ink); background: var(--sheet); }
+.odp.zle { border-left-color: var(--blood); }
+.odp .ozn { margin-left: auto; font: 600 12px var(--mono); white-space: nowrap; }
+.odp.dobrze .ozn { color: var(--ink); } .odp.zle .ozn { color: var(--blood); }
+.pyt .dlaczego { font-size: 14.5px; margin: 6px 0 4px; padding-left: 12px; border-left: 2px solid var(--hair); }
+.wynik { font: 700 18px var(--display); color: var(--ink); margin: 18px 0 8px; }
+
+/* Nawigacja między lekcjami */
+.dalej { display: flex; justify-content: space-between; gap: 16px; align-items: center; margin-top: 40px; padding-top: 16px; border-top: 2px solid var(--ink); max-width: 70ch; }
+.dalej a.wstecz { text-decoration: none; font-size: 14px; color: var(--ink-2); max-width: 45%; }
+.dalej a.wstecz small, .dalej .btn small { display: block; font: 400 12px var(--sans); opacity: .8; }
+.dalej .btn { flex-direction: column; align-items: flex-start; gap: 0; text-align: left; max-width: 55%; }
+
+/* Dolny pasek i arkusz spisu (telefon) */
+.dol { display: none; }
+.zaslona { display: none; }
+@media (max-width: 860px) {
+  :root { --top: 48px; }
+  .top { padding: 0 12px; gap: 10px; }
+  .brand span { display: none; }
+  .top .postep .bar { width: 56px; }
+  .odtw { display: block; }
+  .lekcja { padding: 18px 16px 110px; }
+  .lekcja h1 { font-size: 23px; }
+  .wideo { margin: 0 -16px 18px; }
+  .tresc img.prawo, .tresc img.lewo { float: none; max-width: 100%; margin: .6em 0 .2em; }
+  .tresc table { font-size: 13.5px; }
+  .tresc td, .tresc th { padding: 5px 7px; }
+  .tresc ul, .tresc ol { padding-left: 1.2em; }
+  .spis { position: fixed; left: 0; right: 0; bottom: 0; top: auto; height: auto; max-height: 78vh; z-index: 40; border: 0; border-top: 2px solid var(--ink);
+    transform: translateY(105%); transition: transform .22s ease; padding-bottom: calc(24px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 30px rgba(27, 89, 150, .12); }
+  body.arkusz .spis { transform: none; }
+  .spis .uchwyt { display: block; width: 44px; height: 4px; background: var(--hair); margin: 4px auto 6px; }
+  body.arkusz .zaslona { display: block; position: fixed; inset: 0; z-index: 30; background: rgba(56, 48, 95, .28); }
+  .dol { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; background: var(--paper); border-top: 2px solid var(--ink);
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); gap: 8px; align-items: center; }
+  .dol button, .dol a { border: 1.5px solid var(--ink); background: transparent; color: var(--ink); padding: 8px 12px; font: 600 14px var(--sans); text-decoration: none; }
+  .dol .spisbtn { flex: 1; text-align: left; }
+  .dol .spisbtn small { font: 400 12px var(--mono); color: var(--ink-2); margin-left: 6px; }
+  .dol a[aria-disabled] { opacity: .35; pointer-events: none; }
+  .dalej { display: none; }
+  .katalog a { grid-template-columns: 1fr; }
+  .katalog .meta { grid-column: 1; grid-row: auto; text-align: left; }
+  h1 { font-size: 26px; }
+}
+.spis .uchwyt { display: none; }
+@media (max-width: 860px) { .spis .uchwyt { display: block; } }
+
+footer.stopka { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--hair); max-width: 860px; margin: 0 auto; padding: 16px 22px 40px; }
+.odtw + footer.stopka { display: none; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/"><img src="%LOGO%" alt="House of EBM"><span>Kursy</span></a>
+  <a class="kurs" id="topKurs" href="#/" hidden></a>
+  <div class="postep" id="topPostep" hidden><span id="topLicz"></span><span class="bar"><i id="topBar"></i></span></div>
+</header>
+<main id="app" aria-live="polite"></main>
+<footer class="stopka">© 2026 House of EBM · Piotr Spychalski, MD, PhD. Treści kursów: wszelkie prawa zastrzeżone. Materiały edukacyjne, nie porada medyczna. <span class="typ">v%VERSION%</span></footer>
+<script>
+const KATALOG = %KATALOG%;
+/*APP*/
+</script>
+</body>
+</html>

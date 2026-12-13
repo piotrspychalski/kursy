@@ -1,0 +1,12 @@
+{
+  "name": "kursy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Kursy House of EBM — EBM, metodologia badań i praca naukowa (Piotr Spychalski, MD, PhD)",
+  "author": "Piotr Spychalski, MD, PhD",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node tests/test.js"
+  },
+  "license": "MIT"
+}

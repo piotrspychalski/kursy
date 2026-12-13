@@ -1,0 +1,9 @@
+{
+ "bunnyLibrary": null,
+ "zapowiedzi": [
+  {"slug": "ebm-101", "title": "EBM 101 – Teoria"},
+  {"slug": "ebm-201", "title": "EBM 201 – Praktyka"},
+  {"slug": "ebm-302", "title": "EBM 302 – Systematic Reviews"},
+  {"slug": "ebm-001-en", "title": "EBM 001 – Introduction (EN)"}
+ ]
+}

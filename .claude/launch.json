@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "kursy", "runtimeExecutable": "node", "runtimeArgs": ["tools/serve.js", "8748"], "port": 8748 }
+  ]
+}
