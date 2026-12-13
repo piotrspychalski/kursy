@@ -35,7 +35,7 @@ function kv() {
 }
 function r2(pliki) { return { async get(k) { return pliki[k] ? { body: pliki[k] } : null; } }; }
 const SITE = 'https://houseofebm.com';
-const srodowisko = (extra = {}) => ({ SITE: `${SITE},http://localhost:8748`, SEKRET: 'sekret-testowy', STRIPE_KEY: 'sk_test_x', STRIPE_WHSEC: 'whsec_test', DEV: '1',
+const srodowisko = (extra = {}) => ({ SITE: `${SITE},http://localhost:8748`, SEKRET: 'sekret-testowy', STRIPE_KEY: 'sk_live_x', STRIPE_WHSEC: 'whsec_test', DEV: '1',
   DOSTEP: kv(), BUNNY_TOKEN_KEY: 'bunny-klucz', GOOGLE_CLIENT_ID: 'klient.apps.googleusercontent.com', ...extra });
 
 // Stripe: zapis żądań, odpowiedzi z kolejki według ścieżki
@@ -152,7 +152,7 @@ test('zakup: Checkout dla kursu i abonamentu, zły produkt i obca strona odrzuco
   assert.equal(d.url, 'https://checkout.stripe.com/c/pay/cs_test_1');
   const z = zadania.find(x => x.u.endsWith('checkout/sessions'));
   const f = new URLSearchParams(z.o.body);
-  assert.equal(z.o.headers.Authorization, 'Bearer sk_test_x');
+  assert.equal(z.o.headers.Authorization, 'Bearer sk_live_x');
   assert.equal(f.get('mode'), 'payment');
   assert.equal(f.get('metadata[produkt]'), 'kurs:test-platny');
   assert.equal(f.get('line_items[0][price_data][unit_amount]'), String(PRODUKTY.produkty[KURS].cena));
@@ -561,6 +561,22 @@ test('panel /admin/: ruch z GoatCountera tylko przez Workera, tylko /stats/, klu
     assert.ok(!JSON.stringify([...r.headers]).includes('gc-klucz'));
     assert.equal((await zapytanie(env, 'GET', '/api/admin/ruch/sites', null, bearer(szef.sesja))).status, 404);
   } finally { globalThis.fetch = stary; }
+});
+
+test('klucz testowy Stripe: na houseofebm.com bez kasy, na podglądzie lokalnym kasa działa', async () => {
+  const env = srodowisko({ STRIPE_KEY: 'sk_test_x' });
+  let { d } = await zJson(await zapytanie(env, 'GET', '/api/produkty'));
+  assert.equal(d.sprzedaz, false);
+  const r = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true }));
+  assert.equal(r.status, 503); assert.equal(r.d.blad, 'sprzedaz_wkrotce');
+  const lok = { Origin: 'http://localhost:8748' };
+  ({ d } = await zJson(await zapytanie(env, 'GET', '/api/produkty', null, lok)));
+  assert.equal(d.sprzedaz, true);
+  zadania = [];
+  const k = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: 'http://localhost:8748/kursy/', zgoda14: true }, lok));
+  assert.equal(k.status, 200, JSON.stringify(k.d));
+  ({ d } = await zJson(await zapytanie(srodowisko(), 'GET', '/api/produkty')));
+  assert.equal(d.sprzedaz, true, 'klucz live: sprzedaż na żywej stronie');
 });
 
 for (const [nazwa, f] of testy) {

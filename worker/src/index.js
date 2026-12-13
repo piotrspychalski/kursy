@@ -259,6 +259,7 @@ async function kluczResend(env) {
   }
   return null;
 }
+const STRONY_PRODUKCYJNE = ['https://houseofebm.com', 'https://www.houseofebm.com'];
 async function mail(env, klucz, do_, subject, text, html, zalaczniki) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -427,11 +428,15 @@ async function obsluz(req, env) {
     return json({ ok: true });
   }
 
+  // Dopóki Worker ma klucz testowy Stripe, na żywej stronie nie otwieramy kasy (prawdziwa karta zostałaby odrzucona).
+  // Lokalny podgląd i workers.dev zostają z pełnym testowym Checkout. Po wpisaniu sk_live blokada znika sama.
+  const sprzedazWstrzymana = adres => /^sk_test_/.test(env.STRIPE_KEY || '') && STRONY_PRODUKCYJNE.includes(adres);
+
   if (s === '/api/produkty' && M === 'GET') {
     const lista = [];
     for (const [rodzaj, z] of [['kurs', PRODUKTY.produkty], ['pakiet', PRODUKTY.pakiety], ['abonament', PRODUKTY.abonamenty], ['usluga', PRODUKTY.uslugi]])
       for (const klucz of Object.keys(z || {})) { const p = produkt(`${rodzaj}:${klucz}`); if (p) lista.push({ id: p.id, rodzaj, kurs: rodzaj === 'kurs' ? klucz : null, nazwa: p.nazwa, cena: p.cena, waluta: p.waluta, interwal: p.interwal || null, dni: p.dni || null, kursy: p.kursy || null, konsultacje: p.konsultacje || null }); }
-    return json({ produkty: lista, google: env.GOOGLE_CLIENT_ID || null });
+    return json({ produkty: lista, google: env.GOOGLE_CLIENT_ID || null, sprzedaz: !sprzedazWstrzymana(req.headers.get('Origin')) });
   }
 
   if (s === '/api/zaloguj' && M === 'POST') {
@@ -472,6 +477,7 @@ async function obsluz(req, env) {
 
   if (s === '/api/kup' && M === 'POST') {
     const b = await cialo(req), p = produkt(b.produkt), wroc = adresPowrotu(env, b.wroc);
+    if (sprzedazWstrzymana(new URL(wroc).origin) || sprzedazWstrzymana(req.headers.get('Origin'))) throw new Blad(503, 'sprzedaz_wkrotce');
     if (!p) throw new Blad(400, 'zly_produkt');
     // Treść cyfrowa dostępna od razu: kupujący musi wyraźnie zażądać dostępu przed upływem 14 dni (pole na stronie przed kasą).
     // Sama usługa (konsultacje) to nie treść cyfrowa: osobne, dobrowolne pole zgodaUsluga (żądanie usługi przed upływem 14 dni).
