@@ -83,7 +83,7 @@ function lekcja(k, l) {
       ${materialy(k, l)}
       ${l.quiz ? `<div class="quiz" id="quiz"></div>` : ''}`}
       <div class="koniec"${zamk ? ' hidden' : ''}>
-        <label class="ukoncz"><input type="checkbox" id="ukoncz"${p.done.includes(l.id) ? ' checked' : ''}><span class="znak" aria-hidden="true"></span>Lekcja ukończona</label>
+        <p class="ukonczona" id="ukonczona" role="status"${p.done.includes(l.id) ? '' : ' hidden'}><span class="znak ok" aria-hidden="true"></span>Lekcja ukończona <button type="button" class="link" id="cofnij">cofnij</button></p>
         <button type="button" class="link skroty" id="skrotyBtn" aria-haspopup="dialog">Skróty klawiszowe</button>
       </div>
       <nav class="dalej" aria-label="Nawigacja lekcji">
@@ -109,9 +109,10 @@ function lekcja(k, l) {
   powiekszanieObrazkow(app);
   if (l.quiz) quiz(k, l, $('#quiz', app));
   let reczne = false;
-  $('#ukoncz', app).addEventListener('change', e => {
+  // Ukończenie jest automatyczne (tekst: doczytany koniec, film: 90%, quiz: sprawdzone odpowiedzi); ręcznie można je tylko cofnąć
+  $('#cofnij', app).addEventListener('click', () => {
     reczne = true;
-    e.target.checked ? Postep.ukoncz(k.slug, l.id) : Postep.cofnij(k.slug, l.id);
+    Postep.cofnij(k.slug, l.id);
     odswiezZnaki(k, l);
   });
   $('#skrotyBtn', app).addEventListener('click', pokazSkroty);
@@ -120,7 +121,7 @@ function lekcja(k, l) {
   const dalejZalicza = !zamk && (l.type === 'text' || (l.type === 'video' && !zrodloWideo(k, l.id)));
   $$('[data-ukoncz]', app).forEach(a => a.addEventListener('click', () => { if (dalejZalicza) Postep.ukoncz(k.slug, l.id); }));
   // Lekcja tekstowa zalicza się sama: koniec lekcji jest na ekranie i minął czas szybkiego czytania
-  // (ok. 360 słów/min, od 5 do 45 s). Ręczne odznaczenie „Lekcja ukończona” wyłącza to do następnego wejścia.
+  // (ok. 360 słów/min, od 5 do 45 s). „cofnij” wyłącza to do następnego wejścia.
   if (autoUkoncz) autoUkoncz.disconnect();
   autoUkoncz = null;
   if (l.type === 'text' && !zamk && !p.done.includes(l.id) && typeof IntersectionObserver !== 'undefined') {
@@ -162,7 +163,7 @@ function odswiezZnaki(k, l) {
   $$('.spis .ile[data-rozdz]', app).forEach(s => { const ch = k.chapters[+s.dataset.rozdz]; s.textContent = `${ch.lessons.filter(x => done.has(x.id)).length}/${ch.lessons.length}`; });
   const ile = $('#spisIle', app);
   if (ile) ile.textContent = `${k.lekcje.filter(x => done.has(x.id)).length}/${k.lekcje.length}`;
-  const u = $('#ukoncz', app);
-  if (u) u.checked = done.has(l.id);
+  const u = $('#ukonczona', app);
+  if (u) u.hidden = !done.has(l.id);
   pasekGorny(k);
 }
