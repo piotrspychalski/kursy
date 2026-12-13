@@ -1,0 +1,368 @@
+// Testy warstwy dostępu (Cloudflare Worker) w Node, bez sieci: Stripe, Resend, Google, KV i R2 są atrapami.
+// Użycie: node worker/tests/worker.js   (najpierw generuje src/tresc.gen.js z content/)
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { webcrypto as wc } from 'node:crypto';
+
+import os from 'node:os';
+const W = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Worker z przykładowym płatnym kursem (tests/fixture), niezależnie od prawdziwego cennika i prywatnego repo
+const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'kursy-worker-'));
+fs.copyFileSync(path.join(W, 'src', 'index.js'), path.join(TMP, 'index.js'));
+execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore', env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), TRESC_WYJSCIE: TMP } });
+const PRODUKTY = JSON.parse(fs.readFileSync(path.join(FX, 'produkty.json'), 'utf8'));
+const { default: worker, podpisz, sprawdzToken, sprawdzPodpisStripe, sprawdzGoogle, maDostep, produkt } = await import(path.join(TMP, 'index.js'));
+const { default: TRESC } = await import(path.join(TMP, 'tresc.gen.js'));
+const PLIKI_R2 = fs.readFileSync(path.join(TMP, 'pliki.txt'), 'utf8').trim().split('\n').map(x => x.split('\t')[1]);
+const KURS = 'test-platny';
+
+const log = console.log; console.log = (...a) => { if (!/^(link logowania|potwierdzenie zakupu)/.test(String(a[0]))) log(...a); };
+let ok = 0;
+const testy = [];
+const test = (nazwa, f) => testy.push([nazwa, f]);
+const enc = new TextEncoder();
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+const teraz = () => Math.floor(Date.now() / 1000);
+
+// ── atrapy
+function kv() {
+  const m = new Map();
+  return { m, async get(k, typ) { const v = m.get(k); return v == null ? null : typ === 'json' ? JSON.parse(v) : typ === 'arrayBuffer' ? new TextEncoder().encode(v).buffer : v; }, async put(k, v) { m.set(k, v); } };
+}
+function r2(pliki) { return { async get(k) { return pliki[k] ? { body: pliki[k] } : null; } }; }
+const SITE = 'https://houseofebm.com';
+const srodowisko = (extra = {}) => ({ SITE: `${SITE},http://localhost:8748`, SEKRET: 'sekret-testowy', STRIPE_KEY: 'sk_test_x', STRIPE_WHSEC: 'whsec_test', DEV: '1',
+  DOSTEP: kv(), BUNNY_TOKEN_KEY: 'bunny-klucz', GOOGLE_CLIENT_ID: 'klient.apps.googleusercontent.com', ...extra });
+
+// Stripe: zapis żądań, odpowiedzi z kolejki według ścieżki
+let zadania = [], stripeOdp = {};
+globalThis.fetch = async (u, o = {}) => {
+  u = String(u);
+  zadania.push({ u, o });
+  if (u.startsWith('https://api.stripe.com/v1/')) {
+    const s = u.slice('https://api.stripe.com/v1/'.length).split('?')[0];
+    const d = typeof stripeOdp[s] === 'function' ? stripeOdp[s](o) : stripeOdp[s];
+    return new Response(JSON.stringify(d || { error: { message: 'brak atrapy ' + s } }), { status: d ? 200 : 404 });
+  }
+  if (u === 'https://api.resend.com/emails') return new Response('{"id":"x"}', { status: 200 });
+  throw new Error('nieoczekiwany fetch ' + u);
+};
+
+const zapytanie = (env, metoda, sciezka, cialo, nagl = {}) => worker.fetch(new Request('https://kursy-dostep.test' + sciezka, {
+  method: metoda, headers: { Origin: SITE, 'Content-Type': 'application/json', ...nagl }, body: cialo == null ? undefined : typeof cialo === 'string' ? cialo : JSON.stringify(cialo) }), env);
+const zJson = async r => ({ status: r.status, d: await r.json(), r });
+const bearer = s => ({ Authorization: 'Bearer ' + s });
+
+async function zaloguj(env, email) {
+  const { d } = await zJson(await zapytanie(env, 'POST', '/api/zaloguj', { email, wroc: SITE + '/kursy/', hash: '#/test-platny' }));
+  const t = new URL(d.link).searchParams.get('zaloguj');
+  return (await zJson(await zapytanie(env, 'POST', '/api/zaloguj/link', { t }))).d;
+}
+async function podpisStripe(sekret, cialo, t = teraz()) {
+  const k = await wc.subtle.importKey('raw', enc.encode(sekret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return `t=${t},v1=${hex(await wc.subtle.sign('HMAC', k, enc.encode(`${t}.${cialo}`)))}`;
+}
+const sesjaCheckout = (o = {}) => ({ id: 'cs_test_abc', object: 'checkout.session', status: 'complete', payment_status: 'paid', created: teraz(),
+  customer: 'cus_1', customer_details: { email: 'Kursant@Example.com' }, metadata: { produkt: 'kurs:test-platny' }, subscription: null, ...o });
+
+// ── testy
+test('cennik: produkty.json pasuje do treści i do formatu buildu', () => {
+  assert.ok(Array.isArray(PRODUKTY.platne) && PRODUKTY.platne.length);
+  for (const s of PRODUKTY.platne) { assert.ok(PRODUKTY.produkty[s] && PRODUKTY.produkty[s].cena > 0, `cena ${s}`); assert.ok(TRESC[s], `treść ${s}`); }
+  assert.equal(produkt('kurs:test-platny').cena, PRODUKTY.produkty[KURS].cena);
+  assert.equal(produkt('kurs:nie-ma'), null);
+  assert.equal(produkt('kurs:__proto__'), null);
+  assert.equal(produkt('abonament:miesiac').interwal, 'month');
+});
+
+test('treść: lekcje z podglądu nie trafiają do Workera, filmy wplecione należą do lekcji', () => {
+  for (const s of PRODUKTY.platne) for (const id of PRODUKTY.podglad[s] || []) assert.ok(!TRESC[s].lekcje[id], `podgląd ${id} w płatnej treści`);
+  const t = TRESC[KURS];
+  assert.deepEqual(Object.keys(t.lekcje).sort(), ['01-02', '01-03', '02-01']);
+  assert.deepEqual(t.wideo, { '02-01': 'guid-platny', '02-01-w1': 'guid-wplecione' });
+  assert.ok(t.lekcje['01-03'].quiz && t.lekcje['01-02'].files);
+  assert.deepEqual(PLIKI_R2.sort(), ['test-platny/img/a.png', 'test-platny/pliki/notatki.pdf']);
+  for (const id of Object.keys(t.wideo)) assert.ok(t.lekcje[id.replace(/-w\d+$/, '')], `film ${id} bez lekcji`);
+});
+
+test('prawdziwy cennik (worker/produkty.json): format wspólny z build.js', () => {
+  const P = JSON.parse(fs.readFileSync(path.join(W, 'produkty.json'), 'utf8'));
+  assert.ok(Array.isArray(P.platne) && P.podglad && P.produkty, 'platne, podglad, produkty');
+  for (const s of P.platne) assert.ok(P.produkty[s] && P.produkty[s].cena > 0 && Array.isArray(P.podglad[s] || []), `cena i podgląd ${s}`);
+  for (const [k, a] of Object.entries(P.abonamenty || {})) assert.ok(['month', 'year'].includes(a.interwal) && a.cena > 0, `abonament ${k}`);
+  for (const [k, a] of Object.entries(P.pakiety || {})) assert.ok(a.cena > 0, `pakiet ${k}`);
+});
+
+test('tokeny: podpis, typ, wygaśnięcie, podróbka', async () => {
+  const env = srodowisko();
+  const t = await podpisz(env, { t: 'sesja', e: 'a@b.pl', x: teraz() + 60 });
+  assert.equal((await sprawdzToken(env, t, 'sesja')).e, 'a@b.pl');
+  assert.equal(await sprawdzToken(env, t, 'link'), null);
+  assert.equal(await sprawdzToken({ SEKRET: 'inny' }, t, 'sesja'), null);
+  const [c, p] = t.split('.');
+  const podrobka = Buffer.from(JSON.stringify({ t: 'sesja', e: 'x@y.pl', x: teraz() + 60 })).toString('base64url') + '.' + p;
+  assert.equal(await sprawdzToken(env, podrobka, 'sesja'), null);
+  assert.equal(await sprawdzToken(env, await podpisz(env, { t: 'sesja', e: 'a@b.pl', x: teraz() - 1 }), 'sesja'), null);
+  assert.equal(await sprawdzToken(env, c, 'sesja'), null);
+});
+
+test('logowanie linkiem: link wraca na kurs, sesja bez zakupu nie ma dostępu', async () => {
+  const env = srodowisko();
+  const { d } = await zJson(await zapytanie(env, 'POST', '/api/zaloguj', { email: ' Kursant@Example.com ', wroc: SITE + '/kursy/?x=1', hash: '#/test-platny/02-02' }));
+  const u = new URL(d.link);
+  assert.equal(u.origin + u.pathname, SITE + '/kursy/');
+  assert.equal(u.hash, '#/test-platny/02-02');
+  const s = (await zJson(await zapytanie(env, 'POST', '/api/zaloguj/link', { t: u.searchParams.get('zaloguj') }))).d;
+  assert.equal(s.email, 'kursant@example.com');
+  assert.deepEqual(s.kursy, ['test-logowanie'], 'po zalogowaniu tylko kurs „po zalogowaniu”, bez płatnego');
+  assert.equal((await zapytanie(env, 'GET', '/api/tresc/test-platny', null, bearer(s.sesja))).status, 403);
+  assert.equal((await zapytanie(env, 'GET', '/api/tresc/test-platny')).status, 401);
+  assert.equal((await zapytanie(env, 'POST', '/api/zaloguj/link', { t: 'zly.token' })).status, 401);
+});
+
+test('logowanie linkiem: obca strona powrotu, zły e-mail, limit linków, bez DEV link nie wraca', async () => {
+  const env = srodowisko();
+  assert.equal((await zapytanie(env, 'POST', '/api/zaloguj', { email: 'a@b.pl', wroc: 'https://zly.example/kursy/' })).status, 400);
+  assert.equal((await zapytanie(env, 'POST', '/api/zaloguj', { email: 'nie-email', wroc: SITE + '/kursy/' })).status, 400);
+  for (let i = 0; i < 5; i++) assert.equal((await zapytanie(env, 'POST', '/api/zaloguj', { email: 'a@b.pl', wroc: SITE + '/kursy/' })).status, 200);
+  assert.equal((await zapytanie(env, 'POST', '/api/zaloguj', { email: 'a@b.pl', wroc: SITE + '/kursy/' })).status, 429);
+  const prod = srodowisko({ DEV: undefined, RESEND_KEY: 're_x' });
+  zadania = [];
+  const { d } = await zJson(await zapytanie(prod, 'POST', '/api/zaloguj', { email: 'a@b.pl', wroc: SITE + '/kursy/' }));
+  assert.equal(d.link, undefined);
+  const mail = JSON.parse(zadania.find(z => z.u.includes('resend')).o.body);
+  assert.deepEqual(mail.to, ['a@b.pl']);
+  assert.match(mail.text, /\?zaloguj=/);
+});
+
+test('zakup: Checkout dla kursu i abonamentu, zły produkt i obca strona odrzucone', async () => {
+  const env = srodowisko();
+  stripeOdp['checkout/sessions'] = { id: 'cs_test_1', url: 'https://checkout.stripe.com/c/pay/cs_test_1' };
+  zadania = [];
+  const { status, d } = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', hash: '#/test-platny', zgoda14: true }));
+  assert.equal(status, 200);
+  assert.equal(d.url, 'https://checkout.stripe.com/c/pay/cs_test_1');
+  const z = zadania.find(x => x.u.endsWith('checkout/sessions'));
+  const f = new URLSearchParams(z.o.body);
+  assert.equal(z.o.headers.Authorization, 'Bearer sk_test_x');
+  assert.equal(f.get('mode'), 'payment');
+  assert.equal(f.get('metadata[produkt]'), 'kurs:test-platny');
+  assert.equal(f.get('line_items[0][price_data][unit_amount]'), String(PRODUKTY.produkty[KURS].cena));
+  assert.equal(f.get('line_items[0][price_data][currency]'), 'pln');
+  assert.equal(f.get('success_url'), SITE + '/kursy/?kupiono={CHECKOUT_SESSION_ID}#/test-platny');
+  assert.equal(f.get('cancel_url'), SITE + '/kursy/#/test-platny');
+
+  zadania = [];
+  const s = await zaloguj(env, 'abo@example.com');
+  await zapytanie(env, 'POST', '/api/kup', { produkt: 'abonament:rok', wroc: SITE + '/kursy/', zgoda14: true }, bearer(s.sesja));
+  const g = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
+  assert.equal(g.get('mode'), 'subscription');
+  assert.equal(g.get('line_items[0][price_data][recurring][interval]'), 'year');
+  assert.equal(g.get('subscription_data[metadata][produkt]'), 'abonament:rok');
+  assert.equal(g.get('customer_email'), 'abo@example.com');
+  assert.equal(g.get('invoice_creation[enabled]'), null);
+
+  // Bez wyraźnego żądania dostępu przed upływem 14 dni nie ma kasy; z nim data żądania idzie do metadanych
+  assert.equal((await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/' })).status, 400);
+  assert.match(f.get('metadata[zgoda_14dni]'), /^\d{4}-\d\d-\d\dT/);
+  assert.equal((await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:nie-ma', wroc: SITE + '/kursy/', zgoda14: true })).status, 400);
+  assert.equal((await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: 'https://zly.example/', zgoda14: true })).status, 400);
+});
+
+test('po zakupie: dostęp, automatyczne logowanie, treść z podpisanymi filmami i obrazkami', async () => {
+  const env = srodowisko();
+  stripeOdp['checkout/sessions/cs_test_abc'] = sesjaCheckout();
+  const { status, d } = await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_abc' }));
+  assert.equal(status, 200);
+  assert.equal(d.email, 'kursant@example.com');
+  assert.deepEqual(d.kursy.sort(), [KURS, 'test-logowanie'].sort());
+  const t = await zJson(await zapytanie(env, 'GET', '/api/tresc/test-platny', null, bearer(d.sesja)));
+  assert.equal(t.status, 200);
+  assert.deepEqual(Object.keys(t.d.lekcje).sort(), Object.keys(TRESC[KURS].lekcje).sort());
+  const [id, film] = Object.entries(t.d.media)[0];
+  assert.equal(film.bunny, TRESC[KURS].wideo[id]);
+  assert.equal(film.token, hex(await wc.subtle.digest('SHA-256', enc.encode('bunny-klucz' + film.bunny + film.expires))));
+  assert.ok(film.expires > teraz() + 3600);
+  const zObrazkiem = Object.values(t.d.lekcje).find(l => /<img/.test(l.html || ''));
+  assert.ok(zObrazkiem, 'płatna lekcja z obrazkiem');
+  assert.doesNotMatch(zObrazkiem.html, /src="img\//);
+  const adres = new URL(zObrazkiem.html.match(/src="([^"]+)"/)[1].replace(/&amp;/g, '&'));
+  assert.equal(adres.origin, 'https://kursy-dostep.test');
+  // Ten sam podpisany adres wydaje plik z R2; zmieniony podpis albo inny plik — 403
+  const klucz = decodeURIComponent(adres.pathname.replace('/api/plik/', ''));
+  await env.DOSTEP.put('plik:' + klucz, 'OBRAZEK');
+  const r = await zapytanie(env, 'GET', adres.pathname + adres.search);
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), 'OBRAZEK');
+  assert.equal((await zapytanie(env, 'GET', adres.pathname + adres.search.replace(/p=./, 'p=Z'))).status, 403);
+  assert.equal((await zapytanie(env, 'GET', '/api/plik/test-platny/img/inny.png' + adres.search)).status, 403);
+  // Załącznik: podpisany adres, pobieranie jako plik
+  const zal = new URL(t.d.lekcje['01-02'].files[0].url);
+  env.PLIKI = r2({ 'test-platny/pliki/notatki.pdf': '%PDF' }); // R2, gdy podpięty, ma pierwszeństwo
+  const rz = await zapytanie(env, 'GET', zal.pathname + zal.search);
+  assert.equal(rz.status, 200);
+  assert.match(rz.headers.get('Content-Disposition'), /attachment/);
+  assert.equal(rz.headers.get('Content-Type'), 'application/pdf');
+  // Film wplecionego w tekst też podpisany; lekcja z podglądu nie przychodzi z Workera
+  assert.ok(t.d.media['02-01-w1'].token);
+  assert.equal(t.d.lekcje['01-01'], undefined);
+  // Drugi raz ta sama sesja Checkout: dostęp bez zmian (idempotentnie)
+  assert.equal((await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_abc' })).status, 200);
+  assert.equal(Object.keys((await env.DOSTEP.get('u:kursant@example.com', 'json')).kursy).length, 1);
+});
+
+test('po zakupie: nieopłacona albo stara sesja Checkout nie loguje', async () => {
+  const env = srodowisko();
+  stripeOdp['checkout/sessions/cs_test_abc'] = sesjaCheckout({ payment_status: 'unpaid', status: 'open' });
+  assert.equal((await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_abc' })).status, 402);
+  stripeOdp['checkout/sessions/cs_test_abc'] = sesjaCheckout({ created: teraz() - 3 * 86400 });
+  assert.equal((await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_abc' })).status, 401);
+  assert.equal((await zapytanie(env, 'POST', '/api/kupiono', { s: '../../x' })).status, 400);
+});
+
+test('webhook: podpis Stripe, abonament przyznany i odebrany po anulowaniu', async () => {
+  const env = srodowisko();
+  const sub = { id: 'sub_1', object: 'subscription', status: 'active', current_period_end: teraz() + 30 * 86400 };
+  const ev = { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_sub', metadata: { produkt: 'abonament:miesiac' }, subscription: 'sub_1', customer_details: { email: 'abo@example.com' } }) } };
+  stripeOdp['subscriptions/sub_1'] = sub;
+  const cialo = JSON.stringify(ev);
+  assert.equal((await zapytanie(env, 'POST', '/api/stripe/webhook', cialo, { 'Stripe-Signature': 't=1,v1=zly' })).status, 400);
+  assert.equal((await zapytanie(env, 'POST', '/api/stripe/webhook', cialo, { 'Stripe-Signature': await podpisStripe('whsec_test', cialo, teraz() - 600) })).status, 400);
+  assert.equal((await zapytanie(env, 'POST', '/api/stripe/webhook', cialo, { 'Stripe-Signature': await podpisStripe('whsec_test', cialo) })).status, 200);
+  let rek = await env.DOSTEP.get('u:abo@example.com', 'json');
+  assert.ok(maDostep(rek, KURS));
+  const s = await zaloguj(env, 'abo@example.com');
+  assert.equal(s.abonament.aktywny, true);
+  assert.equal((await zapytanie(env, 'GET', '/api/tresc/test-platny', null, bearer(s.sesja))).status, 200);
+  const anul = JSON.stringify({ type: 'customer.subscription.deleted', data: { object: { ...sub, status: 'canceled' } } });
+  await zapytanie(env, 'POST', '/api/stripe/webhook', anul, { 'Stripe-Signature': await podpisStripe('whsec_test', anul) });
+  rek = await env.DOSTEP.get('u:abo@example.com', 'json');
+  assert.ok(!maDostep(rek, KURS));
+  assert.equal((await zapytanie(env, 'GET', '/api/tresc/test-platny', null, bearer(s.sesja))).status, 403);
+  assert.ok(await sprawdzPodpisStripe('whsec_test', 'x', await podpisStripe('whsec_test', 'x')));
+});
+
+test('pakiet „wszystkie” daje dostęp do każdego płatnego kursu; kurs darmowy otwarty', async () => {
+  const rek = { kursy: {}, wszystkie: { od: 1 }, abonament: null };
+  for (const s of PRODUKTY.platne) assert.ok(maDostep(rek, s));
+  assert.ok(maDostep({ kursy: {}, wszystkie: null, abonament: null }, 'kurs-darmowy'));
+  assert.ok(!maDostep({ kursy: {}, wszystkie: null, abonament: { status: 'active', do: teraz() - 3 * 86400 } }, KURS));
+});
+
+test('Google: poprawny token ID loguje, zły odbiorca, wystawca albo podpis — nie', async () => {
+  const { publicKey, privateKey } = await wc.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const jwt = async (dane, klucz = privateKey) => {
+    const h = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'k1' })).toString('base64url'), p = Buffer.from(JSON.stringify(dane)).toString('base64url');
+    return `${h}.${p}.${Buffer.from(await wc.subtle.sign('RSASSA-PKCS1-v1_5', klucz, enc.encode(`${h}.${p}`))).toString('base64url')}`;
+  };
+  const env = srodowisko(), klucz = async kid => kid === 'k1' ? publicKey : null;
+  const dobre = { iss: 'https://accounts.google.com', aud: env.GOOGLE_CLIENT_ID, exp: teraz() + 300, email: 'Ola@Gmail.com', email_verified: true };
+  assert.equal(await sprawdzGoogle(env, await jwt(dobre), klucz), 'ola@gmail.com');
+  assert.equal(await sprawdzGoogle(env, await jwt({ ...dobre, aud: 'inny' }), klucz), null);
+  assert.equal(await sprawdzGoogle(env, await jwt({ ...dobre, iss: 'evil' }), klucz), null);
+  assert.equal(await sprawdzGoogle(env, await jwt({ ...dobre, email_verified: false }), klucz), null);
+  assert.equal(await sprawdzGoogle(env, await jwt({ ...dobre, exp: teraz() - 1 }), klucz), null);
+  const obcy = await wc.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign']);
+  assert.equal(await sprawdzGoogle(env, await jwt(dobre, obcy.privateKey), klucz), null);
+  assert.equal(await sprawdzGoogle({ ...env, GOOGLE_CLIENT_ID: '' }, await jwt(dobre), klucz), null);
+});
+
+test('CORS: tylko dozwolone strony; cennik publiczny bez danych Stripe', async () => {
+  const env = srodowisko();
+  const r = await zapytanie(env, 'GET', '/api/produkty');
+  assert.equal(r.headers.get('Access-Control-Allow-Origin'), SITE);
+  const d = await r.json();
+  assert.ok(d.produkty.some(p => p.id === 'kurs:test-platny'));
+  assert.doesNotMatch(JSON.stringify(d), /sk_|whsec|sekret/);
+  const obca = await worker.fetch(new Request('https://kursy-dostep.test/api/produkty', { headers: { Origin: 'https://zly.example' } }), env);
+  assert.equal(obca.headers.get('Access-Control-Allow-Origin'), null);
+  const pre = await worker.fetch(new Request('https://kursy-dostep.test/api/ja', { method: 'OPTIONS', headers: { Origin: SITE } }), env);
+  assert.equal(pre.status, 204);
+  assert.match(pre.headers.get('Access-Control-Allow-Headers'), /Authorization/);
+  assert.equal((await zapytanie(env, 'GET', '/api/nie-ma')).status, 404);
+});
+
+test('kurs „po zalogowaniu”: bez sesji 401, po zalogowaniu treść bez zakupu', async () => {
+  const env = srodowisko();
+  assert.ok(TRESC['test-logowanie'].lekcje['01-02'] && !TRESC['test-logowanie'].lekcje['01-01']);
+  assert.equal((await zapytanie(env, 'GET', '/api/tresc/test-logowanie')).status, 401);
+  const s = await zaloguj(env, 'nowy@example.com');
+  assert.ok(s.kursy.includes('test-logowanie') && !s.kursy.includes(KURS));
+  const t = await zJson(await zapytanie(env, 'GET', '/api/tresc/test-logowanie', null, bearer(s.sesja)));
+  assert.equal(t.status, 200);
+  assert.match(t.d.lekcje['01-02'].html, /Tylko dla zalogowanych/);
+  assert.equal(produkt('kurs:test-logowanie'), null, 'kursu po zalogowaniu nie da się kupić');
+  assert.ok(!maDostep(null, 'test-logowanie') && maDostep(null, 'kurs-publiczny'));
+});
+
+test('pakiet 12 miesięcy: jednorazowy, kolejny przedłuża, po terminie brak dostępu', async () => {
+  const env = srodowisko();
+  stripeOdp['checkout/sessions'] = { id: 'cs_test_r', url: 'https://checkout.stripe.com/x' };
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/kup', { produkt: 'pakiet:rok', wroc: SITE + '/kursy/', zgoda14: true });
+  const f = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
+  assert.equal(f.get('mode'), 'payment');
+  assert.equal(f.get('line_items[0][price_data][recurring][interval]'), null);
+  stripeOdp['checkout/sessions/cs_test_r1'] = sesjaCheckout({ id: 'cs_test_r1', metadata: { produkt: 'pakiet:rok' } });
+  const { d } = await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_r1' }));
+  assert.ok(d.kursy.includes(KURS) && d.wszystkie.aktywny);
+  assert.ok(Math.abs(d.wszystkie.do - (teraz() + 365 * 86400)) < 60);
+  stripeOdp['checkout/sessions/cs_test_r2'] = sesjaCheckout({ id: 'cs_test_r2', metadata: { produkt: 'pakiet:rok' } });
+  const d2 = (await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_r2' }))).d;
+  assert.ok(Math.abs(d2.wszystkie.do - (teraz() + 730 * 86400)) < 60, 'drugi pakiet od końca pierwszego');
+  assert.ok(!maDostep({ kursy: {}, wszystkie: { od: 1, do: teraz() - 1 }, abonament: null }, KURS));
+  // Wygasły pakiet nie odbiera kursów „po zalogowaniu”: te są darmowe dla każdego zalogowanego
+  const wygasly = { kursy: {}, wszystkie: { od: 1, do: teraz() - 1 }, abonament: null, zakupy: {}, zgody: {} };
+  assert.ok(maDostep(wygasly, 'test-logowanie'));
+  await env.DOSTEP.put('u:po-terminie@example.com', JSON.stringify(wygasly));
+  const s = await zaloguj(env, 'po-terminie@example.com');
+  assert.deepEqual(s.kursy, ['test-logowanie']);
+  assert.equal(s.wszystkie.aktywny, false);
+  assert.equal((await zapytanie(env, 'GET', '/api/tresc/test-logowanie', null, bearer(s.sesja))).status, 200);
+  assert.equal((await zapytanie(env, 'GET', '/api/tresc/test-platny', null, bearer(s.sesja))).status, 403);
+});
+
+test('potwierdzenie zakupu e-mailem: raz, z oświadczeniem o 14 dniach', async () => {
+  const env = srodowisko({ RESEND_KEY: 're_x', SPRZEDAWCA: 'Firma Testowa' });
+  const ses = sesjaCheckout({ id: 'cs_test_m', amount_total: 9900, currency: 'pln', metadata: { produkt: 'kurs:test-platny', zgoda_14dni: new Date().toISOString() } });
+  stripeOdp['checkout/sessions/cs_test_m'] = ses;
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_m' });
+  const cialoW = JSON.stringify({ type: 'checkout.session.completed', data: { object: ses } });
+  await zapytanie(env, 'POST', '/api/stripe/webhook', cialoW, { 'Stripe-Signature': await podpisStripe('whsec_test', cialoW) });
+  const maile = zadania.filter(z => z.u.includes('resend')).map(z => JSON.parse(z.o.body));
+  assert.equal(maile.length, 1, 'jeden e-mail mimo powrotu z kasy i webhooka');
+  assert.equal(maile[0].subject, 'Potwierdzenie zakupu: Kurs testowy');
+  assert.match(maile[0].text, /99,00 zł/);
+  assert.match(maile[0].text, /przed upływem 14-dniowego terminu/);
+  assert.match(maile[0].text, /tracisz prawo odstąpienia/);
+  assert.match(maile[0].text, /Sprzedawca: Firma Testowa/);
+  const rek = await env.DOSTEP.get('u:kursant@example.com', 'json');
+  assert.ok(rek.zakupy.cs_test_m.zgoda14);
+});
+
+test('zgody: osobne, niezaznaczone domyślnie, zapisane z datą; cofnięcie z konta', async () => {
+  const env = srodowisko();
+  const bez = await zaloguj(env, 'z1@example.com');
+  assert.deepEqual(bez.zgody, { newsletter: false, marketing: false });
+  const { d } = await zJson(await zapytanie(env, 'POST', '/api/zaloguj', { email: 'z2@example.com', wroc: SITE + '/kursy/', zgody: { newsletter: true, marketing: 'tak' } }));
+  const s = (await zJson(await zapytanie(env, 'POST', '/api/zaloguj/link', { t: new URL(d.link).searchParams.get('zaloguj') }))).d;
+  assert.deepEqual(s.zgody, { newsletter: true, marketing: false }, 'tylko jawne true');
+  const rek = await env.DOSTEP.get('u:z2@example.com', 'json');
+  assert.equal(rek.zgody.newsletter.skad, 'link');
+  assert.match(rek.zgody.newsletter.kiedy, /^\d{4}-/);
+  const po = (await zJson(await zapytanie(env, 'POST', '/api/konto/zgody', { newsletter: false }, bearer(s.sesja)))).d;
+  assert.deepEqual(po.zgody, { newsletter: false, marketing: false });
+  // Ponowne logowanie bez zaznaczenia niczego nie zmienia
+  await zaloguj(env, 'z2@example.com');
+  assert.equal((await env.DOSTEP.get('u:z2@example.com', 'json')).zgody.newsletter.tak, false);
+});
+
+for (const [nazwa, f] of testy) {
+  try { await f(); ok++; console.log('  ✓', nazwa); }
+  catch (e) { console.error('  ✗', nazwa, '\n   ', e.message); process.exitCode = 1; }
+}
+console.log(`worker: ${ok}/${testy.length} testów`);

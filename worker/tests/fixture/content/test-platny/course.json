@@ -1,0 +1,66 @@
+{
+ "slug": "test-platny",
+ "title": "Kurs testowy",
+ "lang": "pl",
+ "summary": "Do testów.",
+ "outcomes": [],
+ "chapters": [
+  {
+   "title": "Pierwszy",
+   "lessons": [
+    {
+     "id": "01-01",
+     "title": "Podgląd",
+     "type": "video",
+     "duration": 60,
+     "html": "<p>Tekst podglądu</p>"
+    },
+    {
+     "id": "01-02",
+     "title": "Tekst z obrazkiem",
+     "type": "text",
+     "html": "<p>Płatny tekst</p><p><img src=\"img/a.png\" alt=\"\"></p><p><img src=\"img/a.png\" alt=\"drugi raz\"></p>",
+     "files": [
+      {
+       "file": "notatki.pdf",
+       "name": "Notatki",
+       "size": 4
+      }
+     ]
+    },
+    {
+     "id": "01-03",
+     "title": "Quiz",
+     "type": "quiz",
+     "quiz": [
+      {
+       "prompt": "<p>2+2?</p>",
+       "choices": [
+        {
+         "text": "4",
+         "ok": true
+        },
+        {
+         "text": "5",
+         "ok": false
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Drugi",
+   "lessons": [
+    {
+     "id": "02-01",
+     "title": "Film z wplecionym",
+     "type": "video",
+     "duration": 90,
+     "html": "<p>Opis</p><video class=\"wplecione\" data-media=\"02-01-w1\"></video>"
+    }
+   ]
+  }
+ ]
+}

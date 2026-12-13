@@ -1,0 +1,51 @@
+{
+ "_opis": "Przykład do testów Workera (nie prawdziwy cennik)",
+ "platne": [
+  "test-platny"
+ ],
+ "podglad": {
+  "test-platny": [
+   "01-01"
+  ],
+  "test-logowanie": [
+   "01-01"
+  ]
+ },
+ "produkty": {
+  "test-platny": {
+   "nazwa": "Kurs testowy",
+   "cena": 9900,
+   "waluta": "pln"
+  }
+ },
+ "pakiety": {
+  "wszystkie": {
+   "nazwa": "Wszystkie kursy",
+   "cena": 49900,
+   "waluta": "pln"
+  },
+  "rok": {
+   "nazwa": "Wszystkie kursy – 12 miesięcy",
+   "cena": 39900,
+   "waluta": "pln",
+   "dni": 365
+  }
+ },
+ "abonamenty": {
+  "miesiac": {
+   "nazwa": "Abonament miesięczny",
+   "cena": 4900,
+   "waluta": "pln",
+   "interwal": "month"
+  },
+  "rok": {
+   "nazwa": "Abonament roczny",
+   "cena": 39900,
+   "waluta": "pln",
+   "interwal": "year"
+  }
+ },
+ "logowanie": [
+  "test-logowanie"
+ ]
+}

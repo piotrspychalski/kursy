@@ -1,0 +1,25 @@
+# Kursy House of EBM — warstwa dostępu (logowanie, Stripe, płatna treść). Opis: worker/README.md
+name = "kursy-dostep"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+# Cloudflare Workers Builds (repo z GitHuba, katalog główny: worker): polecenie budowy „node tools/tresc.cjs”
+[build]
+command = "node tools/tresc.cjs"
+
+[vars]
+# Strony, z których wolno wołać API i na które wolno wracać (Checkout, link z e-maila)
+SITE = "https://houseofebm.com,https://www.houseofebm.com,https://piotrspychalski.pl,http://localhost:8748,http://localhost:8751"
+MAIL_OD = "House of EBM <kursy@houseofebm.com>"
+GOOGLE_CLIENT_ID = ""
+
+[[kv_namespaces]]
+binding = "DOSTEP"
+id = "45aa480dab344273b7d091324359fed9"
+
+# Obrazki i załączniki płatnych lekcji są w tym samym KV (plik:…). Opcjonalnie R2 (wymaga karty w Cloudflare):
+# [[r2_buckets]]
+# binding = "PLIKI"
+# bucket_name = "kursy-pliki"
+
+# Sekrety (wrangler secret put …, NIE w tym pliku): SEKRET, STRIPE_KEY, STRIPE_WHSEC, RESEND_KEY, BUNNY_TOKEN_KEY
+# Lokalnie: plik .dev.vars (w .gitignore), wzór w .dev.vars.wzor
