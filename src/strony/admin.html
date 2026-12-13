@@ -246,7 +246,8 @@ td.mail { font-weight: 600; word-break: break-all; }
   };
   var BLEDY = { nie_admin: 'Ten e-mail nie ma dostępu do panelu.', niezalogowany: 'Zaloguj się ponownie.', za_duzo: 'Za dużo linków w ciągu godziny. Spróbuj później.',
     link_niewazny: 'Link wygasł albo był już użyty. Wyślij nowy.', zly_email: 'Nieprawidłowy e-mail.', kupiony: 'Ten kurs jest kupiony — dostępu z zakupu panel nie zmienia.',
-    nie_reczny: 'Ten dostęp nie był nadany ręcznie.', zla_data: 'Data musi być w przyszłości.', brak_goatcountera: 'GoatCounter nie jest jeszcze podłączony: brak klucza GOATCOUNTER_TOKEN w Workerze.' };
+    nie_reczny: 'Ten dostęp nie był nadany ręcznie.', zla_data: 'Data musi być w przyszłości.', brak_goatcountera: 'GoatCounter nie jest jeszcze podłączony: brak klucza GOATCOUNTER_TOKEN w Workerze.',
+    goatcounter_klucz: 'GoatCounter odrzucił klucz z Workera (GOATCOUNTER_TOKEN): utwórz nowy z uprawnieniem „Read statistics”.' };
 
   var stan = (function () { try { return JSON.parse(localStorage.getItem(KLUCZ)); } catch (e) { return null; } })();
   function zapiszStan(s) { stan = s; try { s ? localStorage.setItem(KLUCZ, JSON.stringify(s)) : localStorage.removeItem(KLUCZ); } catch (e) { /* tryb prywatny */ } }
@@ -340,7 +341,7 @@ td.mail { font-weight: 600; word-break: break-all; }
         '</div></td><td class="ukryj-tel small">' + (u.postep.map(krotki).map(esc).join(', ') || '<span class="muted">—</span>') + '</td><td class="r ukryj-tel small">' + esc(data(u.utworzone)) +
         '</td><td class="r small">' + esc(kiedy(u.ostatnio)) + '</td><td class="r ukryj-tel small">' + (u.wydano ? esc(zl(u.wydano)) : '—') + '</td></tr>';
     }).join('') : '<tr><td colspan="6" class="empty">Brak kont' + (q || FILTR !== 'wszyscy' ? ' dla tego filtra' : '') + '.</td></tr>';
-    $('listaNote').textContent = 'Kolor znacznika: zielony — kupiony, niebieski — nadany ręcznie, szary — z pakietu albo abonamentu. Konto pojawia się tu przy pierwszym logowaniu po wdrożeniu panelu; wcześniejsze konta widać, jeśli coś kupiły albo zapisały zgody.';
+    $('listaNote').textContent = (U.obcieto ? 'Uwaga: kont jest tyle, że lista jest niepełna — panel trzeba rozbudować o stronicowanie. ' : '') + 'Kolor znacznika: zielony — kupiony, niebieski — nadany ręcznie, szary — z pakietu albo abonamentu. Konto pojawia się tu przy pierwszym logowaniu po wdrożeniu panelu; wcześniejsze konta widać, jeśli coś kupiły albo zapisały zgody.';
   }
   $('szukaj').addEventListener('input', function () { U && rysujUcz(); });
   seg($('filtr'), FILTR, function (v) { FILTR = v; U && rysujUcz(); });
