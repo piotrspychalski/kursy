@@ -11,7 +11,7 @@ import os from 'node:os';
 const W = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Worker z przykładowym płatnym kursem (tests/fixture), niezależnie od prawdziwego cennika i prywatnego repo
 const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'kursy-worker-'));
-fs.copyFileSync(path.join(W, 'src', 'index.js'), path.join(TMP, 'index.js'));
+for (const f of ['index.js', 'certyfikaty.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore', env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), TRESC_WYJSCIE: TMP } });
 const PRODUKTY = JSON.parse(fs.readFileSync(path.join(FX, 'produkty.json'), 'utf8'));
 const { default: worker, podpisz, sprawdzToken, sprawdzPodpisStripe, sprawdzGoogle, maDostep, produkt } = await import(path.join(TMP, 'index.js'));

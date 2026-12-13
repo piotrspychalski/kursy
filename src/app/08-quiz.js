@@ -43,7 +43,9 @@ function quiz(k, l, el) {
       if (q.why) $('.dlaczego', $(`#pyt${qi}`, el)).hidden = false;
     });
     const przed = najlepszy();
-    Postep.quiz(k.slug, l.id, dobrze);
+    // Zaznaczone odpowiedzi (indeksy) idą też na konto: certyfikat liczy wynik po stronie serwera (09c-postep.js)
+    const odp = pytania.map((q, qi) => $$(`input[name="q${qi}"]`, el).map((p, ci) => p.checked ? ci : -1).filter(ci => ci >= 0));
+    Postep.quiz(k.slug, l.id, dobrze, odp);
     Postep.ukoncz(k.slug, l.id);
     odswiezZnaki(k, l);
     const wynik = $('#wynik', el);

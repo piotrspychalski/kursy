@@ -14,6 +14,7 @@
 //   GET  /api/plik/<kurs>/img|pliki/<nazwa>?x=&p= → obrazek/załącznik płatnej lekcji (KV/R2, podpisany link)
 //   POST /api/stripe/webhook                    → checkout.session.completed, customer.subscription.*,
 //                                                 invoice.paid (e-mail o pobraniu opłaty), invoice.payment_failed (e-mail)
+//   GET|POST /api/postep/<kurs>, POST /api/certyfikat/<kurs>, GET /api/certyfikat/<numer> → src/certyfikaty.js
 // Sesja: podpisany token (HMAC-SHA256, SEKRET) w nagłówku Authorization: Bearer; bez ciasteczek, więc działa też
 // między domenami (strona na GitHub Pages, Worker na workers.dev).
 // Cennik: worker/produkty.json (wspólny z build.js). Kursy spoza „platne” są otwarte dla wszystkich.
@@ -26,6 +27,7 @@
 //                     sub:<id subskrypcji> = email · lim:<email> = licznik wysłanych linków
 //                     plik:<slug>/img|pliki/<nazwa> = obrazek/załącznik płatnej lekcji (tools/wyslij_pliki.sh)
 import TRESC, { PRODUKTY } from './tresc.gen.js'; // cennik i płatna treść: tools/tresc.cjs
+import { obsluzCertyfikaty, usunDaneKursanta } from './certyfikaty.js'; // zapis postępu i certyfikaty: /api/postep/*, /api/certyfikat/*
 
 const DZIEN = 86400;
 const SESJA_S = 60 * DZIEN, LINK_S = 20 * 60, LINKOW_NA_GODZ = 5;
@@ -100,6 +102,9 @@ export function maDostep(rek, slug) {
   if (!platne().includes(slug)) return true;
   return !!rek && !!(rek.kursy[slug] || pakietAktywny(rek.wszystkie) || abonamentDaje(rek.abonament, slug));
 }
+// Płatny dostęp do czegokolwiek (kupiony kurs, aktywny pakiet albo abonament): warunek certyfikatu kursu bezpłatnego
+// (przez maDostep, więc obejmuje każdą formę zakupu: kurs, pakiet, ścieżkę, abonament)
+const platnyDostep = rek => !!rek && platne().some(s => maDostep(rek, s));
 const wszystkieKursy = () => [...platne(), ...zLogowaniem()];
 function podsumowanie(email, rek) {
   return { email, kursy: wszystkieKursy().filter(s => maDostep(rek, s)),
@@ -504,6 +509,7 @@ async function obsluz(req, env) {
     const rek = await wczytaj(env, email), a = rek.abonament;
     if (a && a.id && !['canceled', 'incomplete_expired'].includes(a.status)) await stripe(env, 'DELETE', 'subscriptions/' + a.id);
     if (a && a.id) await env.DOSTEP.delete('sub:' + a.id);
+    await usunDaneKursanta(env, email, rek); // postęp nauki; wydane certyfikaty zostają (Polityka 3.4)
     await env.DOSTEP.delete('u:' + email);
     return json({ ok: true });
   }
@@ -514,6 +520,10 @@ async function obsluz(req, env) {
     if (!maDostep(await wczytaj(env, email), mt[1])) throw new Blad(403, 'brak_dostepu');
     return json(await trescKursu(env, mt[1], url.origin));
   }
+  const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep,
+    adresWeryfikacji: (e, nr) => `${e.ADRES_CERTYFIKATU || 'https://houseofebm.com/certyfikat/'}?nr=${nr}`,
+    wyslij: async (e, do_, temat, tekst) => { const k = await kluczResend(e); if (!k) { console.log('certyfikat (brak klucza Resend):', do_, temat); return; } await mail(e, k, do_, temat, tekst); } });
+  if (cert) return cert;
   const mp = /^\/api\/plik\/([a-z0-9-]+\/(?:img|pliki)\/[^/]+)$/.exec(s);
   if (mp && M === 'GET') return wydajPlik(env, decodeURIComponent(mp[1]), url);
   throw new Blad(404, 'brak');

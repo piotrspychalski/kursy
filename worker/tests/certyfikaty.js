@@ -1,0 +1,209 @@
+// Testy zapisu postępu i certyfikatów (worker/src/certyfikaty.js) w Node, bez sieci: KV i Resend to atrapy.
+// Użycie: node worker/tests/certyfikaty.js   (generuje tresc.gen.js z tests/fixture do katalogu tymczasowego)
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import assert from 'node:assert/strict';
+
+const W = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'kursy-cert-'));
+for (const f of ['index.js', 'certyfikaty.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
+execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore',
+  env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), PUBLICZNE: path.join(FX, 'publiczne'), TRESC_WYJSCIE: TMP } });
+const { default: worker } = await import(path.join(TMP, 'index.js'));
+const { ocenQuiz, numer, okImie, stanKursu, PROG, usunDaneKursanta } = await import(path.join(TMP, 'certyfikaty.js'));
+const { PROGRAM } = await import(path.join(TMP, 'tresc.gen.js'));
+
+const log = console.log; console.log = (...a) => { if (!/^(link logowania|potwierdzenie zakupu|certyfikat)/.test(String(a[0]))) log(...a); };
+const testy = [], test = (n, f) => testy.push([n, f]);
+const teraz = () => Math.floor(Date.now() / 1000);
+
+function kv() {
+  const m = new Map();
+  const o = { m, zapisy: 0, async get(k, typ) { const v = m.get(k); return v == null ? null : typ === 'json' ? JSON.parse(v) : v; }, async put(k, v) { o.zapisy++; m.set(k, v); }, async delete(k) { m.delete(k); } };
+  return o;
+}
+const SITE = 'https://houseofebm.com';
+const srodowisko = (extra = {}) => ({ SITE, SEKRET: 'sekret-testowy', DEV: '1', DOSTEP: kv(), RESEND_KEY: 're_test', ...extra });
+let maile = [];
+globalThis.fetch = async (u, o = {}) => {
+  if (String(u) === 'https://api.resend.com/emails') { maile.push(JSON.parse(o.body)); return new Response('{"id":"x"}', { status: 200 }); }
+  throw new Error('nieoczekiwany fetch ' + u);
+};
+const zapytanie = (env, metoda, sciezka, cialo, nagl = {}) => worker.fetch(new Request('https://kursy-dostep.test' + sciezka, {
+  method: metoda, headers: { Origin: SITE, 'Content-Type': 'application/json', ...nagl }, body: cialo == null ? undefined : JSON.stringify(cialo) }), env);
+const zJson = async r => ({ status: r.status, d: await r.json() });
+async function zaloguj(env, email) {
+  const { d } = await zJson(await zapytanie(env, 'POST', '/api/zaloguj', { email, wroc: SITE + '/kursy/' }));
+  const t = new URL(d.link).searchParams.get('zaloguj');
+  const s = (await zJson(await zapytanie(env, 'POST', '/api/zaloguj/link', { t }))).d.sesja;
+  return { Authorization: 'Bearer ' + s };
+}
+// Zakup bez Stripe: wpis jak po przyznaj()
+async function kup(env, email, slug) {
+  const rek = (await env.DOSTEP.get('u:' + email, 'json')) || {};
+  rek.kursy = { ...(rek.kursy || {}), [slug]: { od: teraz(), zrodlo: 'cs_test' } };
+  await env.DOSTEP.put('u:' + email, JSON.stringify(rek));
+}
+const P = '/api/postep/test-platny', D = '/api/postep/test-darmowy';
+const DOBRZE_P = { '01-03': [[0]] }, DOBRZE_D = { '01-02': [[0], [1, 0], [1]] };
+
+test('program: lekcje i klucze quizów, także kursów publicznych i „po zalogowaniu”', () => {
+  assert.deepEqual(PROGRAM['test-platny'].lekcje, ['01-01', '01-02', '01-03', '02-01']);
+  assert.deepEqual(PROGRAM['test-platny'].quizy, { '01-03': [[0]] });
+  assert.deepEqual(PROGRAM['test-darmowy'].quizy['01-02'], [[0], [0, 1], [1]]);
+  assert.equal(PROGRAM['test-darmowy'].wideoMin, 2);
+  assert.ok(PROGRAM['test-logowanie']);
+});
+
+test('ocena quizu: dokładnie poprawne odpowiedzi, kolejność bez znaczenia, zły format odrzucony', () => {
+  const k = [[0], [0, 1], [1]];
+  assert.equal(ocenQuiz(k, [[0], [1, 0], [1]]), 3);
+  assert.equal(ocenQuiz(k, [[0], [0], [1]]), 2); // wielokrotny wybór: brak jednej poprawnej = błąd
+  assert.equal(ocenQuiz(k, [[0, 1], [0, 1], []]), 1);
+  assert.equal(ocenQuiz(k, [[0], [0, 1]]), null);
+  assert.equal(ocenQuiz(k, 3), null);
+  assert.equal(ocenQuiz(k, [[0], ['0'], [1]]), null);
+  assert.equal(PROG, 0.7);
+});
+
+test('numer certyfikatu i imię', () => {
+  const nr = numer('ebm-302', Date.UTC(2026, 11, 13) / 1000, new Uint8Array([0, 1, 2, 3, 4, 30]));
+  assert.equal(nr, 'HOEBM-302-26-23456Z');
+  assert.match(numer('ebm-001'), /^HOEBM-001-\d{2}-[2-9A-HJKMNP-Z]{6}$/);
+  assert.equal(okImie('  Jan   Kowalski '), 'Jan Kowalski');
+  assert.equal(okImie('Anna Nowak-Wiśniewska'), 'Anna Nowak-Wiśniewska');
+  assert.equal(okImie("dr hab. Zoë O'Neil"), "dr hab. Zoë O'Neil");
+  for (const z of ['Jan', '', 'Jan <b>Kowalski</b>', 'x'.repeat(50) + ' ' + 'y'.repeat(40), 'Jan 123']) assert.equal(okImie(z), null, z);
+});
+
+test('postęp: bez logowania 401, kurs płatny bez zakupu 403, nieznany kurs 404', async () => {
+  const env = srodowisko();
+  assert.equal((await zapytanie(env, 'GET', P)).status, 401);
+  const h = await zaloguj(env, 'a@example.com');
+  assert.equal((await zJson(await zapytanie(env, 'GET', P, null, h))).d.blad, 'brak_dostepu');
+  assert.equal((await zapytanie(env, 'GET', '/api/postep/nie-ma', null, h)).status, 404);
+  const { status, d } = await zJson(await zapytanie(env, 'GET', D, null, h));
+  assert.equal(status, 200);
+  assert.deepEqual([d.done, d.ukonczony, d.uprawniony, d.certyfikat, d.lekcji], [[], false, false, null, 2]);
+});
+
+test('postęp: dopisuje tylko lekcje z programu, nie cofa, nie zapisuje KV bez zmiany', async () => {
+  const env = srodowisko(), h = await zaloguj(env, 'b@example.com');
+  await kup(env, 'b@example.com', 'test-platny');
+  let { d } = await zJson(await zapytanie(env, 'POST', P, { ukonczone: ['01-01', 'obca', '02-01'] }, h));
+  assert.deepEqual(d.done.sort(), ['01-01', '02-01']);
+  const zapisy = env.DOSTEP.zapisy;
+  ({ d } = await zJson(await zapytanie(env, 'POST', P, { ukonczone: ['01-01'] }, h)));
+  assert.equal(env.DOSTEP.zapisy, zapisy, 'powtórka bez zapisu do KV');
+  ({ d } = await zJson(await zapytanie(env, 'POST', P, { ukonczone: [] }, h)));
+  assert.deepEqual(d.done.sort(), ['01-01', '02-01'], 'pusty zapis nic nie cofa');
+  assert.equal(d.ukonczonych, 2);
+});
+
+test('quiz ocenia serwer: wynik z przeglądarki się nie liczy, próg 70%, liczy się najlepszy', async () => {
+  const env = srodowisko(), h = await zaloguj(env, 'c@example.com');
+  let { d } = await zJson(await zapytanie(env, 'POST', D, { quizy: { '01-02': 3 } }, h));
+  assert.equal(d.blad, 'zle_odpowiedzi');
+  ({ d } = await zJson(await zapytanie(env, 'POST', D, { quizy: { '01-02': [[0], [0], [1]] }, ukonczone: ['01-01'] }, h)));
+  assert.equal(d.quiz['01-02'], 2);
+  assert.deepEqual(d.quizyDoZaliczenia, ['01-02'], '2/3 = 67% < 70%');
+  assert.equal(d.ukonczony, false);
+  ({ d } = await zJson(await zapytanie(env, 'POST', D, { quizy: DOBRZE_D }, h)));
+  ({ d } = await zJson(await zapytanie(env, 'POST', D, { quizy: { '01-02': [[1], [2], [0]] } }, h)));
+  assert.equal(d.quiz['01-02'], 3, 'gorsza próba nie obniża wyniku');
+  assert.equal(d.ukonczony, true);
+  assert.deepEqual(stanKursu(PROGRAM['test-darmowy'], { done: {}, quiz: {} }).quizyDoZaliczenia, ['01-02']);
+});
+
+test('certyfikat kursu płatnego: tylko po ukończeniu, imię raz, publiczna weryfikacja bez e-maila, e-mail z linkiem', async () => {
+  const env = srodowisko(), email = 'd@example.com', h = await zaloguj(env, email);
+  await kup(env, email, 'test-platny');
+  const C = '/api/certyfikat/test-platny';
+  assert.equal((await zJson(await zapytanie(env, 'POST', C, { imie: 'Jan Kowalski' }, h))).d.blad, 'kurs_nieukonczony');
+  await zapytanie(env, 'POST', P, { ukonczone: ['01-01', '01-02', '02-01'], quizy: DOBRZE_P }, h);
+  assert.equal((await zJson(await zapytanie(env, 'GET', P, null, h))).d.ukonczony, true);
+  assert.equal((await zJson(await zapytanie(env, 'POST', C, { imie: 'Jan' }, h))).d.blad, 'zle_imie');
+  maile = [];
+  const { status, d } = await zJson(await zapytanie(env, 'POST', C, { imie: ' Jan  Kowalski ' }, h));
+  assert.equal(status, 200);
+  assert.match(d.nr, /^HOEBM-TESTPLAT-\d{2}-[2-9A-HJKMNP-Z]{6}$/);
+  assert.equal(d.adres, `https://houseofebm.com/certyfikat/?nr=${d.nr}`);
+  assert.equal(maile.length, 1);
+  assert.ok(maile[0].to[0] === email && maile[0].text.includes(d.adres) && maile[0].text.includes('Jan Kowalski'));
+  // Drugi raz: ten sam numer, imienia nie da się zmienić, bez drugiego e-maila
+  const d2 = (await zJson(await zapytanie(env, 'POST', C, { imie: 'Anna Nowak' }, h))).d;
+  assert.equal(d2.nr, d.nr);
+  assert.equal(maile.length, 1);
+  const w = await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr));
+  assert.equal(w.status, 200);
+  assert.deepEqual([w.d.imie, w.d.kurs, w.d.tytul, w.d.wazny, w.d.wideoMin], ['Jan Kowalski', 'test-platny', 'Kurs testowy', true, 3]);
+  assert.ok(!JSON.stringify(w.d).includes('example.com'), 'weryfikacja nie ujawnia e-maila');
+  const st = (await zJson(await zapytanie(env, 'GET', P, null, h))).d;
+  assert.deepEqual([st.certyfikat, st.imie], [d.nr, 'Jan Kowalski']);
+  // Unieważniony
+  const c = JSON.parse(env.DOSTEP.m.get('cert:' + d.nr)); c.wazny = false; env.DOSTEP.m.set('cert:' + d.nr, JSON.stringify(c));
+  assert.equal((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr))).d.wazny, false);
+});
+
+test('weryfikacja: nieznany numer 404, numer w złym formacie nie jest kursem', async () => {
+  const env = srodowisko();
+  assert.equal((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/HOEBM-302-26-ABCDEF'))).d.blad, 'brak_certyfikatu');
+  assert.equal((await zapytanie(env, 'GET', '/api/certyfikat/cokolwiek')).status, 404);
+});
+
+test('certyfikat kursu bezpłatnego: tylko z płatnym dostępem (zakup albo pakiet), ważny po wygaśnięciu pakietu', async () => {
+  const env = srodowisko(), email = 'e@example.com', h = await zaloguj(env, email);
+  const C = '/api/certyfikat/test-darmowy';
+  await zapytanie(env, 'POST', D, { ukonczone: ['01-01'], quizy: DOBRZE_D }, h);
+  let r = await zJson(await zapytanie(env, 'POST', C, { imie: 'Ewa Zielińska' }, h));
+  assert.deepEqual([r.status, r.d.blad], [403, 'certyfikat_platny']);
+  // Pakiet 12 miesięcy
+  const rek = JSON.parse(env.DOSTEP.m.get('u:' + email) || '{}');
+  rek.wszystkie = { od: teraz(), do: teraz() + 86400, zrodlo: 'cs_test' };
+  env.DOSTEP.m.set('u:' + email, JSON.stringify(rek));
+  assert.equal((await zJson(await zapytanie(env, 'GET', D, null, h))).d.uprawniony, true);
+  r = await zJson(await zapytanie(env, 'POST', C, { imie: 'Ewa Zielińska' }, h));
+  assert.equal(r.status, 200);
+  // Pakiet wygasł: certyfikat dalej ważny i widoczny
+  const rek2 = JSON.parse(env.DOSTEP.m.get('u:' + email)); rek2.wszystkie.do = teraz() - 10; env.DOSTEP.m.set('u:' + email, JSON.stringify(rek2));
+  assert.equal((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + r.d.nr))).d.wazny, true);
+  assert.equal((await zJson(await zapytanie(env, 'POST', C, {}, h))).d.nr, r.d.nr);
+});
+
+test('usunięcie konta: postęp znika, certyfikat zostaje (albo znika na życzenie)', async () => {
+  const env = srodowisko(), email = 'f@example.com', h = await zaloguj(env, email);
+  await kup(env, email, 'test-platny');
+  await zapytanie(env, 'POST', P, { ukonczone: ['01-01', '01-02', '02-01'], quizy: DOBRZE_P }, h);
+  await zapytanie(env, 'POST', D, { ukonczone: ['01-01'] }, h);
+  const { d } = await zJson(await zapytanie(env, 'POST', '/api/certyfikat/test-platny', { imie: 'Filip Nowak' }, h));
+  const rek = JSON.parse(env.DOSTEP.m.get('u:' + email));
+  // Trasa usunięcia konta (index.js) woła usunDaneKursanta: postęp znika, certyfikat zostaje
+  assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, h)).status, 200);
+  assert.ok(!env.DOSTEP.m.has('u:' + email), 'konto usunięte');
+  assert.ok(![...env.DOSTEP.m.keys()].some(k => k.startsWith(`p:${email}:`)), 'postęp usunięty');
+  assert.equal((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr))).d.wazny, true);
+  await usunDaneKursanta(env, email, rek, true);
+  assert.equal((await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr)).status, 404);
+});
+
+test('certyfikat usunięty ręcznie z KV (sprzeciw): konto go nie pokazuje, można wystawić nowy', async () => {
+  const env = srodowisko(), email = 'g@example.com', h = await zaloguj(env, email);
+  await kup(env, email, 'test-platny');
+  await zapytanie(env, 'POST', P, { ukonczone: ['01-01', '01-02', '02-01'], quizy: DOBRZE_P }, h);
+  const { d } = await zJson(await zapytanie(env, 'POST', '/api/certyfikat/test-platny', { imie: 'Gosia Nowak' }, h));
+  env.DOSTEP.m.delete('cert:' + d.nr);
+  assert.equal((await zJson(await zapytanie(env, 'GET', P, null, h))).d.certyfikat, null);
+  const n = (await zJson(await zapytanie(env, 'POST', '/api/certyfikat/test-platny', { imie: 'Małgorzata Nowak' }, h))).d.nr;
+  assert.ok(n && n !== d.nr);
+});
+
+let ok = 0;
+for (const [n, f] of testy) {
+  try { await f(); ok++; log('  ✓ ' + n); } catch (e) { log('  ✗ ' + n + '\n    ' + (e.stack || e.message).split('\n').slice(0, 3).join('\n    ')); }
+}
+fs.rmSync(TMP, { recursive: true, force: true });
+log(`certyfikaty: ${ok}/${testy.length} testów`);
+if (ok !== testy.length) process.exit(1);

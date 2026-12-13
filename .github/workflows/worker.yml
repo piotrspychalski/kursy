@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Testy Workera
-        run: node worker/tests/worker.js
+        run: for f in worker/tests/*.js; do echo "── $f"; node "$f" || exit 1; done
       - name: Treść płatna (prywatne repo kursy-tresc)
         if: github.event_name != 'pull_request' && env.CF_TOKEN != '' && env.TRESC_TOKEN != ''
         uses: actions/checkout@v4

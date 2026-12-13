@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weryfikacja certyfikatu · House of EBM</title>
+<meta name="description" content="Sprawdź certyfikat ukończenia kursu House of EBM po numerze.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://houseofebm.com/certyfikat/">
+<link rel="icon" type="image/svg+xml" href="%FAVICON%">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&display=swap">
+<!-- Certyfikat ukończenia kursu: publiczna weryfikacja po numerze i wydruk do PDF (A4 poziomo). Dane: Worker kursy-dostep,
+     GET /api/certyfikat/<numer> (worker/src/certyfikaty.js). Bez ciasteczek i bez logowania. -->
+<style>
+:root { --paper: #F2F0F1; --sheet: #FAF9F9; --ink: #1B5996; --ink-2: #38305F; --muted: #6E6787; --hair: #D9C0CF; --pink: #A0457A; --ok: #2E7D4F; --top: 64px;
+  --display: "Montserrat", "Helvetica Neue", Arial, sans-serif; --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink-2); font: 400 16px/1.6 var(--sans); }
+a { color: var(--ink); }
+:focus-visible { outline: 2px solid #C2185B; outline-offset: 2px; }
+.top { position: sticky; top: 0; z-index: 20; height: var(--top); display: flex; align-items: center; gap: 18px; padding: 0 22px; background: var(--paper); border-bottom: 2px solid var(--ink); }
+.top .brand img { height: 38px; width: auto; display: block; }
+.top nav { margin-left: auto; display: flex; gap: 20px; font: 500 14px var(--sans); }
+.top nav a { color: var(--ink-2); text-decoration: none; }
+.strona { max-width: 1000px; margin: 0 auto; padding: 32px 22px 0; }
+h1 { font: 800 28px/1.15 var(--display); color: var(--ink); margin: 0 0 8px; }
+.meta { font: 400 13px/1.5 var(--mono); color: var(--muted); }
+form.szukaj { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0 8px; }
+form.szukaj input { flex: 1 1 260px; font: 16px var(--mono); padding: 9px 11px; border: 1px solid var(--hair); background: #fff; color: var(--ink-2); text-transform: uppercase; }
+.btn { font: 600 14px var(--sans); border: 2px solid var(--ink); background: var(--ink); color: #fff; padding: 8px 16px; cursor: pointer; }
+.btn.jasny { background: transparent; color: var(--ink); }
+.status { border-left: 4px solid var(--ok); background: var(--sheet); padding: 10px 14px; margin: 18px 0; }
+.status.zly { border-color: var(--pink); }
+.status b { color: var(--ok); } .status.zly b { color: var(--pink); }
+.akcje { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 22px; }
+
+/* Certyfikat: proporcje A4 poziomo */
+.arkusz { background: #fff; aspect-ratio: 297 / 210; width: 100%; border: 1px solid var(--hair); padding: 5.5% 7%; position: relative;
+  display: grid; grid-template-rows: auto 1fr auto; container-type: inline-size; }
+.arkusz::before { content: ""; position: absolute; inset: 2.2%; border: 1.5px solid var(--ink); pointer-events: none; }
+.arkusz .gora { display: flex; justify-content: space-between; align-items: flex-start; }
+.arkusz .gora img { height: 7cqw; width: auto; }
+.arkusz .nr { font: 400 1.25cqw/1.4 var(--mono); color: var(--muted); text-align: right; }
+.arkusz .srodek { align-self: center; }
+.arkusz .kicker { font: 600 1.45cqw var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--pink); margin: 0 0 2.2cqw; }
+.arkusz .imie { font: 800 4.6cqw/1.1 var(--display); color: var(--ink); margin: 0 0 2cqw; letter-spacing: -.01em; }
+.arkusz .opis { font: 400 1.75cqw/1.5 var(--sans); margin: 0 0 .6cqw; color: var(--ink-2); }
+.arkusz .kurs { font: 800 2.7cqw/1.2 var(--display); color: var(--ink-2); margin: 0 0 1.6cqw; }
+.arkusz .szczeg { font: 400 1.4cqw/1.5 var(--sans); color: var(--muted); margin: 0; }
+.arkusz .dol { display: flex; justify-content: space-between; align-items: flex-end; gap: 4cqw; border-top: 1px solid var(--hair); padding-top: 1.6cqw; }
+.arkusz .dol p { margin: 0; font: 400 1.2cqw/1.45 var(--sans); color: var(--muted); }
+.arkusz .podpis { text-align: right; }
+.arkusz .podpis b { display: block; font: 700 1.5cqw var(--display); color: var(--ink-2); }
+.arkusz .weryf { font-family: var(--mono); color: var(--ink); }
+footer { max-width: 1000px; margin: 40px auto 0; padding: 18px 22px 40px; border-top: 1px solid var(--hair); font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; }
+footer a { color: var(--muted); }
+@page { size: A4 landscape; margin: 0; }
+@media print {
+  .top, .szuk, .status, .akcje, footer, h1, .meta { display: none !important; }
+  body { background: #fff; } .strona { max-width: none; padding: 0; }
+  .arkusz { width: 297mm; height: 210mm; aspect-ratio: auto; border: 0; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../"><img src="%LOGO%" alt="House of EBM — Science made clear"></a>
+  <nav aria-label="Menu"><a href="../kursy/">Kursy</a></nav>
+</header>
+<main class="strona">
+  <h1>Weryfikacja certyfikatu</h1>
+  <div class="szuk">
+    <p class="meta">Wpisz numer z certyfikatu, np. HOEBM-302-26-7KQ4M9.</p>
+    <form class="szukaj" id="szukaj"><input id="nrPole" name="nr" autocomplete="off" spellcheck="false" aria-label="Numer certyfikatu" placeholder="HOEBM-…" required><button class="btn" type="submit">Sprawdź</button></form>
+  </div>
+  <div id="wynik" aria-live="polite"></div>
+</main>
+<footer>
+  <span>© 2020–2026 House of EBM · Piotr Spychalski, MD, PhD</span>
+  <span><a href="../">Strona główna</a> · <a href="../kursy/">Kursy</a> · <a href="../regulamin/">Regulamin</a> · <a href="../prywatnosc/">Prywatność</a> · v%VERSION%</span>
+</footer>
+<script>
+(() => {
+  // Worker kursy-dostep. Na produkcji ten sam adres co "api" w content/site.json (zmień oba razem).
+  const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : 'https://kursy-dostep.kursy-dostep.workers.dev';
+  const NR = /^HOEBM-[A-Z0-9]{2,8}-\d{2}-[2-9A-HJKMNP-Z]{6}$/;
+  const $ = s => document.querySelector(s);
+  const el = (tag, cls, tekst) => { const e = document.createElement(tag); if (cls) e.className = cls; if (tekst != null) e.textContent = tekst; return e; };
+  const wynik = $('#wynik'), pole = $('#nrPole');
+  const data = s => new Date(s * 1000).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Warsaw' });
+  const godziny = m => !m ? '' : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min ` : ''}materiału wideo` : `${m} min materiału wideo`;
+
+  function komunikat(klasa, mocno, reszta) { wynik.replaceChildren(); const p = el('p', 'status' + (klasa ? ' ' + klasa : '')); p.append(el('b', null, mocno), ' ' + reszta); wynik.append(p); }
+
+  function certyfikat(c) {
+    document.title = `Certyfikat ${c.nr} · House of EBM`;
+    const adres = `https://houseofebm.com/certyfikat/?nr=${c.nr}`;
+    wynik.replaceChildren();
+    const st = el('p', 'status' + (c.wazny ? '' : ' zly'));
+    st.append(el('b', null, c.wazny ? 'Certyfikat prawdziwy.' : 'Certyfikat unieważniony.'),
+      c.wazny ? ` Wystawiony ${data(c.kiedy)} dla: ${c.imie}, kurs „${c.tytul}”.` : ' Ten numer istniał, ale certyfikat cofnięto. W razie pytań: info@houseofebm.com.');
+    wynik.append(st);
+    if (!c.wazny) return;
+    const akcje = el('p', 'akcje'), druk = el('button', 'btn', 'Drukuj lub zapisz jako PDF');
+    druk.type = 'button'; druk.addEventListener('click', () => window.print());
+    akcje.append(druk);
+    wynik.append(akcje);
+
+    const a = el('article', 'arkusz'); a.setAttribute('aria-label', 'Certyfikat ukończenia');
+    const gora = el('div', 'gora'), logo = document.querySelector('.top .brand img').cloneNode();
+    const nr = el('p', 'nr'); nr.append('Nr ', el('b', null, c.nr), document.createElement('br'), data(c.kiedy));
+    gora.append(logo, nr);
+    const srodek = el('div', 'srodek');
+    srodek.append(el('p', 'kicker', 'Certyfikat ukończenia kursu'), el('p', 'imie', c.imie),
+      el('p', 'opis', 'ukończenie kursu online'), el('p', 'kurs', c.tytul),
+      el('p', 'szczeg', ['Wszystkie lekcje ukończone, każdy quiz zaliczony (co najmniej 70% poprawnych odpowiedzi).', godziny(c.wideoMin)].filter(Boolean).join(' · ')));
+    const dol = el('div', 'dol'), lewa = el('p');
+    lewa.append('Sprawdź autentyczność: ', el('span', 'weryf', adres), document.createElement('br'), 'Zaświadczenie ukończenia kursu, nie dokument punktów edukacyjnych.');
+    const podpis = el('p', 'podpis'); podpis.append(el('b', null, 'Piotr Spychalski, MD, PhD'), 'House of EBM · houseofebm.com');
+    dol.append(lewa, podpis);
+    a.append(gora, srodek, dol);
+    wynik.append(a);
+  }
+
+  async function sprawdz(nr) {
+    nr = String(nr || '').trim().toUpperCase().replace(/\s+/g, '');
+    pole.value = nr;
+    if (!NR.test(nr)) return komunikat('zly', 'Zły format numeru.', 'Numer wygląda tak: HOEBM-302-26-7KQ4M9.');
+    komunikat('', 'Sprawdzam…', '');
+    let r, d;
+    try { r = await fetch(`${API}/api/certyfikat/${encodeURIComponent(nr)}`); d = await r.json(); }
+    catch (e) { return komunikat('zly', 'Brak połączenia.', 'Spróbuj ponownie za chwilę.'); }
+    if (r.status === 404) return komunikat('zly', 'Nie ma takiego certyfikatu.', 'Sprawdź numer. W razie wątpliwości napisz na info@houseofebm.com.');
+    if (!r.ok) return komunikat('zly', 'Nie udało się sprawdzić.', 'Spróbuj ponownie za chwilę.');
+    certyfikat(d);
+  }
+  $('#szukaj').addEventListener('submit', e => {
+    e.preventDefault();
+    const nr = pole.value.trim().toUpperCase();
+    history.replaceState(null, '', `?nr=${encodeURIComponent(nr)}`);
+    sprawdz(nr);
+  });
+  const nr = new URLSearchParams(location.search).get('nr');
+  if (nr) sprawdz(nr);
+})();
+</script>
+</body>
+</html>

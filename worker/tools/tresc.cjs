@@ -7,6 +7,8 @@ const W = path.resolve(__dirname, '..');
 // Płatne kursy są w prywatnym repo kursy-tresc (TRESC=<katalog repo>, domyślnie ../kursy-tresc obok kursy/), układ content/<slug>/
 const ZRODLO = path.join(process.env.TRESC ? path.resolve(process.env.TRESC) : path.resolve(W, '..', '..', 'kursy-tresc'), 'content');
 const PROD = JSON.parse(fs.readFileSync(process.env.PRODUKTY ? path.resolve(process.env.PRODUKTY) : path.join(W, 'produkty.json'), 'utf8'));
+// Kursy publiczne (EBM 001): ich program też trafia do Workera (zapis postępu i certyfikaty)
+const PUBLICZNE = process.env.PUBLICZNE ? path.resolve(process.env.PUBLICZNE) : path.resolve(W, '..', 'content');
 const WYJSCIE = process.env.TRESC_WYJSCIE ? path.resolve(process.env.TRESC_WYJSCIE) : path.join(W, 'src');
 
 const tresc = {}, pliki = [];
@@ -33,9 +35,22 @@ for (const slug of [...(PROD.platne || []), ...(PROD.logowanie || [])]) {
   tresc[slug] = { lekcje, wideo: filmy };
   console.log(`tresc: ${slug} — zamkniętych lekcji ${Object.keys(lekcje).length}, filmów ${Object.keys(filmy).length}`);
 }
+// Program każdego kursu dla zapisu postępu i certyfikatów (src/certyfikaty.js): lista lekcji, klucze quizów
+// (indeksy poprawnych odpowiedzi), tytuł i minuty wideo. Klucze quizów zostają w Workerze, quizy ocenia serwer.
+const program = {};
+const zamkniete = new Set([...(PROD.platne || []), ...(PROD.logowanie || [])]);
+const katalogi = [...zamkniete].map(s => [s, path.join(ZRODLO, s)]);
+if (fs.existsSync(PUBLICZNE)) for (const d of fs.readdirSync(PUBLICZNE).sort())
+  if (!zamkniete.has(d) && fs.existsSync(path.join(PUBLICZNE, d, 'course.json'))) katalogi.push([d, path.join(PUBLICZNE, d)]);
+for (const [slug, dir] of katalogi) {
+  const c = JSON.parse(fs.readFileSync(path.join(dir, 'course.json'), 'utf8'));
+  const ls = c.chapters.flatMap(ch => ch.lessons), quizy = {};
+  for (const l of ls) if (l.quiz && l.quiz.length) quizy[l.id] = l.quiz.map(q => q.choices.map((x, i) => x.ok ? i : -1).filter(i => i >= 0));
+  program[slug] = { tytul: c.title, lekcje: ls.map(l => l.id), quizy, wideoMin: Math.round(ls.reduce((s, l) => s + (l.duration || 0), 0) / 60) };
+}
 const brak = pliki.filter(([p]) => !fs.existsSync(p));
 if (brak.length) { console.error('tresc: brak plików:\n  ' + brak.map(x => x[0]).join('\n  ')); process.exit(1); }
 const unik = [...new Map(pliki.map(x => [x[1], x])).values()];
-fs.writeFileSync(path.join(WYJSCIE, 'tresc.gen.js'), `// WYGENEROWANE przez tools/tresc.cjs — nie edytuj\nexport const PRODUKTY = ${JSON.stringify(PROD)};\nexport default ${JSON.stringify(tresc)};\n`);
+fs.writeFileSync(path.join(WYJSCIE, 'tresc.gen.js'), `// WYGENEROWANE przez tools/tresc.cjs — nie edytuj\nexport const PRODUKTY = ${JSON.stringify(PROD)};\nexport const PROGRAM = ${JSON.stringify(program)};\nexport default ${JSON.stringify(tresc)};\n`);
 fs.writeFileSync(path.join(WYJSCIE, 'pliki.txt'), unik.map(([p, k]) => `${p}\t${k}`).join('\n') + (unik.length ? '\n' : ''));
 console.log(`tresc: src/tresc.gen.js · plików do KV: ${unik.length}`);

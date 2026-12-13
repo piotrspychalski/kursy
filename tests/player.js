@@ -13,7 +13,7 @@ global.location = { hash: '' };
 const kod = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js') && f !== '10-start.js').sort()
   .map(f => fs.readFileSync(path.join(R, 'src/app', f), 'utf8')).join('\n');
 const KATALOG = { kursy: [], zapowiedzi: [], bunnyLibrary: null };
-const api = new Function('KATALOG', kod + '\nreturn { Postep, Ustawienia, kolejna, czas, rozdzialowSlownie, KURSY, bunnyUrl };')(KATALOG);
+const api = new Function('KATALOG', kod + '\nreturn { Postep, Ustawienia, kolejna, czas, rozdzialowSlownie, KURSY, bunnyUrl, POSTEP_SERWER };')(KATALOG);
 const { Postep, kolejna, czas } = api;
 
 // Czas
@@ -54,6 +54,15 @@ ok(!new URL(api.bunnyUrl('abc', 0)).searchParams.has('t'), 'bunnyUrl(): bez t, g
 const ut = new URL(api.bunnyUrl('abc', 0, { token: 'tok', expires: 1700000000 })).searchParams;
 ok(ut.get('token') === 'tok' && ut.get('expires') === '1700000000', 'bunnyUrl(): token i expires dla płatnych filmów');
 ok(!new URL(api.bunnyUrl('abc', 0, {})).searchParams.has('token'), 'bunnyUrl(): bez tokenu, gdy go nie ma');
+
+// Postęp na koncie (09c-postep.js): scalenie z serwerem, haki na Postep bez konta nic nie wysyłają
+const PS = api.POSTEP_SERWER;
+const sc = PS.polacz({ done: ['a', 'b'], last: 'b', quiz: { q: 2, r: 3 }, pos: { a: 5 } }, { done: ['b', 'c'], quiz: { q: 3, r: 1 } });
+ok(JSON.stringify(sc.p.done) === '["a","b","c"]' && sc.p.quiz.q === 3 && sc.p.quiz.r === 3 && sc.p.pos.a === 5 && sc.p.last === 'b', 'polacz(): suma lekcji, najlepszy quiz, reszta bez zmian');
+ok(sc.zmiana && JSON.stringify(sc.naSerwer) === '["a"]', 'polacz(): zmiana lokalna i lekcje do dosłania');
+ok(!PS.polacz({ done: ['a'], quiz: { q: 2 } }, { done: ['a'], quiz: { q: 1 } }).zmiana, 'polacz(): bez zmiany, gdy serwer nie wie więcej');
+Postep.quiz('z', 'q', 2, [[0], [1]]); Postep.ukoncz('z', 'q');
+ok(Postep.wczytaj('z').quiz.q === 2 && Postep.wczytaj('z').done[0] === 'q' && !Object.keys(PS.kolejka).length, 'haki: zapis lokalny działa, bez konta nic nie czeka na wysłanie');
 
 if (bledy) { console.error(`\nplayer: ${bledy} błędów`); process.exit(1); }
 console.log('✓ player: wszystkie testy przeszły');
