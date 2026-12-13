@@ -225,7 +225,8 @@ export function trescPotwierdzenia(env, z) {
       ? `Zażądałeś(-aś) rozpoczęcia konsultacji przed upływem 14 dni na odstąpienie od umowy (${data(Date.parse(z.zgodaUsluga) / 1000)}). Możesz nadal odstąpić od umowy; zapłacisz wtedy za konsultacje odbyte do tej chwili, proporcjonalnie do ceny. Po odbyciu wszystkich konsultacji (${z.konsultacje}) prawo odstąpienia wygaśnie. Propozycję pierwszego terminu wyślemy w ciągu 5 dni roboczych.`
       : 'Masz 14 dni od dnia zawarcia umowy na odstąpienie od niej bez podania przyczyny. Pierwszą konsultację wyznaczymy po upływie tych 14 dni.', ''] : []),
     `Kursy: ${env.ADRES_KURSOW || 'https://houseofebm.com/kursy/'} (zaloguj się tym adresem e-mail).`,
-    'Rachunek lub fakturę wysyła osobno Stripe.',
+    // Brzmienie: sesja prawne (Regulamin § 10 ust. 5, Teksty zgód pkt 3)
+    FAKTURA_NA_ZADANIE,
     '',
     `Sprzedawca: ${sprzedawca}`,
     'Kontakt: info@houseofebm.com',
@@ -257,6 +258,8 @@ async function mail(env, klucz, do_, subject, text, html) {
 const koniecOkresu = sub => sub.current_period_end || (sub.items && sub.items.data && sub.items.data[0] && sub.items.data[0].current_period_end) || null;
 
 // E-maile abonamentu: potwierdzenie każdego pobrania opłaty (odnowienie) i informacja o nieudanej płatności
+const FAKTURA_NA_ZADANIE = 'Potwierdzenie płatności wyśle osobno Stripe. Fakturę (bez VAT – sprzedawca zwolniony z VAT na podstawie art. 113 ust. 1 ustawy o VAT) wystawimy na Twoje żądanie: napisz na info@houseofebm.com albo odpowiedz na tego e-maila i podaj dane do faktury (przy zakupie na firmę – NIP).';
+
 export function trescFaktury(env, typ, inv, nazwa) {
   const kwota = zlote(typ === 'oplacona' ? inv.amount_paid : inv.amount_due, inv.currency);
   const dzien = d => d ? new Date(d * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' }) : '';
@@ -266,7 +269,7 @@ export function trescFaktury(env, typ, inv, nazwa) {
   if (typ === 'oplacona') return { subject: `Pobraliśmy opłatę za abonament: ${nazwa}`, text: [
     `Pobraliśmy opłatę za abonament ${nazwa}: ${kwota}.`,
     okres ? `Opłacony okres: ${dzien(okres.start)} – ${dzien(okres.end)}.` : '',
-    inv.hosted_invoice_url ? `Rachunek: ${inv.hosted_invoice_url}` : 'Rachunek wysyła osobno Stripe.', ...stopka].filter(x => x !== '').join('\n') };
+    FAKTURA_NA_ZADANIE, ...stopka].filter(x => x !== '').join('\n') };
   return { subject: `Nie udało się pobrać opłaty za abonament: ${nazwa}`, text: [
     `Nie udało się pobrać opłaty ${kwota} za abonament ${nazwa}.`,
     'Spróbujemy ponownie w najbliższych dniach. Możesz też od razu zmienić kartę albo zapłacić w Koncie („Zarządzaj abonamentem”).',
@@ -477,7 +480,7 @@ async function obsluz(req, env) {
       billing_address_collection: 'auto',
       tax_id_collection: { enabled: 'true' },
       // Abonament tylko kartą (metoda płatności cyklicznej); jednorazowo: metody z ustawień Stripe (BLIK, karta, portfele)
-      ...(abon ? { subscription_data: { metadata: { produkt: p.id } }, payment_method_types: { 0: 'card' } } : { customer_creation: 'always', invoice_creation: { enabled: 'true' } }),
+      ...(abon ? { subscription_data: { metadata: { produkt: p.id } }, payment_method_types: { 0: 'card' } } : { customer_creation: 'always' }),  // bez faktur Stripe: fakturę wystawia księgowa na żądanie (Regulamin § 10)
       ...(email ? { customer_email: email } : {}),
     };
     // Klient z wcześniejszego zakupu: ta sama karta i dane, jeden portal
