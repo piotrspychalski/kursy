@@ -265,6 +265,12 @@ body.tryb-lekcji footer.stopka { max-width: none; margin: 0 0 0 var(--side); bor
   body.tryb-lekcji .lekcja { padding-bottom: 32px; }
   body.tryb-lekcji footer.stopka { margin: 0; border-left: 0; padding: 16px 16px calc(84px + env(safe-area-inset-bottom)); }
 }
+/* Znacznik ukończenia pod lekcją: pojawia się sam po zaliczeniu, z linkiem „cofnij” */
+.ukonczona { display: inline-flex; align-items: center; gap: 10px; margin: 0; min-height: 44px; font: 600 15px var(--sans); color: var(--ink); }
+.ukonczona[hidden] { display: none; }
+.ukonczona .znak { width: 18px; height: 18px; margin: 0; position: relative; }
+.ukonczona .znak::after { content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ukonczona .link { font: 400 13px var(--sans); color: var(--muted); }
 </style>
 </head>
 <body>
