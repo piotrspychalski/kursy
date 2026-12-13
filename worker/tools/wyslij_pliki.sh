@@ -7,7 +7,7 @@ set -e
 cd "$(dirname "$0")/.."
 node tools/tresc.cjs
 GDZIE="${1:---remote}"
-PACZKA="$(mktemp -t kursy-pliki)"
+PACZKA="$(mktemp "${TMPDIR:-/tmp}/kursy-pliki.XXXXXX")"
 node -e '
 const fs = require("fs");
 const wiersze = fs.readFileSync("src/pliki.txt", "utf8").split("\n").filter(Boolean).map(w => w.split("\t"));
