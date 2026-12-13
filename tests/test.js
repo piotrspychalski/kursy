@@ -85,6 +85,15 @@ for (const k of KATALOG.kursy) {
   const K = JSON.parse(fs.readFileSync(path.join(P, 'ok/kursy/index.html'), 'utf8').match(/const KATALOG = (.*);\n/)[1]);
   ok(K.kursy.find(k => k.slug === 'test-platny').platny === true && K.produkty['test-platny'].cena === 9900, 'płatny: cena i oznaczenie w katalogu');
   ok(!JSON.stringify(K).includes('price_test') && !JSON.stringify(K).includes('sekret'), 'płatny: do katalogu tylko nazwa, cena i waluta');
+  ok(K.kursy.find(k => k.slug === 'test-platny').dostep === 'platny', 'płatny: dostep = platny');
+  // Ten sam kurs jako darmowy po zalogowaniu: treść dalej tylko u workera, bez ceny
+  buduj({ logowanie: ['test-platny'], podglad: { 'test-platny': [wolna] } }, 'login');
+  const KL = JSON.parse(fs.readFileSync(path.join(P, 'login/kursy/index.html'), 'utf8').match(/const KATALOG = (.*);\n/)[1]);
+  const kl = KL.kursy.find(k => k.slug === 'test-platny'), sl = fs.readFileSync(path.join(P, 'login/kursy/k/test-platny.js'), 'utf8');
+  const dl = JSON.parse(sl.slice('KURSY.dodaj('.length, -3)).chapters.flatMap(ch => ch.lessons);
+  ok(kl.dostep === 'logowanie' && !kl.platny, 'logowanie: dostep = logowanie, bez „platny”');
+  ok(dl.filter(l => l.id !== wolna).every(l => l.platna && !l.html && !l.quiz), 'logowanie: lekcje spoza podglądu bez treści');
+  ok(pada({ platne: ['test-platny'], logowanie: ['test-platny'] }, 'oba'), 'kurs naraz płatny i za logowaniem zatrzymuje budowę');
   // Bezpieczniki: kurs z prywatnego repo bez opłaty, płatny kurs z publicznego repo, literówka
   ok(pada({}, 'bez-oplaty'), 'płatny: kurs z kursy-tresc spoza „platne” zatrzymuje budowę');
   ok(pada({ ...produkty, platne: ['test-platny', 'ebm-001'] }, 'publiczny-platny'), 'płatny: płatny kurs z publicznego content/ zatrzymuje budowę');

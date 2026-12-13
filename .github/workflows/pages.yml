@@ -1,10 +1,14 @@
 # Kursy House of EBM: testy i budowa przy każdej zmianie; publikacja na GitHub Pages tylko z main.
 # Wideo nie jest w repozytorium: na stronie odtwarza się z Bunny Stream (content/<kurs>/wideo.json, content/site.json).
+# Kursy zamknięte (worker/produkty.json → platne, logowanie): ich program czyta się z prywatnego repo
+# piotrspychalski/kursy-tresc (sekret KURSY_TRESC_TOKEN, ten sam co w worker.yml). Na stronę idzie sam program
+# i lekcje podglądu; bez sekretu budowa zatrzyma się, jeśli produkty.json wymienia kurs zamknięty.
 name: Kursy — build, testy, publikacja
 on:
   push: { branches: [main] }
   pull_request:
   workflow_dispatch:
+  repository_dispatch: { types: [tresc] }   # wywołanie z kursy-tresc po zmianie treści (nowy program kursu)
 permissions: { contents: read, pages: write, id-token: write }
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'pages' }}
@@ -12,8 +16,15 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      TRESC_TOKEN: ${{ secrets.KURSY_TRESC_TOKEN }}
+      TRESC: ${{ github.workspace }}/kursy-tresc   # testy i budowa
     steps:
       - uses: actions/checkout@v4
+      - name: Program kursów zamkniętych (prywatne repo kursy-tresc)
+        if: env.TRESC_TOKEN != ''
+        uses: actions/checkout@v4
+        with: { repository: piotrspychalski/kursy-tresc, token: '${{ secrets.KURSY_TRESC_TOKEN }}', path: kursy-tresc }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Testy (treść, budowa, odtwarzacz, worker; każdy plik tests/*.js i worker/tests/*.js)
