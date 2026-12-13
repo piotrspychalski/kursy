@@ -171,7 +171,7 @@ dialog.powiekszenie .zamknij { position: fixed; top: 10px; right: 12px; width: 4
 button.link { background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font: inherit; }
 button.link:hover { color: var(--ink-2); }
 .koniec { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 36px; }
-.ukoncz { display: inline-flex; align-items: center; gap: 10px; font: 600 15px var(--sans); color: var(--ink); cursor: pointer; position: relative; }
+.ukoncz { display: inline-flex; align-items: center; gap: 10px; font: 600 15px var(--sans); color: var(--ink); cursor: pointer; position: relative; min-height: 44px; padding-right: 8px; } /* cały wiersz do kliknięcia palcem */
 .ukoncz input { position: absolute; opacity: 0; width: 18px; height: 18px; margin: 0; cursor: pointer; }
 .ukoncz .znak { width: 18px; height: 18px; margin: 0; }
 .ukoncz .znak::after { left: 5px; top: 2px; width: 4px; height: 9px; }
@@ -242,7 +242,10 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 /* Telefon w poziomie: film mieści się w wysokości ekranu nad dolnym paskiem */
 @media (max-width: 860px) and (orientation: landscape) and (max-height: 520px) {
-  .wideo { margin: 0 auto 14px; width: min(100%, calc((100vh - var(--top) - 70px) * 16 / 9)); width: min(100%, calc((100dvh - var(--top) - 70px) * 16 / 9)); }
+  /* Lekcja z filmem: zwięzły nagłówek (bez ścieżki rozdziału, tytuł w jednej linii), a film mieści się między nim a dolnym paskiem */
+  .lekcja.z-wideo .kicker { display: none; }
+  .lekcja.z-wideo h1 { font-size: 18px; margin: 0 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wideo { margin: 0 auto 14px; width: min(100%, calc((100vh - var(--top) - 104px) * 16 / 9)); width: min(100%, calc((100dvh - var(--top) - 104px) * 16 / 9)); }
 }
 
 /* Druk lekcji tekstowej: sama treść, adresy linków w nawiasach */
