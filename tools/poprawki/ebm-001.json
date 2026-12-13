@@ -151,6 +151,50 @@
   [
    "Niezależnie od trybu doktoratu, proces kończy się otworzeniem przewodu doktorskiego, złożeniem pracy do recenzji, a następnie publiczną obroną pracy.",
    "Niezależnie od trybu, postępowanie w sprawie nadania stopnia doktora obejmuje złożenie rozprawy doktorskiej, jej recenzje i publiczną obronę."
+  ],
+  [
+   "<li>Baza danych <strong>MEDLINE</strong> zawierająca artykuły z czasopism, które są w niej indeksowane<br><em>Nie wszystkie journale są indexowane w MEDLINE! Na taką indeksację trzeba \"zasłużyć\". Warto sprawdzić, czy journal do którego chcemy zgłosić artykuł jest indeksowany w MEDLINE. Jeśli nie jest, co często się zdarza przy tzw. Predator Journals, nie będzie się go dało znaleźć w PubMedzie.</em></li>",
+   "<li>Baza danych <strong>MEDLINE</strong> – opisy artykułów z czasopism wybranych do indeksowania przez NLM (U.S. National Library of Medicine), opatrzone hasłami MeSH. To największa część PubMedu.<br><em>Nie wszystkie journale są indeksowane w MEDLINE! Na taką indeksację trzeba „zasłużyć”: czasopismo przechodzi ocenę naukową i redakcyjną. Czasopisma drapieżne (predatory journals) zwykle jej nie przechodzą. Warto więc sprawdzić, czy journal, do którego chcemy zgłosić artykuł, jest indeksowany w MEDLINE (np. w katalogu NLM Catalog). Uwaga: sama obecność artykułu w PubMedzie tego nie dowodzi, bo część rekordów trafia tam inną drogą (np. przez PMC).</em></li>"
+  ],
+  [
+   "<li>PubMed Central (PMC) to archiwum zawierające publikacje pełnotekstowe z czasopism wybieranych przez NLM (U.S. National Library of Medicine)</li>",
+   "<li><strong>PubMed Central (PMC)</strong> – bezpłatne archiwum pełnych tekstów artykułów. Trafiają tam artykuły z czasopism, które przeszły ocenę NLM, oraz manuskrypty autorów, których badania sfinansowały m.in. NIH (zgodnie z polityką otwartego dostępu). Takie artykuły są w PubMedzie, nawet jeśli czasopismo nie jest indeksowane w MEDLINE.</li>"
+  ],
+  [
+   "<li>Bookshelf to baza danych zawierająca niektóre książki i rozdziały niektórych książek.</li>",
+   "<li><strong>Bookshelf</strong> – pełne teksty książek, raportów i innych dokumentów (oraz ich rozdziałów) z nauk biomedycznych.</li>"
+  ],
+  [
+   "<em>Więcej o miarach bibliometrycznych powiem w kursie EBM 201</em><br>",
+   "<em>O Impact Factor przeczytasz w lekcji „Pisma naukowe (journale)” tego kursu, a o bazach z narzędziami bibliometrycznymi (Web of Science, Scopus) – w kursie EBM 101, w lekcji „Porównanie baz i wyszukiwarek”.</em><br>"
+  ],
+  [
+   "<p><em>O grantach dostępnych dla studentów i młodych naukowców powiem w kursie EBM 201.</em></p>",
+   ""
+  ],
+  [
+   "PI (primary investigator) = kierownik",
+   "PI (principal investigator) = kierownik"
+  ],
+  [
+   "<li>W przypadku absolwentów kierunku lekarskiego trwa on 13 miesięcy, a w przypadku kierunku lekarsko-dentystycznego 12 miesięcy</li>",
+   "<li>W przypadku absolwentów kierunku lekarskiego trwa on 13 miesięcy, a w przypadku kierunku lekarsko-dentystycznego 12 miesięcy (rozporządzenie Ministra Zdrowia z 24 lutego 2023 r. w sprawie stażu podyplomowego). Na czas stażu lekarz dostaje prawo wykonywania zawodu ograniczone do okresu stażu. Stan na grudzień 2026 r.: Ministerstwo Zdrowia przygotowuje projekt skrócenia stażu (UD384), jeszcze nieuchwalony</li>"
+  ],
+  [
+   "<li>Kolejnym niezbędnym kryterium uzyskania PWZ jest zaliczenie LEKu lub LDEKu (lekarskiego/lekarsko-dentystycznego egzaminu końcowego)</li>",
+   "<li>Kolejnym niezbędnym kryterium uzyskania pełnego PWZ jest zdanie LEK lub LDEK (Lekarskiego/Lekarsko-Dentystycznego Egzaminu Końcowego)</li>"
+  ],
+  [
+   "<li>Rekrutacja na specjalizacje odbywa się na podstawie wyniku egzaminu końcowego oraz dodatkowych kryteriów (m.in. ilość i jakoś publikacji, stopnie naukowe, uprzednie zatrudnienie w docelowej jednostce)</li>",
+   "<li>Rekrutacja na specjalizacje odbywa się na podstawie wyniku LEK/LDEK oraz punktów dodatkowych (art. 16c ust. 10 ustawy o zawodach lekarza i lekarza dentysty): za stopień doktora i za publikacje w czasopismach z wykazu ministerialnego, a w trybie pozarezydenckim także za co najmniej 3-letnie zatrudnienie w jednostce akredytowanej, zgodne z kierunkiem specjalizacji</li>"
+  ],
+  [
+   "<li>Lekarzowi w trakcie życia przysługuje jedna rezydentura, wobec czego wszystkie kolejne specjalizacje (zakładając, że pierwsza była w trybie rezydenckim) musza odbyć się z trybu pozarezydenckiego. </li>",
+   "<li>Rezydenturę może odbywać tylko lekarz, który nie ma jeszcze specjalizacji I lub II stopnia ani tytułu specjalisty (art. 16ea ustawy o zawodach lekarza i lekarza dentysty), wobec czego kolejne specjalizacje odbywa się w trybie pozarezydenckim. W trakcie pierwszej rezydentury można ją raz zmienić na inną dziedzinę bez podawania przyczyny.</li>"
+  ],
+  [
+   "<li><strong>Stopień</strong> <strong>doktora</strong> <strong>nauk</strong> (medycznych, nauk o zdrowiu, prawniczych, humanistycznych i in.)</li><li><strong>Stopień</strong> <strong>doktora</strong> <strong>habilitowanego</strong> <strong>nauk</strong> <strong>medycznych</strong> - tzw. samodzielny pracownik nauki</li>",
+   "<li><strong>Stopień doktora</strong> – od 2018 r. nadawany w dziedzinie nauki i dyscyplinie naukowej (art. 177 ust. 2 Prawa o szkolnictwie wyższym i nauce), np. doktor w dziedzinie nauk medycznych i nauk o zdrowiu w dyscyplinie nauki medyczne. Potocznie i w części przepisów nadal mówi się „doktor nauk medycznych” (dr n. med.)</li><li><strong>Stopień doktora habilitowanego</strong> (np. w dyscyplinie nauki medyczne) – tzw. samodzielny pracownik nauki</li>"
   ]
  ],
  "ukryj": [
@@ -159,10 +203,11 @@
  "quiz": {
   "08-01": {
    "3": {
-    "why": "<p>PubMed jest bezpłatną wyszukiwarką prowadzoną przez NLM (amerykańską National Library of Medicine). Przeszukuje bazę MEDLINE, archiwum PubMed Central i Bookshelf. Pełne teksty bywają dostępne w PMC albo u wydawcy.</p><p>Pamiętaj! Nie każdy journal jest indeksowany w PubMedzie! Przed decyzją o publikacji warto sprawdzić, czy Twój artykuł znajdzie się w PubMedzie.</p>"
+    "why": "<p>PubMed jest bezpłatną wyszukiwarką prowadzoną przez NLM (amerykańską National Library of Medicine). Przeszukuje bazę MEDLINE, archiwum PubMed Central i Bookshelf, więc znajdziesz w nim także artykuły z czasopism spoza MEDLINE, jeśli trafiły do PMC. Pełne teksty bywają dostępne w PMC albo u wydawcy.</p><p>Pamiętaj! Nie każdy journal jest indeksowany w PubMedzie! Przed decyzją o publikacji warto sprawdzić, czy journal jest indeksowany w MEDLINE.</p>"
    },
    "4": {
-    "why": "<p>Doktor i doktor habilitowany to stopnie naukowe. Tytuł naukowy jest jeden: profesor, nadaje go Prezydent RP. Tytuł zawodowy (np. lekarz, magister, licencjat) uzyskuje się po ukończeniu studiów.</p>"
+    "why": "<p>Doktor i doktor habilitowany to stopnie naukowe. Od 2018 r. nadaje się je w dziedzinie i dyscyplinie nauki (np. doktor w dziedzinie nauk medycznych i nauk o zdrowiu w dyscyplinie nauki medyczne); potocznie mówi się „doktor nauk medycznych”. Tytuł naukowy jest jeden: profesor, nadaje go Prezydent RP. Tytuł zawodowy (np. lekarz, magister, licencjat) uzyskuje się po ukończeniu studiów.</p>",
+    "prompt": "<p>Doktor (np. w dziedzinie nauk medycznych i nauk o zdrowiu) to:</p>"
    },
    "5": {
     "why": "<p>Podstawą dorobku są publikacje. Najwyżej ceni się prace oryginalne, czyli opisy własnych badań; prace przeglądowe podsumowują wyniki innych. Czasopisma z Impact Factor uchodzą za bardziej prestiżowe niż te, które mają tylko punkty z wykazu ministerialnego. Wystąpienia zjazdowe też się liczą, ale mniej.</p>"
