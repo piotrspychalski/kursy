@@ -154,7 +154,6 @@ for (const [src, dst] of strony) {
   fs.mkdirSync(path.dirname(path.join(DIST, dst)), { recursive: true });
   fs.writeFileSync(path.join(DIST, dst), h);
 }
-// Pliki dla wyszukiwarek i LLM (robots.txt, sitemap.xml, llms.txt) z src/publiczne/ trafiają do katalogu głównego bez zmian.
-for (const f of fs.existsSync(path.join(R, 'src/publiczne')) ? fs.readdirSync(path.join(R, 'src/publiczne')) : [])
-  fs.copyFileSync(path.join(R, 'src/publiczne', f), path.join(DIST, f));
+// Pliki z src/publiczne/ (robots.txt, sitemap.xml, llms.txt, umowa/*.pdf) trafiają do katalogu głównego bez zmian.
+if (fs.existsSync(path.join(R, 'src/publiczne'))) fs.cpSync(path.join(R, 'src/publiczne'), DIST, { recursive: true });
 console.log(`dist/kursy/index.html ${Math.round(html.length / 1024)} KB · kursy: ${catalog.map(c => `${c.slug} (${c.lessons} lekcji)`).join(', ')} · wideo lokalne: ${localVideos}`);

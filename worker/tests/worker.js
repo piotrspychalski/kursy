@@ -331,7 +331,7 @@ test('pakiet 12 miesięcy: jednorazowy, kolejny przedłuża, po terminie brak do
 });
 
 test('potwierdzenie zakupu e-mailem: raz, z oświadczeniem o 14 dniach', async () => {
-  const env = srodowisko({ RESEND: { get: async () => 're_ze_store' }, SPRZEDAWCA: 'Firma Testowa' });
+  const env = srodowisko({ RESEND: { get: async () => 're_ze_store' }, SPRZEDAWCA: 'Firma Testowa', REGULAMIN_PDF: 'https://example.com/r.pdf', FORMULARZ_PDF: 'https://example.com/f.pdf' });
   const ses = sesjaCheckout({ id: 'cs_test_m', amount_total: 9900, currency: 'pln', metadata: { produkt: 'kurs:test-platny', zgoda_14dni: new Date().toISOString() } });
   stripeOdp['checkout/sessions/cs_test_m'] = ses;
   zadania = [];
@@ -342,6 +342,7 @@ test('potwierdzenie zakupu e-mailem: raz, z oświadczeniem o 14 dniach', async (
   assert.equal(maile.length, 1, 'jeden e-mail mimo powrotu z kasy i webhooka');
   assert.equal(zadania.find(z => z.u.includes('resend')).o.headers.Authorization, 'Bearer re_ze_store', 'klucz z Secrets Store');
   assert.equal(maile[0].subject, 'Potwierdzenie zakupu: Kurs testowy');
+  assert.deepEqual(maile[0].attachments.map(x => x.filename), ['Regulamin-House-of-EBM.pdf', 'Formularz-odstapienia-od-umowy.pdf'], 'Regulamin i formularz w PDF');
   assert.match(maile[0].text, /99,00 zł/);
   assert.match(maile[0].text, /przed upływem 14 dni na odstąpienie od umowy/);
   assert.match(maile[0].text, /tracisz wtedy prawo odstąpienia/);

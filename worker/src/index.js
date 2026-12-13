@@ -231,13 +231,19 @@ export function trescPotwierdzenia(env, z) {
     `Sprzedawca: ${sprzedawca}`,
     'Kontakt: info@houseofebm.com',
   ];
-  return { subject: `Potwierdzenie zakupu: ${z.nazwa}`, text: linie.filter(x => x !== null).join('\n').replace(/\n{3,}/g, '\n\n') };
+  return { subject: `Potwierdzenie zakupu: ${z.nazwa}`, text: linie.filter(x => x !== null).join('\n').replace(/\n{3,}/g, '\n\n'), zalaczniki: zalacznikiUmowy(env) };
+}
+// Trwały nośnik: Regulamin w wersji z dnia zakupu i wzór formularza odstąpienia jako PDF (Resend pobiera je z adresu).
+// Nowa wersja Regulaminu = nowy plik (stary zostaje pod swoim adresem) i nowy adres w wrangler.toml.
+export function zalacznikiUmowy(env) {
+  return [['Regulamin-House-of-EBM.pdf', env.REGULAMIN_PDF], ['Formularz-odstapienia-od-umowy.pdf', env.FORMULARZ_PDF]]
+    .filter(([, url]) => url).map(([filename, path]) => ({ filename, path }));
 }
 async function potwierdzenieZakupu(env, email, z) {
   const m = trescPotwierdzenia(env, z);
   const klucz = await kluczResend(env);
   if (!klucz) { console.log('potwierdzenie zakupu (brak klucza Resend):', email, m.subject); return; }
-  await mail(env, klucz, email, m.subject, m.text);
+  await mail(env, klucz, email, m.subject, m.text, null, m.zalaczniki);
 }
 // Klucz Resend: sekret Workera RESEND_KEY (tekst, też .dev.vars) albo powiązanie RESEND z Cloudflare Secrets Store (.get())
 async function kluczResend(env) {
@@ -247,11 +253,11 @@ async function kluczResend(env) {
   }
   return null;
 }
-async function mail(env, klucz, do_, subject, text, html) {
+async function mail(env, klucz, do_, subject, text, html, zalaczniki) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${klucz}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.MAIL_OD || 'House of EBM <kursy@houseofebm.com>', to: [do_], reply_to: 'info@houseofebm.com', subject, text, ...(html ? { html } : {}) }),
+    body: JSON.stringify({ from: env.MAIL_OD || 'House of EBM <kursy@houseofebm.com>', to: [do_], reply_to: 'info@houseofebm.com', subject, text, ...(html ? { html } : {}), ...(zalaczniki && zalaczniki.length ? { attachments: zalaczniki } : {}) }),
   });
   if (!r.ok) { console.error('resend', r.status, await r.text()); throw new Blad(502, 'mail'); }
 }
