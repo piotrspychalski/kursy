@@ -1,0 +1,7 @@
+# Skopiuj do .dev.vars (nie trafia do gita) i uzupełnij KLUCZAMI TESTOWYMI Stripe (sk_test_…, whsec_… z `stripe listen`)
+DEV=1
+SEKRET=lokalny-sekret-do-podpisow-zmien-mnie
+STRIPE_KEY=sk_test_...
+STRIPE_WHSEC=whsec_...
+RESEND_KEY=
+BUNNY_TOKEN_KEY=

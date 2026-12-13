@@ -1,0 +1,40 @@
+# Worker „kursy-dostep” (logowanie, Stripe, płatna treść): testy przy każdej zmianie w worker/, wdrożenie z main.
+# Płatna treść jest w prywatnym repo piotrspychalski/kursy-tresc; bez sekretów wdrożenie jest pomijane (same testy).
+# Sekrety repo: CLOUDFLARE_API_TOKEN (Workers Scripts:Edit, Workers KV Storage:Edit), CLOUDFLARE_ACCOUNT_ID,
+#               KURSY_TRESC_TOKEN (fine-grained, tylko odczyt Contents z kursy-tresc).
+# Sekrety Workera (SEKRET, STRIPE_KEY, STRIPE_WHSEC, RESEND_KEY, BUNNY_TOKEN_KEY) ustawia się raz: wrangler secret put.
+name: Worker — logowanie i płatności
+on:
+  push: { branches: [main], paths: ['worker/**', '.github/workflows/worker.yml'] }
+  pull_request: { paths: ['worker/**', '.github/workflows/worker.yml'] }
+  workflow_dispatch:
+  repository_dispatch: { types: [tresc] }   # wywołanie z kursy-tresc po zmianie treści
+permissions: { contents: read }
+concurrency: { group: worker, cancel-in-progress: false }
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TRESC_TOKEN: ${{ secrets.KURSY_TRESC_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Testy Workera
+        run: node worker/tests/worker.js
+      - name: Treść płatna (prywatne repo kursy-tresc)
+        if: github.event_name != 'pull_request' && env.CF_TOKEN != '' && env.TRESC_TOKEN != ''
+        uses: actions/checkout@v4
+        with: { repository: piotrspychalski/kursy-tresc, token: '${{ secrets.KURSY_TRESC_TOKEN }}', path: kursy-tresc }
+      - name: Wdrożenie i pliki płatnych lekcji (KV)
+        if: github.event_name != 'pull_request' && env.CF_TOKEN != '' && env.TRESC_TOKEN != ''
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TRESC: ${{ github.workspace }}/kursy-tresc
+        run: |
+          node tools/tresc.cjs
+          npx --yes wrangler@4 deploy
+          sh tools/wyslij_pliki.sh --remote

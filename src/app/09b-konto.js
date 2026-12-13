@@ -1,0 +1,280 @@
+// Konto i płatności (Worker „kursy-dostep”, KATALOG.api): logowanie linkiem z e-maila albo przez Google (zgody na
+// newsletter i informacje handlowe osobno, niezaznaczone), kursy darmowe po zalogowaniu, zakup w Stripe Checkout
+// (kurs, pakiet wszystkich kursów) po żądaniu dostępu przed upływem 14 dni, dociąganie zamkniętej treści.
+// Haki odtwarzacza: KONTO.blokada(el, k, l) w zablokowanej lekcji, KURSY.wez (dociąga treść), trasa() po zmianie konta.
+// Sesja (podpisany token) w localStorage; postęp nauki dalej tylko w przeglądarce.
+const KONTO = (() => {
+  const API = KATALOG.api || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : null);
+  const KLUCZ = 'hoebm-kursy:konto';
+  const zl = (gr, waluta) => `${(gr / 100).toLocaleString('pl-PL', { minimumFractionDigits: gr % 100 ? 2 : 0, maximumFractionDigits: 2 })} ${!waluta || waluta === 'pln' ? 'zł' : waluta.toUpperCase()}`;
+  const OKRES = { month: 'mies.', year: 'rok' };
+  const BLEDY = { za_duzo: 'Wysłaliśmy już kilka linków. Sprawdź skrzynkę (także spam) albo spróbuj za godzinę.', zly_email: 'Sprawdź adres e-mail.',
+    link_niewazny: 'Link logowania wygasł albo był już nieważny. Poproś o nowy.', google: 'Nie udało się zalogować przez Google.',
+    brak_zgody_14: 'Zaznacz pole o rozpoczęciu dostępu przed upływem 14 dni.', nieoplacone: 'Płatność nie została jeszcze potwierdzona. Jeśli pieniądze zeszły z konta, odśwież stronę za minutę.', stara_sesja: 'Zaloguj się adresem e-mail użytym przy zakupie.' };
+
+  let stan = (() => { try { return JSON.parse(localStorage.getItem(KLUCZ)); } catch (e) { return null; } })();
+  const zapisz = s => { stan = s; try { s ? localStorage.setItem(KLUCZ, JSON.stringify(s)) : localStorage.removeItem(KLUCZ); } catch (e) { /* tryb prywatny */ } pokazKonto(); };
+  let cennik = null;
+
+  async function api(metoda, sciezka, cialo) {
+    const h = { 'Content-Type': 'application/json' };
+    if (stan && stan.sesja) h.Authorization = 'Bearer ' + stan.sesja;
+    let r;
+    try { r = await fetch(API + sciezka, { method: metoda, headers: h, body: cialo ? JSON.stringify(cialo) : undefined }); }
+    catch (e) { return { status: 0, d: { blad: 'siec' } }; }
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401 && stan && /^\/api\/(ja|tresc|konto)/.test(sciezka)) zapisz(null); // sesja wygasła
+    return { status: r.status, d };
+  }
+  const wroc = () => ({ wroc: location.origin + location.pathname, hash: location.hash || '#/' });
+  const komunikat = d => BLEDY[d && d.blad] || 'Coś poszło nie tak. Spróbuj ponownie albo napisz na info@houseofebm.com.';
+
+  // Dostęp do kursu (KATALOG.kursy[i].dostep): brak = publiczny, „logowanie” = darmowy po zalogowaniu, „platny” = zakup
+  const rodzajDostepu = slug => { const k = KATALOG.kursy.find(x => x.slug === slug) || {}; return k.dostep || (k.platny ? 'platny' : null); };
+  const platny = slug => rodzajDostepu(slug) === 'platny';
+  const zamkniety = slug => !!rodzajDostepu(slug);
+  const maDostep = slug => !zamkniety(slug) || !!(stan && (stan.kursy || []).includes(slug));
+  const pobierzCennik = () => cennik || (cennik = API ? api('GET', '/api/produkty').then(r => r.status === 200 ? r.d : null) : Promise.resolve(null));
+
+  // Płatna treść: dopisywana do tych samych obiektów lekcji (KURSY.dane trzyma kurs w pamięci); podpisy filmów i obrazków ważne 6 h
+  async function dociagnij(k) {
+    if (!API || !stan || !zamkniety(k.slug) || !maDostep(k.slug) || (k._tresc || 0) > Date.now() / 1000 + 600) return k;
+    const { status, d } = await api('GET', `/api/tresc/${encodeURIComponent(k.slug)}`);
+    if (status !== 200) return k;
+    for (const l of k.lekcje) if (d.lekcje[l.id]) Object.assign(l, d.lekcje[l.id]);
+    k.media = { ...(k.media || {}), ...d.media };
+    k._tresc = d.wygasa;
+    return k;
+  }
+  const wez = KURSY.wez.bind(KURSY);
+  KURSY.wez = slug => wez(slug).then(k => dociagnij(k).catch(() => k));
+
+  async function kup(produkt, przycisk, zgoda) {
+    if (!zgoda.checked) { zgoda.closest('.k-zgoda').classList.add('brak'); zgoda.focus(); return; }
+    if (przycisk) { przycisk.disabled = true; przycisk.dataset.tekst = przycisk.innerHTML; przycisk.textContent = 'Przechodzę do płatności…'; }
+    const { status, d } = await api('POST', '/api/kup', { produkt, zgoda14: true, ...wroc() });
+    if (status === 200 && d.url) { location.href = d.url; return; }
+    if (przycisk) { przycisk.disabled = false; przycisk.innerHTML = przycisk.dataset.tekst; }
+    alert(komunikat(d));
+  }
+
+  // Oferta: kurs (bezterminowo), wszystkie kursy (pakiet, np. 12 miesięcy), ewentualnie abonament. Ceny z Workera,
+  // cena kursu od razu z KATALOG. Przed kasą wymagane wyraźne żądanie dostępu przed upływem 14 dni (treść cyfrowa).
+  function oferta(el, slug) {
+    const p = (KATALOG.produkty || {})[slug];
+    const rysuj = c => {
+      const lista = c ? c.produkty : p ? [{ id: `kurs:${slug}`, rodzaj: 'kurs', kurs: slug, nazwa: p.nazwa, cena: p.cena, waluta: p.waluta }] : [];
+      const kurs = lista.find(x => x.rodzaj === 'kurs' && x.kurs === slug), pakiet = lista.find(x => x.rodzaj === 'pakiet');
+      const abo = lista.filter(x => x.rodzaj === 'abonament').sort((a, b) => a.cena - b.cena);
+      el.innerHTML = (kurs ? `<button type="button" class="btn" data-kup="${esc(kurs.id)}">Kup kurs<small>${zl(kurs.cena, kurs.waluta)} · dostęp bez limitu czasu</small></button>` : '') +
+        (pakiet ? `<button type="button" class="btn jasny" data-kup="${esc(pakiet.id)}">Wszystkie kursy${pakiet.dni ? ` na ${pakiet.dni >= 360 ? `${Math.round(pakiet.dni / 365) * 12} miesięcy` : `${pakiet.dni} dni`}` : ''}<small>${zl(pakiet.cena, pakiet.waluta)} jednorazowo${pakiet.dni ? ', bez odnawiania' : ''}</small></button>` : '') +
+        abo.map(a => `<button type="button" class="btn jasny" data-kup="${esc(a.id)}">Abonament<small>${zl(a.cena, a.waluta)} / ${OKRES[a.interwal] || a.interwal} · wszystkie kursy</small></button>`).join('') +
+        `<label class="k-zgoda"><input type="checkbox"><span>Żądam rozpoczęcia dostępu do kursu przed upływem 14 dni od zawarcia umowy i przyjmuję do wiadomości, że z chwilą rozpoczęcia dostępu tracę prawo odstąpienia od umowy.</span></label>`;
+      const zgoda = $('.k-zgoda input', el);
+      zgoda.addEventListener('change', () => zgoda.closest('.k-zgoda').classList.toggle('brak', false));
+      $$('[data-kup]', el).forEach(b => b.addEventListener('click', () => kup(b.dataset.kup, b, zgoda)));
+    };
+    rysuj(null);
+    pobierzCennik().then(c => { if (c && el.isConnected) rysuj(c); });
+  }
+
+  // Formularz logowania: e-mail (link) i przycisk Google
+  function logowanie(el, poZalogowaniu) {
+    el.innerHTML = `<form class="k-login" novalidate>
+        <label for="kEmail">Adres e-mail użyty przy zakupie</label>
+        <div class="k-wiersz"><input id="kEmail" type="email" autocomplete="email" inputmode="email" required placeholder="imie@przyklad.pl">
+        <button class="btn jasny" type="submit">Wyślij link</button></div>
+        <label class="k-pole"><input type="checkbox" name="newsletter"><span>Chcę dostawać newsletter House of EBM (nowe kursy, materiały). Nieobowiązkowe.</span></label>
+        <label class="k-pole"><input type="checkbox" name="marketing"><span>Zgadzam się na informacje handlowe od House of EBM na podany e-mail. Nieobowiązkowe.</span></label>
+        <p class="k-info" role="status" hidden></p>
+      </form><div class="k-google" hidden><span>albo</span><div class="k-gbtn"></div></div>`;
+    const f = $('form', el), info = $('.k-info', el);
+    const zgody = () => ({ newsletter: f.newsletter.checked, marketing: f.marketing.checked });
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      const email = $('#kEmail', el).value.trim(), b = $('button', f);
+      b.disabled = true;
+      const { status, d } = await api('POST', '/api/zaloguj', { email, zgody: zgody(), ...wroc() });
+      b.disabled = false; info.hidden = false;
+      info.innerHTML = status === 200
+        ? `Wysłaliśmy link logowania na <b>${esc(email)}</b>. Kliknij go w ciągu 20 minut, najlepiej w tej przeglądarce.${d.link ? ` <br><small>Tryb testowy: <a href="${esc(d.link)}">otwórz link</a></small>` : ''}`
+        : esc(komunikat(d));
+    });
+    pobierzCennik().then(c => {
+      if (!c || !c.google || !el.isConnected) return;
+      const g = $('.k-google', el);
+      google(() => {
+        g.hidden = false;
+        window.google.accounts.id.initialize({ client_id: c.google, ux_mode: 'popup', callback: async r => {
+          const { status, d } = await api('POST', '/api/zaloguj/google', { credential: r.credential, zgody: zgody() });
+          if (status === 200) { zapisz(d); if (poZalogowaniu) poZalogowaniu(); trasa(); } else { info.hidden = false; info.textContent = komunikat(d); }
+        } });
+        window.google.accounts.id.renderButton($('.k-gbtn', g), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'pl', width: 260 });
+      });
+    });
+  }
+  let gis = null;
+  function google(gotowe) {
+    if (window.google && window.google.accounts) return gotowe();
+    if (!gis) gis = new Promise(ok => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = ok; document.head.appendChild(s); });
+    gis.then(gotowe);
+  }
+
+  // Zablokowana lekcja (hak z lekcja()): oferta i logowanie
+  function blokada(el, k, l) {
+    if (!API) { el.insertAdjacentHTML('beforeend', `<p>${rodzajDostepu(k.slug) === 'logowanie' ? 'Logowanie' : 'Zakup kursów'} uruchamiamy wkrótce. Pytania: <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>.</p>`); return; }
+    if (maDostep(k.slug)) {
+      el.insertAdjacentHTML('beforeend', `<p>Masz dostęp do tego kursu, ale nie udało się wczytać lekcji. <button type="button" class="link" id="kPonow">Spróbuj ponownie</button></p>`);
+      $('#kPonow', el).addEventListener('click', () => { k._tresc = 0; trasa(); });
+      return;
+    }
+    if (rodzajDostepu(k.slug) === 'logowanie') {
+      el.insertAdjacentHTML('beforeend', `<h2 class="k-h">Zaloguj się, kurs jest bezpłatny</h2><div id="kLogin"></div>`);
+      logowanie($('#kLogin', el));
+      return;
+    }
+    el.insertAdjacentHTML('beforeend', `<div class="k-oferta" id="kOferta"></div>${stan
+      ? `<p class="k-meta">Zalogowano jako <b>${esc(stan.email)}</b>, bez dostępu do tego kursu. <button type="button" class="link" id="kWyloguj">Wyloguj</button></p>`
+      : `<h2 class="k-h">Masz już dostęp?</h2><div id="kLogin"></div>`}`);
+    oferta($('#kOferta', el), k.slug);
+    if (stan) $('#kWyloguj', el).addEventListener('click', () => { zapisz(null); trasa(); });
+    else logowanie($('#kLogin', el));
+  }
+
+  // Strona kursu: ramka „Kup kurs” nad programem, gdy kurs płatny i brak dostępu
+  const stronaKursuBez = stronaKursu;
+  stronaKursu = function (k) {
+    stronaKursuBez(k);
+    if (!API || !zamkniety(k.slug) || maDostep(k.slug)) return;
+    const wolne = k.lekcje.filter(l => !l.platna).length;
+    const box = document.createElement('section');
+    box.className = 'k-zakup';
+    const cel = $('.start', app);
+    if (!platny(k.slug)) {
+      box.innerHTML = `<h2>Kurs bezpłatny po zalogowaniu</h2><p>Bez logowania dostępny jest program i ${lekcjiSlownie(wolne)} z podglądem. Po zalogowaniu otworzą się wszystkie lekcje. Bez haseł: link na e-mail albo konto Google.</p>
+        <p><button type="button" class="btn" data-konto>Zaloguj się</button></p>`;
+      cel ? cel.after(box) : app.firstElementChild.appendChild(box);
+      $('[data-konto]', box).addEventListener('click', otworzKonto);
+      return;
+    }
+    box.innerHTML = `<h2>Pełna wersja kursu</h2><p>Bez zakupu dostępny jest program i ${lekcjiSlownie(wolne)} z podglądem. Zakup odblokowuje wszystkie lekcje, filmy i quiz.</p>
+      <div class="k-oferta"></div><p class="k-meta">${stan ? `Zalogowano jako <b>${esc(stan.email)}</b>.` : `Masz już dostęp? <button type="button" class="link" data-konto>Zaloguj się</button>`}</p>`;
+    cel ? cel.after(box) : app.firstElementChild.appendChild(box);
+    oferta($('.k-oferta', box), k.slug);
+    const z = $('[data-konto]', box);
+    if (z) z.addEventListener('click', otworzKonto);
+  };
+
+  // Konto w nagłówku: „Zaloguj” albo e-mail; okno z logowaniem albo dostępem, portalem Stripe i wylogowaniem
+  function pokazKonto() {
+    const h = $('header.top');
+    if (!h || !API) return;
+    let b = $('#kontoBtn', h);
+    if (!b) { b = document.createElement('button'); b.type = 'button'; b.id = 'kontoBtn'; b.className = 'link k-btn'; b.setAttribute('aria-haspopup', 'dialog'); b.addEventListener('click', otworzKonto); h.appendChild(b); }
+    b.textContent = stan ? stan.email : 'Zaloguj się';
+    b.title = stan ? 'Twoje konto' : 'Zaloguj się, żeby otworzyć kupione kursy';
+  }
+  function otworzKonto() {
+    let d = $('#kontoOkno');
+    if (!d) {
+      d = document.createElement('dialog'); d.id = 'kontoOkno'; d.className = 'k-okno'; d.setAttribute('aria-labelledby', 'kontoTytul');
+      d.addEventListener('click', e => { if (e.target === d) d.close(); });
+      document.body.appendChild(d);
+    }
+    const tytul = kursy => kursy.map(s => (KATALOG.kursy.find(x => x.slug === s) || { title: s }).title);
+    d.innerHTML = `<form method="dialog"><button class="zamknij" aria-label="Zamknij">✕</button></form><h2 id="kontoTytul">${stan ? 'Twoje konto' : 'Zaloguj się'}</h2><div class="k-tresc"></div>`;
+    const t = $('.k-tresc', d);
+    if (!stan) {
+      t.innerHTML = `<p>Bez haseł: dostaniesz link na e-mail użyty przy zakupie albo zalogujesz się przez Google z tym samym adresem.</p><div></div>`;
+      logowanie(t.lastElementChild, () => d.close());
+    } else {
+      const a = stan.abonament, w = stan.wszystkie && stan.wszystkie.aktywny ? stan.wszystkie : null;
+      const dostep = w ? [`Wszystkie kursy ${w.do ? `do ${new Date(w.do * 1000).toLocaleDateString('pl-PL')}` : '(bez limitu czasu)'}`] : tytul(stan.kursy || []);
+      const z = stan.zgody || {};
+      t.innerHTML = `<p><b>${esc(stan.email)}</b></p>
+        ${a ? `<p>Abonament: ${a.aktywny ? `aktywny${a.do ? `, opłacony do ${new Date(a.do * 1000).toLocaleDateString('pl-PL')}` : ''}` : 'nieaktywny'}</p>` : ''}
+        <p>${dostep.length ? `Dostęp: ${dostep.map(esc).join(', ')}.` : 'Na tym adresie nie ma jeszcze kupionych kursów.'}</p>
+        <fieldset class="k-zgody"><legend>Zgody (nieobowiązkowe, możesz je zmienić w każdej chwili)</legend>
+          <label class="k-pole"><input type="checkbox" name="newsletter"${z.newsletter ? ' checked' : ''}><span>Newsletter House of EBM</span></label>
+          <label class="k-pole"><input type="checkbox" name="marketing"${z.marketing ? ' checked' : ''}><span>Informacje handlowe na e-mail</span></label>
+          <span class="k-meta" id="kZgodyInfo" role="status"></span></fieldset>
+        <p class="k-akcje">${stan.portal ? `<button type="button" class="btn jasny" id="kPortal">Płatności i faktury</button>` : ''}<button type="button" class="link" id="kWyl">Wyloguj</button></p>`;
+      $('#kWyl', t).addEventListener('click', () => { zapisz(null); d.close(); trasa(); });
+      $$('.k-zgody input', t).forEach(i => i.addEventListener('change', async () => {
+        const info = $('#kZgodyInfo', t);
+        const { status, d: r } = await api('POST', '/api/konto/zgody', { [i.name]: i.checked });
+        if (status === 200) { zapisz({ ...stan, ...r }); info.textContent = 'Zapisano.'; } else { i.checked = !i.checked; info.textContent = komunikat(r); }
+      }));
+      const p = $('#kPortal', t);
+      if (p) p.addEventListener('click', async () => {
+        p.disabled = true;
+        const { status, d: r } = await api('POST', '/api/konto/portal', wroc());
+        if (status === 200 && r.url) location.href = r.url; else { p.disabled = false; alert(komunikat(r)); }
+      });
+    }
+    d.showModal();
+  }
+
+  function pasek(tekst) {
+    const p = document.createElement('p');
+    p.className = 'k-pasek'; p.setAttribute('role', 'status'); p.textContent = tekst;
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 7000);
+  }
+
+  // Powrót z linku logowania (?zaloguj=…) albo z Stripe Checkout (?kupiono=…): adres bez parametrów, potem przerysowanie
+  async function start() {
+    pokazKonto();
+    if (!API) return;
+    const q = new URLSearchParams(location.search), t = q.get('zaloguj'), s = q.get('kupiono');
+    if (t || s) history.replaceState(null, '', location.pathname + location.hash);
+    if (t) {
+      const { status, d } = await api('POST', '/api/zaloguj/link', { t });
+      if (status === 200) { zapisz(d); pasek(`Zalogowano: ${d.email}`); } else pasek(komunikat(d));
+      return trasa();
+    }
+    if (s) {
+      const { status, d } = await api('POST', '/api/kupiono', { s });
+      if (status === 200) { zapisz(d); pasek('Dziękujemy! Zakup potwierdzony, kurs jest odblokowany. Potwierdzenie przyjdzie e-mailem.'); }
+      else pasek(komunikat(d));
+      return trasa();
+    }
+    if (stan) { // odśwież uprawnienia (np. po odnowieniu albo anulowaniu abonamentu)
+      const { status, d } = await api('GET', '/api/ja');
+      if (status === 200) { const przed = JSON.stringify([stan.kursy, stan.wszystkie, stan.abonament]); zapisz({ ...stan, ...d }); if (przed !== JSON.stringify([d.kursy, d.wszystkie, d.abonament])) trasa(); }
+    }
+  }
+
+  // Bez prawdziwego DOM (testy odtwarzacza w Node) moduł tylko się definiuje
+  if (typeof document.createElement !== 'function') return { blokada, otworz: otworzKonto, api, stan: () => stan, maDostep };
+  const css = document.createElement('style');
+  css.textContent = `
+  .k-btn{margin-left:auto;font:500 13px/1 var(--sans);color:var(--ink);white-space:nowrap;max-width:40vw;overflow:hidden;text-overflow:ellipsis}
+  .k-oferta{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+  .k-oferta .btn{text-align:left}
+  .k-zakup{border:1px solid var(--hair);background:var(--sheet);padding:18px 20px;margin:22px 0}
+  .k-zakup h2{margin-top:0}
+  .k-meta{font-size:14px;color:var(--muted)}
+  .k-h{font-size:17px;margin:22px 0 6px}
+  .k-login label{display:block;font-size:14px;color:var(--muted);margin-bottom:6px}
+  .k-wiersz{display:flex;gap:8px;flex-wrap:wrap}
+  .k-wiersz input{flex:1 1 220px;font:16px var(--sans);padding:9px 11px;border:1px solid var(--hair);background:#fff;color:var(--ink-2)}
+  .k-wiersz input:focus{outline:2px solid var(--ink);outline-offset:1px}
+  .k-info{font-size:14px;margin-top:10px}
+  .k-google{margin-top:14px}.k-google>span{display:block;font-size:13px;color:var(--muted);margin-bottom:8px}
+  .k-okno{max-width:460px;width:calc(100% - 32px);border:1px solid var(--hair);background:var(--paper);color:var(--ink-2);padding:22px 24px}
+  .k-okno::backdrop{background:rgba(27,25,40,.35)}
+  .k-okno h2{margin-top:0}
+  .k-okno .zamknij{position:absolute;right:12px;top:10px;background:none;border:0;font-size:18px;cursor:pointer;color:var(--muted)}
+  .k-akcje{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  .k-zgoda,.k-pole{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.45;color:var(--ink-2);margin:8px 0;flex-basis:100%;cursor:pointer}
+  .k-zgoda input,.k-pole input{margin-top:3px;flex:none}
+  .k-zgoda.brak span{color:var(--blood)}
+  .k-zgody{border:0;padding:0;margin:14px 0}.k-zgody legend{font-size:13px;color:var(--muted);padding:0;margin-bottom:4px}
+  .k-pasek{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink-2);color:#fff;padding:10px 16px;font:14px var(--sans);z-index:50;max-width:calc(100% - 32px)}
+  `;
+  document.head.appendChild(css);
+  start();
+
+  return { blokada, otworz: otworzKonto, api, stan: () => stan, maDostep };
+})();

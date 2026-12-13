@@ -1,0 +1,22 @@
+{
+ "_opis": "Cennik i dostęp do kursów House of EBM (czyta build.js i Worker). Kursy spoza list są publiczne (EBM 001). „logowanie”: darmowe po zalogowaniu (EBM 101, 201; treść w prywatnym kursy-tresc). „platne”: kupowane pojedynczo, bezterminowo (EBM 302, kursy o AI; treść w kursy-tresc). „podglad”: lekcje otwarte bez logowania/zakupu. „produkty”: cena kursu płatnego (na stronę idzie nazwa, cena, waluta). „pakiety”: jednorazowo; „dni” = czas dostępu (bez odnawiania). Ceny w groszach (9900 = 99,00 zł), ROBOCZE. Certyfikaty 101/201 (49 zł): w przygotowaniu.",
+ "platne": [],
+ "logowanie": [
+  "ebm-201"
+ ],
+ "podglad": {
+  "ebm-201": [
+   "01-02",
+   "02-01"
+  ]
+ },
+ "produkty": {},
+ "pakiety": {
+  "rok": {
+   "nazwa": "Wszystkie kursy House of EBM – 12 miesięcy z aktualizacjami",
+   "cena": 39900,
+   "waluta": "pln",
+   "dni": 365
+  }
+ }
+}
