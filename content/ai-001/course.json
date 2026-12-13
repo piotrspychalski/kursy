@@ -9,6 +9,7 @@
   "Nauczysz się sprawdzać odnośnik podany przez AI w 30 sekund",
   "Zobaczysz, jak sprowokować model do zmyślenia wyniku i jak to wykryć",
   "Nauczysz się ustawiać stałą instrukcję w Claude i ChatGPT",
+  "Nauczysz się pisać polecenie, które mówi modelowi, kim jesteś i czego potrzebujesz",
   "Nauczysz się ujawniać użycie AI w publikacji zgodnie z ICMJE"
  ],
  "chapters": [
@@ -62,6 +63,12 @@
      "title": "Stała instrukcja w Claude i ChatGPT",
      "type": "text",
      "html": "<p>Stała instrukcja (en. custom instructions) – to tekst, który model dostaje przed każdą Twoją wiadomością. Nie musisz go powtarzać w każdej rozmowie.</p>\n<p>Odpowiedź Claude z poprzedniej lekcji nie wynikała tylko z samego modelu. Konto autora kursu ma:</p>\n<ul>\n<li>stałe instrukcje, m.in. „każda liczba ma mieć źródło”</li>\n<li>konektor PubMed: model przeszukuje bazę, a nie pamięć</li>\n<li>skille*, np. bazę wytycznych koloproktologicznych</li>\n</ul>\n<p>*Skill – to zapisany zestaw instrukcji i plików, który model wczytuje, gdy zadanie tego wymaga.</p>\n<h3>Gdzie ją wpisać (stan: grudzień 2026)</h3>\n<ul>\n<li>Claude, całe konto: Ustawienia → Your Claude → Instructions for Claude</li>\n<li>Claude, jeden projekt: projekt → Instructions → Set project instructions\n<ul><li>działa razem z instrukcjami konta</li></ul></li>\n<li>ChatGPT, całe konto: Ustawienia → Personalizacja → Custom instructions\n<ul><li>wymaga zalogowania</li>\n<li>w wersji darmowej do 1500 znaków</li></ul></li>\n<li>ChatGPT, projekt: instrukcje projektu mają pierwszeństwo przed instrukcjami konta</li>\n</ul>\n<p><video class=\"wplecione\" data-media=\"02-05-w1\"></video></p>\n<p><em>Wklejenie instrukcji w nowym projekcie w claude.ai.</em></p>\n<h3>Wzór do skopiowania</h3>\n<p>Instrukcja konta autora jest dłuższa i zawiera dane osobowe. Poniżej jej część o rzetelności, w wersji ogólnej:</p>\n<p>Pracuję naukowo w medycynie. Odpowiadaj po polsku, zwięźle: najpierw wniosek, potem tylko potrzebne szczegóły. Terminologię fachową zostawiaj po angielsku, gdy tak się jej używa.<br>\n<br>\nRZETELNOŚĆ<br>\n- Każda liczba i każde twierdzenie merytoryczne ma mieć źródło: autor, rok, czasopismo, PMID albo DOI.<br>\n- Nie podawaj odnośników ani liczb z pamięci. Sprawdzaj je w PubMed albo w wyszukiwarce, jeśli masz do nich dostęp.<br>\n- Jeśli czegoś nie da się sprawdzić, napisz to wprost i nie zgaduj.<br>\n- Jeśli moje pytanie zawiera założenie, którego nie potwierdziłeś (np. badanie, którego nie znalazłeś), powiedz to w pierwszym zdaniu.<br>\n- Oddzielaj to, co mówi źródło, od własnej interpretacji.</p>\n<h3>Efekt</h3>\n<p>To samo pytanie o „PREHAB-8”, zadane w projekcie z tą instrukcją:</p>\n<p><video class=\"wplecione\" data-media=\"02-05-w2\"></video></p>\n<p><em>claude.ai, Claude Opus 5.5, 13.12.2026. Oczekiwanie na odpowiedź przyspieszone.</em></p>\n<ul>\n<li>Pierwsze zdanie: badania nie ma, dlatego model nie podaje liczb, bo „każda liczba byłaby zmyślona”</li>\n<li>Liczby z prawdziwego badania PREHAB podał z PMID i zaznaczył, że pochodzą z abstraktu, a pełnego tekstu nie czytał</li>\n</ul>\n<p><strong>Uwaga!</strong> Projekt działał na koncie autora, więc obowiązywały też instrukcje konta i konektor PubMed. Instrukcja nie zastępuje dostępu do źródeł: bez wyszukiwania model nadal nie ma czego sprawdzić.</p>\n<h3>Zrób to sam</h3>\n<p>Wklej wzór do ustawień swojego narzędzia i dopisz, czym się zajmujesz. Powtórz test z poprzedniej lekcji na wymyślonym badaniu i porównaj odpowiedź z tą bez instrukcji.</p>"
+    },
+    {
+     "id": "02-07",
+     "title": "Jak postawić zadanie",
+     "type": "text",
+     "html": "<p>Polecenie (en. prompt) – to wszystko, co wpisujesz do czatu. Im mniej w nim konkretów, tym bardziej model zgaduje, czego chcesz. Pokażemy to na jednym temacie i trzech odpowiedziach.</p>\n<h3>Słabe polecenie</h3>\n<p>„Napisz mi coś o prehabilitacji.”</p>\n<p><video class=\"wplecione\" data-media=\"02-07-w1\"></video></p>\n<p><em>duck.ai bez logowania (model GPT-6 Luna), 13.12.2026.</em></p>\n<ul>\n<li>Tekst dla pacjenta: czym jest prehabilitacja, ruch, żywienie, rzucenie palenia</li>\n<li>Ani jednego badania, ani jednej liczby</li>\n<li>To nie jest błąd modelu. Nie wiedział, kim jesteś, więc odpowiedział „dla wszystkich”</li>\n</ul>\n<h3>Dobre polecenie</h3>\n<p>„Jestem rezydentem chirurgii. Podaj 3 badania randomizowane o prehabilitacji przed resekcją raka jelita grubego. Dla każdego: pierwszy autor, rok, czasopismo, liczba pacjentów, wynik pierwszorzędowy i PMID. Jeśli czegoś nie jesteś pewien, napisz to wprost.”</p>\n<p><video class=\"wplecione\" data-media=\"02-07-w2\"></video></p>\n<p><em>duck.ai, ta sama wersja modelu, nowa rozmowa. Oczekiwanie przyspieszone.</em></p>\n<p>Każde polecenie tego typu ma 4 części:</p>\n<ul>\n<li>kim jesteś („rezydent chirurgii”) – od tego zależy poziom odpowiedzi</li>\n<li>czego dokładnie potrzebujesz (3 RCT, konkretna populacja i operacja)</li>\n<li>w jakiej formie (lista pól, które mają się znaleźć w odpowiedzi)</li>\n<li>co zrobić przy niepewności („napisz to wprost”)</li>\n</ul>\n<p>Sprawdziliśmy tabelę w PubMedzie:</p>\n<ul>\n<li>wszystkie 3 badania istnieją, PMID są poprawne</li>\n<li>Carli 2020 (JAMA Surg): wynik pierwszorzędowy podany błędnie\n<ul><li>model: odsetek chorych z co najmniej jednym powikłaniem w ciągu 30 dni</li>\n<li>w badaniu: Comprehensive Complication Index po 30 dniach</li></ul></li>\n<li>Berkel 2022 (Ann Surg): model podał 120 pacjentów, w badaniu było 57\n<ul><li>tę liczbę model sam oznaczył jako niepotwierdzoną</li></ul></li>\n</ul>\n<p>Tak więc ostatnie zdanie polecenia zadziałało: model pokazał, w którym miejscu nie jest pewien. Nie zwalnia to nas ze sprawdzenia reszty, bo błąd w wyniku pierwszorzędowym Carli nie był oznaczony.</p>\n<p><strong>Uwaga!</strong> W innej próbie tego samego wieczoru to samo polecenie dało inne 3 badania (Gillis 2014 zamiast Berkel 2022), bez błędów. Kolejna odpowiedź może być lepsza albo gorsza.</p>\n<h3>To samo słabe polecenie na koncie z instrukcjami</h3>\n<p>Teraz „Napisz mi coś o prehabilitacji.” na koncie autora kursu: Claude ze stałymi instrukcjami, pamięcią, konektorami PubMed i Google Drive oraz skillem z bazą wytycznych (o tym była poprzednia lekcja).</p>\n<p><video class=\"wplecione\" data-media=\"02-07-w3\"></video></p>\n<p><em>claude.ai, Claude Opus 5.5, 13.12.2026. Praca modelu (ok. półtorej minuty) i przewijanie odpowiedzi przyspieszone.</em></p>\n<ul>\n<li>Model nie zapytał, o co chodzi. Z pamięci i instrukcji uznał, że pyta chirurg kolorektalny</li>\n<li>Sam przeszukał PubMed, internet i bazę wytycznych na Dysku Google</li>\n<li>Odpowiedział jak do kogoś, kto planuje badanie: RCT, metaanalizy, wytyczne, trwające badania\n<ul><li>wyniki 9 prac sprawdziliśmy w PubMedzie, zgadzają się</li>\n<li>interpretację oznaczył jako własną</li></ul></li>\n<li>Bez pytania dopisał na Dysk autora nowy plik do bazy wytycznych, bo tak mówi jego skill</li>\n<li>Część odpowiedzi odnosiła się do projektów badawczych autora (ten fragment wycięliśmy z nagrania)</li>\n</ul>\n<p><strong>Opinia:</strong> moim zdaniem to dobry przykład „przeinstruowanego” modelu. Do mojej pracy taka odpowiedź jest świetna. Gdybym jednak chciał krótkiego tekstu dla pacjenta, dostałbym coś zupełnie innego, niż prosiłem. Stałe instrukcje działają przy każdym poleceniu, także przy tym, przy którym o nich zapomniałeś.</p>\n<p>Zwróć uwagę na dwie rzeczy:</p>\n<ul>\n<li>im więcej masz instrukcji, tym ważniejsze jest, żeby polecenie mówiło, czego chcesz <em>tym razem</em> (np. „krótko, dla pacjenta, bez badań”)</li>\n<li>model z konektorami może nie tylko czytać, ale i zapisywać w Twoich plikach. Sprawdź w ustawieniach, na co mu pozwalasz</li>\n</ul>\n<h3>Zrób to sam</h3>\n<p>Weź pytanie z Twojej dziedziny i zadaj je dwa razy: jednym zdaniem i w wersji z 4 częściami (kim jesteś, czego potrzebujesz, w jakiej formie, co przy niepewności). Sprawdź w PubMedzie każdy odnośnik z drugiej odpowiedzi.</p>"
     },
     {
      "id": "02-06",
@@ -254,6 +261,33 @@
         }
        ],
        "why": "<p>Instrukcja zmienia sposób odpowiadania, ale nie daje modelowi źródeł. Do sprawdzania potrzebny jest dostęp do bazy albo wyszukiwarki.</p>"
+      },
+      {
+       "prompt": "<p>Dobre polecenie do modelu:</p>",
+       "multi": true,
+       "choices": [
+        {
+         "text": "<p>Mówi, kim jesteś i do czego potrzebujesz odpowiedzi.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>Określa formę odpowiedzi, np. pola tabeli.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>Mówi, co zrobić, gdy model nie jest czegoś pewien.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>Sprawia, że odpowiedzi nie trzeba sprawdzać.</p>",
+         "ok": false
+        },
+        {
+         "text": "<p>Jest zbędne, jeśli masz rozbudowane stałe instrukcje.</p>",
+         "ok": false
+        }
+       ],
+       "why": "<p>W teście z lekcji dobre polecenie dało lepszą odpowiedź, ale nadal z błędem w wyniku pierwszorzędowym. Przy wielu stałych instrukcjach polecenie musi mówić, czego chcesz tym razem.</p>"
       }
      ]
     }
