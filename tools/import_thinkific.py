@@ -23,6 +23,18 @@ Ankiety i lekcje live (Zoom) są pomijane. Poprawki ręczne, osobny plik na kurs
   "ukryj": ["NN-NN", …]             lekcje pominięte w kursie (pozostałe zachowują id, a z nimi postęp i wideo.json)
   "quiz": {"NN-NN": {"4": {"why": "<p>…</p>"}}}   pola pytania quizu (numer od 1; pola: why, prompt)
   "tekst": [[szukaj, zamień], …]    na tytułach, HTML lekcji i quizach (literówki, nieaktualne linki), po "quiz"
+  "pliki": {"NN-NN": [plik, …]}     dodatkowe materiały do pobrania: nazwa z zalaczniki/ eksportu albo ścieżka względem
+                                    OneDrive (jak "video"), także {"plik": …, "nazwa": "podpis"}
+  "lekcje": {"NN-NN": {"type": "text", "title": …, "html": …}}   nadpisanie lekcji z Thinkific (np. „Video” bez filmu
+                                    → tekst: bez czasu i bez źródła wideo)
+  "dodaj": {"NN-NN": {"title": …, "type": "text", "html": …}}     nowa lekcja; rozdział = NN w numeracji Thinkific
+                                    (także pusty rozdział, który wtedy zostaje, albo nowy za ostatnim), kolejność wg klucza
+     "html": plik .html obok pliku poprawek (np. "ebm-302/05-02.html" → kursy-tresc/poprawki/ebm-302/05-02.html)
+             albo sam HTML; przechodzi przez to samo czyszczenie co eksport (p, h2–h4, listy, tabele, strong, em, a);
+             nowy film w tekście: <video class="wplecione" data-media="NN-NN-wN"></video> + źródło w "video"
+  "rozdzialy": {"NN": "tytuł"}       tytuł rozdziału (wymagany dla nowego rozdziału za ostatnim z Thinkific)
+Linki w treści do plików na serwerze Thinkific (files.cdn.thinkific.com, zginą po jego wyłączeniu) import przepina na
+kopię w materiałach lekcji, jeśli plik o tej nazwie jest w "pliki" lekcji albo w zalaczniki/; inaczej ostrzeżenie.
 Wpis bez trafienia (para, lekcja, pytanie) daje ostrzeżenie. Ręcznych zmian w course.json import nie zachowuje,
 więc każda poprawka treści idzie do pliku poprawek.
 """
@@ -154,8 +166,50 @@ def attachments(key, data, report):
         label = (f.get("label") or stem).strip()
         if label.lower().endswith(ext.lower()):
             label = label[: -len(ext)]
-        out.append({"name": label, "file": dst, "size": os.path.getsize(os.path.join(PLIKI, dst))})
+        out.append({"name": label, "file": dst, "size": os.path.getsize(os.path.join(PLIKI, dst)), "_oryginal": name})
     return out
+
+
+def skopiuj_plik(key, zrodlo, nazwa, podpis=None):
+    stem, ext = os.path.splitext(nazwa)
+    dst = f"{key}-{slugify(stem, 40)}{ext.lower()}"
+    os.makedirs(PLIKI, exist_ok=True)
+    shutil.copyfile(zrodlo, os.path.join(PLIKI, dst))
+    return {"name": (podpis or stem).strip(), "file": dst, "size": os.path.getsize(os.path.join(PLIKI, dst)), "_oryginal": nazwa}
+
+
+def w_zalacznikach(nazwa):
+    cand = [os.path.join(cdir, "zalaczniki", nazwa)] + glob.glob(os.path.join(cdir, "zalaczniki", f"* - {glob.escape(nazwa)}"))
+    return next((c for c in cand if os.path.isfile(c)), None)
+
+
+def pliki_z_poprawek(key, report):
+    out = []
+    for wpis in fixes.get("pliki", {}).get(key, []):
+        plik, podpis = (wpis.get("plik", ""), wpis.get("nazwa")) if isinstance(wpis, dict) else (wpis, None)
+        zrodlo = os.path.join(ONEDRIVE, plik) if "/" in plik else w_zalacznikach(plik)
+        if not zrodlo or not os.path.isfile(zrodlo):
+            report["dropped"].append(f"{key}: pliki: nie ma {plik}")
+            continue
+        out.append(skopiuj_plik(key, zrodlo, os.path.basename(plik), podpis))
+    return out
+
+
+def lokalne_pliki(key, h, files, report):
+    """Linki do plików na serwerze Thinkific → kopia w materiałach lekcji (data-plik: odtwarzacz podstawia adres podpisany)."""
+    def zamien(m):
+        nazwa = html.unescape(m.group(2))
+        f = next((f for f in files if f["_oryginal"] == nazwa), None)
+        if not f:
+            zrodlo = w_zalacznikach(nazwa)
+            if zrodlo:
+                f = skopiuj_plik(key, zrodlo, nazwa)
+                files.append(f)
+        if not f:
+            report["dropped"].append(f"{key}: link do pliku na serwerze Thinkific bez kopii: {nazwa} (dodaj w poprawkach → \"pliki\")")
+            return m.group(1) + ">"
+        return f'<a href="pliki/{SLUG}/{html.escape(f["file"])}" data-plik="{html.escape(f["file"])}" download>'
+    return re.sub(r'(<a href="[^"]*" target="_blank" rel="noopener") data-thinkific="([^"]*)">', zamien, h)
 
 
 # --- czyszczenie HTML z edytora Froala
@@ -177,6 +231,18 @@ class Clean(HTMLParser):
         cls = a.get("class", "") or ""
         if self.skip:
             return
+        if tag in ("script", "style"):  # bez treści skryptu/stylu w tekście (HTML z eksportu i z plików poprawek)
+            self.skip = tag
+            return
+        if tag == "video":              # wstawka z poprawek: <video class="wplecione" data-media="NN-NN-wN">, źródło w "video"
+            vid = a.get("data-media") or ""
+            if "wplecione" in cls and vid.startswith(self.key + "-w") and re.fullmatch(r"\d\d-\d\d-w\d+", vid):
+                self.out.append(f'<video class="wplecione" data-media="{vid}"></video>')
+                self.report["inline"].append((vid, "z poprawek"))
+            else:
+                self.report["dropped"].append(f"{self.key}: <video> bez class=\"wplecione\" i data-media=\"{self.key}-wN\" ({vid or 'brak'})")
+            self.skip = "video"
+            return
         if tag == "iframe":
             if "videoproxy" in cls or "/play/" in (a.get("src") or ""):
                 self.inline_videos += 1
@@ -185,7 +251,7 @@ class Clean(HTMLParser):
                 self.report["inline"].append((vid, a.get("title", "")))
             else:
                 self.report["dropped"].append(f"{self.key}: iframe {a.get('src', '')[:60]}")
-            self.skip = True
+            self.skip = "iframe"
             return
         if "fr-inner" in cls:          # podpis pod obrazkiem
             self.out.append('<span class="podpis">')
@@ -201,7 +267,10 @@ class Clean(HTMLParser):
             m = re.match(r"https?://courses\.houseofebm\.com/courses/([\w-]+)", href)
             if m:
                 href = f"#/{m.group(1)}"
-            if href.startswith(("http://", "https://")):
+            plik_tk = re.match(r"https?://[\w.-]*thinkific\.com/(?:[^\s\"]*/)?file_uploads/[^\s\"]*/([^/?#\s\"]+)", href)
+            if plik_tk:                 # plik na serwerze Thinkific: przepina go lokalne_pliki() po załącznikach lekcji
+                attr = f' href="{html.escape(href)}" target="_blank" rel="noopener" data-thinkific="{html.escape(urllib.parse.unquote(plik_tk.group(1)))}"'
+            elif href.startswith(("http://", "https://")):
                 attr = f' href="{html.escape(href)}" target="_blank" rel="noopener"'
             elif href.startswith(("#", "mailto:")):
                 attr = f' href="{html.escape(href)}"'
@@ -228,8 +297,8 @@ class Clean(HTMLParser):
 
     def handle_endtag(self, tag):
         if self.skip:
-            if tag == "iframe":
-                self.skip = False
+            if tag == self.skip:
+                self.skip = 0
             return
         tag = RENAME.get(tag, tag)
         for i in range(len(self.stack) - 1, -1, -1):
@@ -287,7 +356,56 @@ znane = set()
 out = {"slug": SLUG, "title": fixes.get("title", info["name"]), "lang": fixes.get("lang", "pl"),
        "summary": fixes.get("summary", ""), "outcomes": fixes.get("outcomes", []), "chapters": []}
 sources = {}
-for chi, ch in enumerate(chapters, 1):
+NADPISZ, DODAJ, ROZDZIALY = fixes.get("lekcje", {}), fixes.get("dodaj", {}), fixes.get("rozdzialy", {})
+KAT_POPRAWEK = os.path.dirname(os.path.abspath(POPRAWKI))
+TYPY_POPRAWEK = ("text", "video")
+
+
+def html_z_poprawki(key, wartosc, report):
+    """"html" w "lekcje"/"dodaj": plik .html obok pliku poprawek albo sam HTML; zawsze przez clean_html."""
+    if wartosc.strip().lower().endswith(".html") and "<" not in wartosc:
+        sciezka = os.path.normpath(os.path.join(KAT_POPRAWEK, wartosc))
+        if not sciezka.startswith(KAT_POPRAWEK + os.sep) or not os.path.isfile(sciezka):
+            report["dropped"].append(f"{key}: nie ma pliku {wartosc} (obok {os.path.relpath(POPRAWKI, ROOT)})")
+            return None
+        wartosc = open(sciezka, encoding="utf-8").read()
+    return clean_html(wartosc, key, report)
+
+
+def lekcja_z_poprawki(key, wpis, les, report):
+    for pole in sorted(set(wpis) - {"type", "title", "html"}):
+        report["dropped"].append(f"{key}: nieznane pole {pole} (są: type, title, html)")
+    typ = wpis.get("type", les.get("type"))
+    if typ not in TYPY_POPRAWEK and typ != les.get("type"):
+        report["dropped"].append(f"{key}: typ {typ} (w poprawkach: {', '.join(TYPY_POPRAWEK)})")
+        typ = les.get("type")
+    if typ != "video":                  # np. „Video” w Thinkific bez filmu → lekcja tekstowa
+        les.pop("duration", None)
+        sources.pop(key, None)
+        if f"{key}: brak oryginału wideo" in report["dropped"]:
+            report["dropped"].remove(f"{key}: brak oryginału wideo")
+    elif key not in sources and les.get("type") != "video":     # nowa lekcja wideo albo zmiana typu na wideo
+        if fixes.get("video", {}).get(key):
+            sources[key] = fixes["video"][key]
+        else:
+            report["dropped"].append(f"{key}: brak oryginału wideo (dodaj w \"video\")")
+    les["type"] = typ
+    if wpis.get("title"):
+        les["title"] = wpis["title"].strip()
+    if "html" in wpis:                  # nowy HTML zastępuje stary razem z jego wstawkami wideo
+        report["inline"][:] = [x for x in report["inline"] if not x[0].startswith(key + "-w")]
+        h = html_z_poprawki(key, wpis["html"], report)
+        if h is not None:
+            les["html"] = h
+    return les
+
+
+for key in sorted(set(DODAJ) | set(NADPISZ)):
+    if not re.fullmatch(r"\d\d-\d\d", key):
+        report["dropped"].append(f"lekcje/dodaj: zły klucz {key} (NN-NN)")
+ile_rozdz = max([len(chapters)] + [int(k[:2]) for k in DODAJ if re.fullmatch(r"\d\d-\d\d", k)])
+for chi in range(1, ile_rozdz + 1):
+    ch = chapters[chi - 1] if chi <= len(chapters) else {"name": "", "id": None, "content_ids": []}
     ids = ch.get("content_ids") or [c["id"] for c in contents.values() if c["chapter_id"] == ch["id"]]
     lessons = []
     for ii, it in enumerate(sorted((contents[i] for i in ids if i in contents), key=lambda c: c["position"]), 1):
@@ -328,13 +446,66 @@ for chi, ch in enumerate(chapters, 1):
             les["quiz"] = qs
         if body and text_only(body):
             les["html"] = clean_html(body, key, report)
-        files = attachments(key, data, report)
+        if key in NADPISZ:
+            lekcja_z_poprawki(key, NADPISZ[key], les, report)
+        files = attachments(key, data, report) + pliki_z_poprawek(key, report)
+        if les.get("html"):
+            les["html"] = lokalne_pliki(key, les["html"], files, report)
+        for q in les.get("quiz") or []:
+            for pole in ("prompt", "why"):
+                q[pole] = lokalne_pliki(key, q[pole], files, report)
+        for f in files:
+            f.pop("_oryginal", None)
         if files:
             les["files"] = files
         lessons.append(les)
+    for key in sorted(k for k in DODAJ if k.startswith(f"{chi:02d}-")):   # nowe lekcje z poprawek
+        if key in znane:
+            report["dropped"].append(f"dodaj: {key} już jest w Thinkific (zmień ją w \"lekcje\")")
+            continue
+        znane.add(key)
+        if not DODAJ[key].get("title"):
+            report["dropped"].append(f"dodaj: {key} bez tytułu")
+            continue
+        les = lekcja_z_poprawki(key, DODAJ[key], {"id": key, "type": "text"}, report)
+        files = pliki_z_poprawek(key, report)
+        if les.get("html"):
+            les["html"] = lokalne_pliki(key, les["html"], files, report)
+        for f in files:
+            f.pop("_oryginal", None)
+        if files:
+            les["files"] = files
+        lessons.append({"id": les.pop("id"), "title": les.pop("title"), **les})
+    lessons.sort(key=lambda l: l["id"])
+    tytul = (ROZDZIALY.get(f"{chi:02d}") or ch["name"]).strip()
+    if lessons and not tytul:
+        report["dropped"].append(f"rozdział {chi:02d}: nowy rozdział bez tytułu (dodaj w \"rozdzialy\")")
+        continue
     if lessons:
-        out["chapters"].append({"title": ch["name"].strip(), "lessons": lessons})
+        out["chapters"].append({"title": tytul, "lessons": lessons})
 
+for nr in sorted(ROZDZIALY):
+    if not re.fullmatch(r"\d\d", nr) or not 1 <= int(nr) <= ile_rozdz:
+        report["dropped"].append(f"rozdzialy: nie ma rozdziału {nr}")
+for key in sorted(set(NADPISZ) - znane):
+    report["dropped"].append(f"lekcje: nie ma lekcji {key} (nową dodaj w \"dodaj\")")
+
+# Wplecione filmy: tylko te, które są w końcowym HTML (lekcja nadpisana w "lekcje" gubi wstawki z eksportu)
+w_html = set()
+for ch in out["chapters"]:
+    for l in ch["lessons"]:
+        for h in [l.get("html") or ""] + [q.get(p) or "" for q in l.get("quiz") or [] for p in ("prompt", "why")]:
+            w_html |= set(re.findall(r'data-media="([^"]+)"', h))
+widziane = set()
+for vid, title in list(report["inline"]):
+    if vid not in w_html or vid in widziane:
+        if vid in widziane:
+            report["dropped"].append(f"{vid}: wplecione wideo dwa razy w lekcji (numeruj wstawki z poprawek dalej)")
+        report["inline"].remove((vid, title))
+        continue
+    widziane.add(vid)
+for vid in sorted(k for k in fixes.get("video", {}) if "-w" in k and k not in w_html):
+    report["dropped"].append(f"video: {vid} nie ma w HTML lekcji (dodaj <video class=\"wplecione\" data-media=\"{vid}\"></video>)")
 for vid, title in report["inline"]:
     src = fixes.get("video", {}).get(vid)
     if src:
