@@ -158,6 +158,7 @@ test('zakup: Checkout dla kursu i abonamentu, zły produkt i obca strona odrzuco
   assert.equal(f.get('line_items[0][price_data][currency]'), 'pln');
   assert.equal(f.get('success_url'), SITE + '/kursy/?kupiono={CHECKOUT_SESSION_ID}#/test-platny');
   assert.equal(f.get('cancel_url'), SITE + '/kursy/#/test-platny');
+  assert.equal(f.get('invoice_creation[enabled]'), null, 'bez faktur Stripe przy zakupie jednorazowym');
 
   zadania = [];
   const s = await zaloguj(env, 'abo@example.com');
@@ -344,6 +345,8 @@ test('potwierdzenie zakupu e-mailem: raz, z oświadczeniem o 14 dniach', async (
   assert.match(maile[0].text, /99,00 zł/);
   assert.match(maile[0].text, /przed upływem 14 dni na odstąpienie od umowy/);
   assert.match(maile[0].text, /tracisz wtedy prawo odstąpienia/);
+  assert.match(maile[0].text, /Fakturę \(bez VAT – sprzedawca zwolniony z VAT na podstawie art\. 113 ust\. 1 ustawy o VAT\) wystawimy na Twoje żądanie/);
+  assert.ok(!/Rachunek/.test(maile[0].text));
   assert.match(maile[0].text, /Sprzedawca: Firma Testowa/);
   const rek = await env.DOSTEP.get('u:kursant@example.com', 'json');
   assert.ok(rek.zakupy.cs_test_m.zgoda14);
