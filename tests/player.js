@@ -61,8 +61,12 @@ const sc = PS.polacz({ done: ['a', 'b'], last: 'b', quiz: { q: 2, r: 3 }, pos: {
 ok(JSON.stringify(sc.p.done) === '["a","b","c"]' && sc.p.quiz.q === 3 && sc.p.quiz.r === 3 && sc.p.pos.a === 5 && sc.p.last === 'b', 'polacz(): suma lekcji, najlepszy quiz, reszta bez zmian');
 ok(sc.zmiana && JSON.stringify(sc.naSerwer) === '["a"]', 'polacz(): zmiana lokalna i lekcje do dosłania');
 ok(!PS.polacz({ done: ['a'], quiz: { q: 2 } }, { done: ['a'], quiz: { q: 1 } }).zmiana, 'polacz(): bez zmiany, gdy serwer nie wie więcej');
+const sq = PS.polacz({ done: ['q1', 'q2', 'q3'], quiz: { q1: 3, q2: 2, q3: 1 }, odp: { q1: [[0]], q2: [[1]], q3: [[2]] }, pos: {} }, { done: [], quiz: { q2: 2, q3: 2 } });
+ok(JSON.stringify(Object.keys(sq.quizyNaSerwer)) === '["q1"]', 'polacz(): dosyła odpowiedzi tylko z quizów lepszych niż na koncie');
+ok(!Object.keys(PS.polacz({ done: [], quiz: { q: 2 }, pos: {} }, { done: [] }).quizyNaSerwer).length, 'polacz(): bez zapisanych odpowiedzi nic nie dosyła');
 Postep.quiz('z', 'q', 2, [[0], [1]]); Postep.ukoncz('z', 'q');
-ok(Postep.wczytaj('z').quiz.q === 2 && Postep.wczytaj('z').done[0] === 'q' && !Object.keys(PS.kolejka).length, 'haki: zapis lokalny działa, bez konta nic nie czeka na wysłanie');
+Postep.quiz('z', 'q', 1, [[1], [1]]);
+ok(JSON.stringify(Postep.wczytaj('z').odp.q) === '[[0],[1]]' && Postep.wczytaj('z').quiz.q === 2 && Postep.wczytaj('z').done[0] === 'q' && !Object.keys(PS.kolejka).length, 'haki: zapis lokalny działa, bez konta nic nie czeka na wysłanie');
 
 if (bledy) { console.error(`\nplayer: ${bledy} błędów`); process.exit(1); }
 console.log('✓ player: wszystkie testy przeszły');

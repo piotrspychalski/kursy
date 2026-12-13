@@ -126,6 +126,19 @@ for (const slug of slugs) {
     videoMin: Math.round(lessons.reduce((s, l) => s + (l.duration || 0), 0) / 60) });
 }
 
+// Licznik GoatCountera (content/site.json "goatcounter": kod strony, np. "houseofebm") — bez ciasteczek, bez danych osobowych.
+// Liczy adres bez ?zapytania (tam bywa link logowania albo numer certyfikatu); w kursach także #/kurs/lekcja, przy każdej zmianie.
+// Panel /admin/ nie ma licznika. Statystyki czyta panel /admin/ przez Workera (sekret GOATCOUNTER_TOKEN).
+const licznik = h => {
+  if (!site.goatcounter) return h;
+  if (!/^[a-z0-9-]+$/.test(site.goatcounter)) stop('content/site.json — zły kod "goatcounter"');
+  const js = `<script>window.goatcounter={path:function(){return location.pathname+(/^#\\/[\\w\\-/]*$/.test(location.hash)?location.hash:'')}};` +
+    `addEventListener('hashchange',function(){window.goatcounter.count&&window.goatcounter.count({path:window.goatcounter.path()})})</script>` +
+    `<script data-goatcounter="https://${site.goatcounter}.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>`;
+  if (!h.includes('</head>')) stop('brak </head> dla licznika');
+  return h.replace('</head>', js + '\n</head>');
+};
+
 const app = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js')).sort()
   .map(f => `// ── src/app/${f}\n` + read(`src/app/${f}`)).join('\n');
 let html = read('src/shell.html');
@@ -134,6 +147,7 @@ html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, zapowiedzi
 html = must(html, '%LOGO%', () => b64('assets/logo.svg'), '%LOGO%');
 html = must(html, '%FAVICON%', () => b64('assets/favicon.svg'), '%FAVICON%');
 html = must(html, '%VERSION%', () => require('./package.json').version, '%VERSION%');
+html = licznik(html);
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
 
 // Strony wokół kursów: strona domowa, kursy po angielsku, 404. Wspólne znaczniki: logo, favicon, wersja, lista kursów.
@@ -150,6 +164,7 @@ for (const [src, dst] of strony) {
   let h = read(src);
   h = h.replaceAll('%LOGO%', b64('assets/logo.svg')).replaceAll('%FAVICON%', b64('assets/favicon.svg')).replaceAll('%VERSION%', require('./package.json').version);
   if (src.endsWith('dom.html')) h = must(h, '%KURSY_PL%', () => listaKursow, '%KURSY_PL%');
+  if (!src.endsWith('/admin.html')) h = licznik(h);
   if (/%[A-Z_]+%/.test(h)) { console.error(`build: ${src} — niepodmieniony znacznik ${h.match(/%[A-Z_]+%/)[0]}`); process.exit(1); }
   fs.mkdirSync(path.dirname(path.join(DIST, dst)), { recursive: true });
   fs.writeFileSync(path.join(DIST, dst), h);

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 const W = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'kursy-cert-'));
-for (const f of ['index.js', 'certyfikaty.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
+for (const f of ['index.js', 'certyfikaty.js', 'admin.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore',
   env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), PUBLICZNE: path.join(FX, 'publiczne'), TRESC_WYJSCIE: TMP } });
 const { default: worker } = await import(path.join(TMP, 'index.js'));
@@ -22,7 +22,8 @@ const teraz = () => Math.floor(Date.now() / 1000);
 
 function kv() {
   const m = new Map();
-  const o = { m, zapisy: 0, async get(k, typ) { const v = m.get(k); return v == null ? null : typ === 'json' ? JSON.parse(v) : v; }, async put(k, v) { o.zapisy++; m.set(k, v); }, async delete(k) { m.delete(k); } };
+  const o = { m, zapisy: 0, async get(k, typ) { const v = m.get(k); return v == null ? null : typ === 'json' ? JSON.parse(v) : v; }, async put(k, v) { o.zapisy++; m.set(k, v); }, async delete(k) { m.delete(k); },
+    async list({ prefix = '' } = {}) { return { keys: [...m.keys()].filter(k => k.startsWith(prefix)).sort().map(name => ({ name })), list_complete: true }; } };
   return o;
 }
 const SITE = 'https://houseofebm.com';
