@@ -1,6 +1,7 @@
 {
  "bunnyLibrary": "841137",
  "api": "https://kursy-dostep.kursy-dostep.workers.dev",
+ "goatcounter": "houseofebm",
  "zapowiedzi": [
   {"slug": "ebm-101", "title": "EBM 101 – Teoria"},
   {"slug": "ebm-201", "title": "EBM 201 – Praktyka"},

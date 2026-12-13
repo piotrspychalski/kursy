@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>House of EBM — panel</title>
+<link rel="icon" type="image/svg+xml" href="%FAVICON%">
+<!-- Panel właściciela House of EBM (houseofebm.com/admin/). Dane NIE leżą na stronie: przychodzą z Workera kursy-dostep
+     (worker/src/admin.js) tylko dla zalogowanego e-maila z listy ADMINI (sekret Workera). Bez tego strona pokazuje samo logowanie.
+     Zakładki: Uczestnicy (konta, postęp, ręczne nadawanie dostępu do kursów płatnych) i Ruch (GoatCounter przez Workera,
+     klucz tylko do odczytu w sekrecie GOATCOUNTER_TOKEN; układ jak w panelu autora SURGITOME). Bez licznika GoatCountera. -->
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11, 11, 11, .10); --wash: rgba(11, 11, 11, .05);
+  --accent: #1B5996; --s-jeden: #1B5996; --ok: #1a7f52; --crit: #c23a3a; --warn-bg: #fdf3dc; --warn-ink: #6b4a00;
+  --r: 10px;
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255, 255, 255, .10); --wash: rgba(255, 255, 255, .06);
+    --accent: #5b9bd8; --s-jeden: #5b9bd8; --ok: #3fbf86; --crit: #e06060; --warn-bg: #3a2e10; --warn-ink: #f3d58a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --border: rgba(255, 255, 255, .10); --wash: rgba(255, 255, 255, .06);
+  --accent: #5b9bd8; --s-jeden: #5b9bd8; --ok: #3fbf86; --crit: #e06060; --warn-bg: #3a2e10; --warn-ink: #f3d58a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--page); color: var(--ink); }
+body { min-height: 100vh; }
+[hidden] { display: none !important; }
+h1, h2, h3 { margin: 0; line-height: 1.25; }
+h2 { font-size: 17px; } h3 { font-size: 15px; }
+.muted { color: var(--ink2); } .small { font-size: 13px; }
+a { color: var(--accent); }
+button, input, select { font: inherit; color: inherit; }
+.num { font-variant-numeric: tabular-nums; }
+input:focus-visible, button:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible, tr:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); }
+.btn { padding: 8px 14px; border-radius: 8px; border: 1px solid transparent; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
+.btn.ghost { background: transparent; color: var(--ink); border-color: var(--axis); font-weight: 500; }
+.btn.small { padding: 4px 10px; font-size: 13px; }
+.btn.danger { background: transparent; color: var(--crit); border-color: var(--crit); }
+.btn:disabled { opacity: .6; cursor: wait; }
+.msg { margin: 0; color: var(--crit); font-size: 14px; }
+input[type=email], input[type=search], input[type=date] { padding: 8px 10px; border: 1px solid var(--axis); border-radius: 8px; background: var(--page); }
+
+/* logowanie */
+.login { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.loginbox { width: min(420px, 100%); padding: 24px; display: flex; flex-direction: column; gap: 10px; }
+.loginbox h1 { font-size: 22px; }
+.brand span, .loginbox h1 span { font-weight: 400; color: var(--ink2); }
+.loginbox p { margin: 0; font-size: 14px; }
+.loginbox input { width: 100%; }
+
+/* nagłówek i zakładki */
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px 48px; }
+.top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 14px 0 10px; }
+.brand { font-weight: 700; font-size: 18px; }
+.meta { color: var(--ink2); font-size: 13px; flex: 1 1 220px; }
+.actions { display: flex; gap: 8px; }
+.actions .btn { padding: 6px 12px; font-size: 14px; }
+.baner { padding: 10px 14px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-ink); font-size: 14px; margin-bottom: 10px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--grid); margin-bottom: 12px; overflow-x: auto; }
+.tabs button { border: 0; background: none; padding: 10px 12px; cursor: pointer; color: var(--ink2); border-bottom: 2px solid transparent; white-space: nowrap; font-weight: 500; }
+.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 14px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--axis); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: var(--surface); padding: 6px 12px; cursor: pointer; font-size: 14px; color: var(--ink2); }
+.seg button + button { border-left: 1px solid var(--axis); }
+.seg button[aria-pressed=true] { background: var(--ink); color: var(--page); font-weight: 600; }
+
+/* kafelki */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.tile { padding: 14px 16px; }
+.tile .lab { color: var(--ink2); font-size: 13px; }
+.tile .big { font-size: 30px; font-weight: 700; line-height: 1.15; margin: 2px 0 6px; }
+.tile .note { font-size: 13px; color: var(--ink2); }
+
+/* uczestnicy */
+.panel { padding: 14px 16px; margin-bottom: 12px; }
+.panel > header { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 14px; width: 100%; }
+th, td { padding: 7px 8px; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; }
+th { color: var(--ink2); font-weight: 600; font-size: 13px; white-space: nowrap; background: var(--surface); position: sticky; top: 0; }
+th.r, td.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tbody tr { cursor: pointer; }
+tbody tr:hover, tbody tr[aria-selected=true] { background: var(--wash); }
+td.mail { font-weight: 600; word-break: break-all; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--axis); white-space: nowrap; }
+.chip.admin { border-color: var(--accent); color: var(--accent); }
+.chip.zakup { border-color: var(--ok); color: var(--ok); }
+.empty { color: var(--muted); font-size: 14px; padding: 28px 0; text-align: center; }
+
+/* panel boczny (na telefonie: arkusz od dołu) */
+.side { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); background: var(--surface); border-left: 1px solid var(--border);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, .10); overflow-y: auto; padding: 16px 18px 32px; z-index: 20; }
+.side h2 { word-break: break-all; }
+.side section { margin-top: 16px; }
+.side h3 { margin-bottom: 6px; }
+.side .x { position: sticky; top: 0; float: right; }
+.kursrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 8px 0; border-bottom: 1px solid var(--grid); align-items: center; }
+.kursrow.dost { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.kursrow.dost > div:first-child { font-weight: 600; }
+.kursrow .op { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.bar { height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; margin-top: 4px; }
+.bar i { display: block; height: 100%; background: var(--s-jeden); }
+.log { font-size: 13px; color: var(--ink2); margin: 0; padding-left: 18px; }
+.scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .25); z-index: 19; }
+@media (max-width: 700px) {
+  .side { top: auto; width: 100vw; max-height: 86vh; border-left: 0; border-top: 1px solid var(--border); border-radius: 14px 14px 0 0; }
+  .ukryj-tel { display: none; }
+}
+
+/* ruch: wykres i listy (jak w panelu SURGITOME) */
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart .tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .gl { stroke: var(--grid); stroke-width: 1; }
+.chart .base { stroke: var(--axis); stroke-width: 1; }
+.chart .hov { fill: var(--wash); }
+.tip { position: fixed; z-index: 30; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .14); padding: 8px 10px; font-size: 13px; min-width: 140px; }
+.tip b { display: block; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.lista { list-style: none; margin: 6px 0 0; padding: 0; font-size: 14px; }
+.lista li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 4px 0; }
+.lista .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista .ct { font-variant-numeric: tabular-nums; color: var(--ink2); }
+.lista .bar2 { grid-column: 1 / -1; height: 6px; border-radius: 0 3px 3px 0; background: var(--s-jeden); }
+.note { font-size: 13px; color: var(--ink2); margin: 6px 0 10px; }
+@media (max-width: 600px) { :root { font-size: 14px; } .tile .big { font-size: 26px; } .panel { padding: 12px; } }
+</style>
+</head>
+<body>
+<main id="login" class="login" hidden>
+  <form id="loginForm" class="card loginbox">
+    <h1>House of EBM <span>panel</span></h1>
+    <p class="muted" id="loginInfo">Zaloguj się adresem właściciela. Link przyjdzie e-mailem, tak jak w kursach.</p>
+    <label for="email">E-mail</label>
+    <input id="email" type="email" autocomplete="email" required>
+    <button class="btn" type="submit" id="wyslij">Wyślij link</button>
+    <p id="loginMsg" class="msg" role="alert" hidden></p>
+  </form>
+</main>
+
+<div id="app" class="wrap" hidden>
+  <header class="top">
+    <div class="brand">House of EBM <span>panel</span></div>
+    <div class="meta" id="meta"></div>
+    <div class="actions">
+      <button id="odswiez" class="btn ghost" type="button">Odśwież</button>
+      <button id="wyloguj" class="btn ghost" type="button">Wyloguj</button>
+    </div>
+  </header>
+  <div id="baner" class="baner" role="status" hidden></div>
+  <nav class="tabs" role="tablist" aria-label="Sekcje panelu">
+    <button type="button" role="tab" data-tab="ucz" aria-selected="true">Uczestnicy</button>
+    <button type="button" role="tab" data-tab="ruch" aria-selected="false">Ruch na stronie</button>
+  </nav>
+
+  <section id="tab-ucz" role="tabpanel">
+    <div class="tiles" id="uczTiles"></div>
+    <article class="card panel">
+      <header>
+        <h2>Konta</h2>
+        <div class="filters" style="margin:0">
+          <input type="search" id="szukaj" placeholder="Szukaj e-maila" aria-label="Szukaj e-maila">
+          <div class="seg" id="filtr" role="group" aria-label="Filtr">
+            <button type="button" data-v="wszyscy">Wszyscy</button><button type="button" data-v="platni">Z kursem płatnym</button><button type="button" data-v="darmowi">Bez kursu płatnego</button>
+          </div>
+        </div>
+      </header>
+      <div class="tablewrap"><table>
+        <thead><tr><th>E-mail</th><th>Kursy płatne</th><th class="ukryj-tel">Postęp w</th><th class="r ukryj-tel">Założone</th><th class="r">Ostatnio</th><th class="r ukryj-tel">Wydał(a)</th></tr></thead>
+        <tbody id="lista"></tbody>
+      </table></div>
+      <p class="note" id="listaNote"></p>
+    </article>
+    <article class="card panel">
+      <h3>Nadaj dostęp osobie spoza listy</h3>
+      <p class="note">Wpisz e-mail, którym ta osoba się zaloguje. Konto powstanie od razu, a kurs zobaczy po zalogowaniu.</p>
+      <form id="nowy" class="filters" style="margin:0">
+        <input type="email" id="nowyEmail" placeholder="e-mail" required aria-label="E-mail">
+        <button class="btn" type="submit">Otwórz konto</button>
+      </form>
+    </article>
+  </section>
+
+  <section id="tab-ruch" role="tabpanel" hidden>
+    <div class="filters">
+      <div class="seg" id="zakres" role="group" aria-label="Zakres dat">
+        <button type="button" data-v="7">7 dni</button><button type="button" data-v="30">30 dni</button><button type="button" data-v="90">90 dni</button><button type="button" data-v="all">Całość</button>
+      </div>
+      <div class="seg" id="grupuj" role="group" aria-label="Grupowanie">
+        <button type="button" data-v="dzien">Dzień</button><button type="button" data-v="tydzien">Tydzień</button>
+      </div>
+    </div>
+    <div id="ruchStan" class="note"></div>
+    <div class="tiles" id="ruchTiles"></div>
+    <article class="card panel">
+      <header><h2>Odwiedziny</h2></header>
+      <div class="chart" id="chOdw"></div>
+    </article>
+    <div class="grid2" id="listy"></div>
+  </section>
+</div>
+
+<div id="scrim" class="scrim" hidden></div>
+<aside id="side" class="side" hidden aria-label="Szczegóły uczestnika"></aside>
+<div id="tip" class="tip" hidden></div>
+
+<script>
+(function () {
+  'use strict';
+  // Worker kursy-dostep: ten sam adres co "api" w content/site.json (zmień oba razem). Lokalnie: ?api=http://localhost:8787
+  var API = (function () {
+    var lok = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), q = new URLSearchParams(location.search).get('api'), ok = function (a) { return /^http:\/\/localhost:\d+$/.test(a || ''); };
+    try { if (lok && ok(q)) sessionStorage.setItem('hoebm-admin:api', q); q = lok ? sessionStorage.getItem('hoebm-admin:api') : null; } catch (e) { q = null; }
+    return ok(q) ? q : 'https://kursy-dostep.kursy-dostep.workers.dev';
+  })();
+  var KLUCZ = 'hoebm-kursy:konto'; // ta sama sesja co w kursach (src/app/09b-konto.js)
+  var START_GC = '2026-12-13';     // początek zliczania w GoatCounterze
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var fmtN = function (v, nd) { return Number(v || 0).toLocaleString('pl-PL', { maximumFractionDigits: nd || 0 }); };
+  var zl = function (gr) { return (gr / 100).toLocaleString('pl-PL', { minimumFractionDigits: gr % 100 ? 2 : 0 }) + ' zł'; };
+  var data = function (t) { return t ? new Date(t * 1000).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'; };
+  // „do” = koniec wybranego dnia w UTC (worker/src/admin.js), więc pokazujemy go w UTC — inaczej 31.03 w Polsce wyszłoby 1.04
+  var dataDo = function (t) { return t ? new Date(t * 1000).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—'; };
+  var kiedy = function (t) {
+    if (!t) return '—';
+    var d = Math.floor((Date.now() / 1000 - t) / 86400);
+    return d <= 0 ? 'dziś' : d === 1 ? 'wczoraj' : d < 30 ? d + ' dni temu' : data(t);
+  };
+  var BLEDY = { nie_admin: 'Ten e-mail nie ma dostępu do panelu.', niezalogowany: 'Zaloguj się ponownie.', za_duzo: 'Za dużo linków w ciągu godziny. Spróbuj później.',
+    link_niewazny: 'Link wygasł albo był już użyty. Wyślij nowy.', zly_email: 'Nieprawidłowy e-mail.', kupiony: 'Ten kurs jest kupiony — dostępu z zakupu panel nie zmienia.',
+    nie_reczny: 'Ten dostęp nie był nadany ręcznie.', zla_data: 'Data musi być w przyszłości.', brak_goatcountera: 'GoatCounter nie jest jeszcze podłączony: brak klucza GOATCOUNTER_TOKEN w Workerze.' };
+
+  var stan = (function () { try { return JSON.parse(localStorage.getItem(KLUCZ)); } catch (e) { return null; } })();
+  function zapiszStan(s) { stan = s; try { s ? localStorage.setItem(KLUCZ, JSON.stringify(s)) : localStorage.removeItem(KLUCZ); } catch (e) { /* tryb prywatny */ } }
+
+  function api(sciezka, cialo) {
+    var h = { 'Content-Type': 'application/json' };
+    if (stan && stan.sesja) h.Authorization = 'Bearer ' + stan.sesja;
+    return fetch(API + sciezka, { method: cialo ? 'POST' : 'GET', headers: h, body: cialo ? JSON.stringify(cialo) : undefined })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          if (!r.ok) { var e = new Error(BLEDY[d.blad] || d.error || ('Błąd ' + r.status)); e.kod = d.blad; e.status = r.status; throw e; }
+          return d;
+        });
+      });
+  }
+
+  /* ---------- logowanie (link z e-maila wraca na /admin/?zaloguj=…) ---------- */
+  function pokazLogin(msg) {
+    $('app').hidden = true; $('login').hidden = false;
+    $('loginMsg').hidden = !msg; $('loginMsg').textContent = msg || '';
+  }
+  $('loginForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var b = $('wyslij'); b.disabled = true;
+    api('/api/zaloguj', { email: $('email').value, wroc: location.origin + location.pathname })
+      .then(function (d) {
+        if (d.link) { location.href = d.link; return; } // tryb DEV (lokalnie)
+        $('loginInfo').textContent = 'Link wysłany na ' + $('email').value + '. Otwórz go na tym urządzeniu.';
+        $('loginMsg').hidden = true;
+      })
+      .catch(function (er) { $('loginMsg').hidden = false; $('loginMsg').textContent = er.message; })
+      .then(function () { b.disabled = false; });
+  });
+  $('wyloguj').addEventListener('click', function () { zapiszStan(null); pokazLogin(); });
+
+  /* ---------- zakładki ---------- */
+  var TAB = 'ucz';
+  document.querySelectorAll('.tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      TAB = b.dataset.tab;
+      document.querySelectorAll('.tabs button').forEach(function (x) { x.setAttribute('aria-selected', String(x === b)); });
+      $('tab-ucz').hidden = TAB !== 'ucz'; $('tab-ruch').hidden = TAB !== 'ruch';
+      if (TAB === 'ruch') zaladujRuch(false);
+    });
+  });
+  $('odswiez').addEventListener('click', function () { TAB === 'ruch' ? zaladujRuch(true) : zaladujUcz(); });
+  function seg(host, wartosc, fn) {
+    host.querySelectorAll('button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.v === wartosc));
+      b.addEventListener('click', function () { host.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); }); fn(b.dataset.v); });
+    });
+  }
+
+  /* ---------- uczestnicy ---------- */
+  var U = null, FILTR = 'wszyscy', WYBRANY = null;
+  var tytul = function (sl) { var k = U && U.kursy.filter(function (x) { return x.slug === sl; })[0]; return k ? k.tytul : sl; };
+  var krotki = function (sl) { return tytul(sl).replace(/\s+[–-].*$/, ''); };
+  var ZRODLO = { admin: 'nadany', zakup: 'kupiony', pakiet: 'pakiet', abonament: 'abonament', 'bezpłatny': 'bezpłatny' };
+
+  function zaladujUcz() {
+    $('meta').textContent = 'Wczytuję…';
+    return api('/api/admin/uczestnicy').then(function (d) {
+      U = d;
+      $('meta').textContent = 'Zalogowany: ' + (stan && stan.email || '') + ' · dane z ' + new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+      rysujUcz();
+      if (WYBRANY) otworz(WYBRANY);
+    }).catch(blad);
+  }
+  function blad(er) {
+    if (er.status === 401 || er.kod === 'nie_admin') { if (er.status === 401) zapiszStan(null); pokazLogin(er.message); return; }
+    $('baner').hidden = false; $('baner').textContent = er.message;
+  }
+  function rysujUcz() {
+    var L = U.uczestnicy, t7 = Date.now() / 1000 - 7 * 86400;
+    var platni = L.filter(function (u) { return Object.keys(u.dostep).length; });
+    $('uczTiles').innerHTML =
+      '<div class="card tile"><div class="lab">Konta</div><div class="big num">' + fmtN(L.length) + '</div><div class="note">' + fmtN(L.length - platni.length) + ' bez kursu płatnego</div></div>' +
+      '<div class="card tile"><div class="lab">Z kursem płatnym</div><div class="big num">' + fmtN(platni.length) + '</div><div class="note">' +
+        fmtN(platni.filter(function (u) { return Object.keys(u.dostep).some(function (k) { return u.dostep[k] === 'admin'; }); }).length) + ' z dostępem nadanym ręcznie</div></div>' +
+      '<div class="card tile"><div class="lab">Aktywni w 7 dni</div><div class="big num">' + fmtN(L.filter(function (u) { return u.ostatnio > t7; }).length) + '</div><div class="note">logowanie w ostatnim tygodniu</div></div>' +
+      '<div class="card tile"><div class="lab">Sprzedaż</div><div class="big num">' + zl(L.reduce(function (a, u) { return a + u.wydano; }, 0)) + '</div><div class="note">' +
+        fmtN(L.reduce(function (a, u) { return a + u.zakupow; }, 0)) + ' zakupów (bez kolejnych opłat abonamentu)</div></div>';
+    var q = $('szukaj').value.trim().toLowerCase();
+    var w = L.filter(function (u) {
+      var p = Object.keys(u.dostep).length > 0;
+      return (!q || u.email.indexOf(q) >= 0) && (FILTR === 'wszyscy' || (FILTR === 'platni') === p);
+    }).sort(function (a, b) { return (b.ostatnio || b.utworzone || 0) - (a.ostatnio || a.utworzone || 0); });
+    $('lista').innerHTML = w.length ? w.map(function (u) {
+      return '<tr tabindex="0" data-email="' + esc(u.email) + '"' + (u.email === WYBRANY ? ' aria-selected="true"' : '') + '><td class="mail">' + esc(u.email) + '</td><td><div class="chips">' +
+        (Object.keys(u.dostep).map(function (k) { return '<span class="chip ' + esc(u.dostep[k]) + '" title="' + esc(tytul(k) + ' · ' + (ZRODLO[u.dostep[k]] || u.dostep[k])) + '">' + esc(krotki(k)) + '</span>'; }).join('') || '<span class="muted small">—</span>') +
+        '</div></td><td class="ukryj-tel small">' + (u.postep.map(krotki).map(esc).join(', ') || '<span class="muted">—</span>') + '</td><td class="r ukryj-tel small">' + esc(data(u.utworzone)) +
+        '</td><td class="r small">' + esc(kiedy(u.ostatnio)) + '</td><td class="r ukryj-tel small">' + (u.wydano ? esc(zl(u.wydano)) : '—') + '</td></tr>';
+    }).join('') : '<tr><td colspan="6" class="empty">Brak kont' + (q || FILTR !== 'wszyscy' ? ' dla tego filtra' : '') + '.</td></tr>';
+    $('listaNote').textContent = 'Kolor znacznika: zielony — kupiony, niebieski — nadany ręcznie, szary — z pakietu albo abonamentu. Konto pojawia się tu przy pierwszym logowaniu po wdrożeniu panelu; wcześniejsze konta widać, jeśli coś kupiły albo zapisały zgody.';
+  }
+  $('szukaj').addEventListener('input', function () { U && rysujUcz(); });
+  seg($('filtr'), FILTR, function (v) { FILTR = v; U && rysujUcz(); });
+  $('lista').addEventListener('click', function (e) { var tr = e.target.closest('tr[data-email]'); if (tr) otworz(tr.dataset.email); });
+  $('lista').addEventListener('keydown', function (e) { var tr = e.target.closest('tr[data-email]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); otworz(tr.dataset.email); } });
+  $('nowy').addEventListener('submit', function (e) { e.preventDefault(); otworz($('nowyEmail').value.trim().toLowerCase()); });
+
+  function zamknij() { WYBRANY = null; $('side').hidden = true; $('scrim').hidden = true; U && rysujUcz(); }
+  $('scrim').addEventListener('click', zamknij);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('side').hidden) zamknij(); });
+
+  function otworz(email) {
+    WYBRANY = email; U && rysujUcz();
+    var S = $('side'); S.hidden = false; $('scrim').hidden = false;
+    S.innerHTML = '<button class="btn ghost small x" type="button" data-zamknij>Zamknij</button><h2>' + esc(email) + '</h2><p class="muted small">Wczytuję…</p>';
+    api('/api/admin/uczestnik?email=' + encodeURIComponent(email)).then(function (d) { if (WYBRANY === email) rysujSzczegoly(d); }).catch(function (er) { S.querySelector('p').textContent = er.message; });
+  }
+  $('side').addEventListener('click', function (e) {
+    if (e.target.closest('[data-zamknij]')) { zamknij(); return; }
+    var b = e.target.closest('[data-akcja]'); if (!b) return;
+    var kurs = b.dataset.kurs, akcja = b.dataset.akcja, doDnia = null;
+    if (akcja === 'nadaj-do') { doDnia = $('do-' + kurs).value; if (!doDnia) { $('do-' + kurs).focus(); return; } akcja = 'nadaj'; }
+    if (akcja === 'odbierz' && !confirm('Odebrać ' + WYBRANY + ' ręcznie nadany dostęp do „' + tytul(kurs) + '”?')) return;
+    b.disabled = true;
+    api('/api/admin/dostep', { email: WYBRANY, kurs: kurs, akcja: akcja, do: doDnia }).then(function () { return zaladujUcz(); })
+      .catch(function (er) { alert(er.message); b.disabled = false; });
+  });
+
+  function rysujSzczegoly(d) {
+    var kursy = U ? U.kursy.filter(function (k) { return k.platny; }) : [];
+    var html = '<button class="btn ghost small x" type="button" data-zamknij>Zamknij</button><h2>' + esc(d.email) + '</h2>' +
+      '<p class="muted small">' + (d.istnieje ? 'Konto od ' + esc(data(d.konto && d.konto.utworzone)) + ' · ostatnie logowanie: ' + esc(kiedy(d.konto && d.konto.ostatnio)) : 'Tej osoby nie ma jeszcze w bazie. Nadanie dostępu założy jej konto.') + '</p>';
+    html += '<section><h3>Dostęp do kursów płatnych</h3>' + kursy.map(function (k) {
+      var x = d.dostep[k.slug] || {}, r = x.reczny, z = x.zrodlo;
+      var opis = !z ? '<span class="muted">brak dostępu</span>' : z === 'admin' ? 'nadany ręcznie ' + esc(data(r.od)) + (r.do ? ', do ' + esc(dataDo(r.do)) : ', bezterminowo') + (r.przez ? ' <span class="muted">(' + esc(r.przez) + ')</span>' : '')
+        : '<b>' + esc(ZRODLO[z] || z) + '</b>';
+      var op = z === 'admin'
+        ? '<button class="btn danger small" type="button" data-akcja="odbierz" data-kurs="' + esc(k.slug) + '">Odbierz</button>'
+        : z === 'zakup' ? '<span class="muted">kupiony — bez zmian</span>'
+        : '<button class="btn small" type="button" data-akcja="nadaj" data-kurs="' + esc(k.slug) + '">Nadaj bezterminowo</button>' +
+          '<span>albo do</span><input type="date" id="do-' + esc(k.slug) + '" aria-label="Dostęp do dnia"><button class="btn ghost small" type="button" data-akcja="nadaj-do" data-kurs="' + esc(k.slug) + '">Nadaj do daty</button>';
+      return '<div class="kursrow dost"><div>' + esc(k.tytul) + '</div><div class="small">' + opis + '</div><div class="op">' + op + '</div></div>';
+    }).join('') + '<p class="note">„Pakiet” i „abonament” wynikają z zakupu; ręcznie można dodać pojedynczy kurs. Zakup kursu zastępuje dostęp nadany ręcznie.</p></section>';
+    var P = Object.keys(d.postep);
+    html += '<section><h3>Postęp</h3>' + (P.length ? P.map(function (sl) {
+      var p = d.postep[sl], proc = p.lekcji ? Math.round(100 * p.ukonczonych / p.lekcji) : 0;
+      return '<div class="kursrow"><div>' + esc(p.tytul) + '</div><div class="small num">' + p.ukonczonych + ' / ' + p.lekcji + ' lekcji</div>' +
+        '<div class="op" style="display:block"><div class="bar"><i style="width:' + proc + '%"></i></div><div class="muted">' +
+        (p.ukonczony ? 'ukończony' + (d.certyfikaty[sl] ? ' · certyfikat ' + esc(d.certyfikaty[sl]) : '') : (p.quizyDoZaliczenia.length ? 'quizy do zaliczenia: ' + p.quizyDoZaliczenia.length : 'w trakcie')) +
+        ' · ostatnio ' + esc(kiedy(p.ostatnio)) + '</div></div></div>';
+    }).join('') : '<p class="muted small">Brak zapisanego postępu (zapisuje się po zalogowaniu, od zalogowania w kursie).</p>') + '</section>';
+    if (d.zakupy.length) html += '<section><h3>Zakupy</h3><ul class="log">' + d.zakupy.map(function (z) {
+      return '<li>' + esc(data(z.kiedy)) + ' — ' + esc(z.nazwa || z.produkt) + ', ' + esc(zl(z.kwota || 0)) + (z.do ? ' (do ' + esc(data(z.do)) + ')' : '') + '</li>';
+    }).join('') + '</ul></section>';
+    if (d.abonament) html += '<section><h3>Abonament</h3><p class="small">' + esc(d.abonament.status) + (d.abonament.do ? ', opłacony do ' + esc(data(d.abonament.do)) : '') + '</p></section>';
+    if (d.konsultacje) html += '<section><h3>Konsultacje</h3><p class="small">wykorzystane ' + d.konsultacje.wykorzystane + ' z ' + d.konsultacje.kupione + '</p></section>';
+    var zg = d.zgody || {};
+    html += '<section><h3>Zgody</h3><p class="small">newsletter: ' + (zg.newsletter && zg.newsletter.tak ? 'tak' : 'nie') + ' · informacje handlowe: ' + (zg.marketing && zg.marketing.tak ? 'tak' : 'nie') + '</p></section>';
+    if (d.zmiany.length) html += '<section><h3>Zmiany w panelu</h3><ul class="log">' + d.zmiany.map(function (z) {
+      return '<li>' + esc(data(z.kiedy)) + ' — ' + (z.akcja === 'nadaj' ? 'nadano' : 'odebrano') + ' „' + esc(tytul(z.kurs)) + '”' + (z.do ? ' do ' + esc(dataDo(z.do)) : '') + ' <span class="muted">(' + esc(z.kto) + ')</span></li>';
+    }).join('') + '</ul></section>';
+    $('side').innerHTML = html;
+  }
+
+  /* ---------- ruch (GoatCounter przez Workera) ---------- */
+  var ZAKRES = '30', GRUPA = 'dzien', R = {};  // R[zakres] = dane
+  var LISTY = [['toprefs', 'Skąd przychodzą'], ['campaigns', 'Kampanie (utm)'], ['sizes', 'Urządzenia'], ['locations', 'Kraje'], ['browsers', 'Przeglądarki'], ['systems', 'Systemy']];
+  var URZ = { phone: 'telefony', tablet: 'tablety', desktop: 'komputery', desktophd: 'duże ekrany', unknown: '(nieznane)' };
+  var kraje = null; try { kraje = new Intl.DisplayNames(['pl'], { type: 'region' }); } catch (e) { /* bez nazw krajów */ }
+  var dzien = function (d) { return d.toISOString().slice(0, 10); };
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  function gc(sciezka, params) {
+    var q = new URLSearchParams(params).toString();
+    return api('/api/admin/ruch' + sciezka + (q ? '?' + q : '')).then(function (d) { return sleep(300).then(function () { return d; }); });
+  }
+  function zakresDat(z) {
+    var dzis = new Date(), od = new Date(START_GC + 'T00:00:00Z');
+    if (z !== 'all') { var o = new Date(Date.UTC(dzis.getUTCFullYear(), dzis.getUTCMonth(), dzis.getUTCDate() - (+z) + 1)); if (o > od) od = o; }
+    var koniec = new Date(Date.UTC(dzis.getUTCFullYear(), dzis.getUTCMonth(), dzis.getUTCDate(), dzis.getUTCHours() + 1));
+    return { start: od.toISOString().slice(0, 19) + 'Z', end: koniec.toISOString().slice(0, 19) + 'Z', od: dzien(od), do: dzien(dzis) };
+  }
+  async function pobierzRuch(z) {
+    var Z = zakresDat(z), dni = [];
+    for (var d = new Date(Z.od + 'T00:00:00Z'); dzien(d) <= Z.do; d.setUTCDate(d.getUTCDate() + 1)) dni.push(dzien(d));
+    var tot = await gc('/stats/total', { start: Z.start, end: Z.end }), seria = dni.map(function () { return 0; });
+    (tot.stats || []).forEach(function (s) { var i = dni.indexOf(s.day); if (i >= 0) seria[i] += s.daily || 0; });
+    var hits = await gc('/stats/hits', { start: Z.start, end: Z.end, limit: 30 });
+    var out = { dni: dni, odwiedziny: seria, total: tot.total || 0, strony: (hits.hits || []).filter(function (h) { return !h.event; }).map(function (h) { return { nm: h.path + (h.title ? ' — ' + h.title : ''), count: h.count || 0 }; }), listy: {} };
+    for (var i = 0; i < LISTY.length; i++) {
+      $('ruchStan').textContent = 'Pobieram z GoatCountera… ' + (i + 3) + '/' + (LISTY.length + 2);
+      try { out.listy[LISTY[i][0]] = ((await gc('/stats/' + LISTY[i][0], { start: Z.start, end: Z.end, limit: 15 })).stats || []); }
+      catch (e) { if (e.status === 401 || e.status === 403 || e.status === 503) throw e; out.listy[LISTY[i][0]] = null; }
+    }
+    return out;
+  }
+  function zaladujRuch(sila) {
+    if (R[ZAKRES] && !sila) { rysujRuch(); return; }
+    $('ruchStan').textContent = 'Pobieram z GoatCountera…';
+    pobierzRuch(ZAKRES).then(function (d) { R[ZAKRES] = d; $('ruchStan').textContent = 'Dane z GoatCountera, ' + new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) + '. Panel /admin/ nie jest liczony.'; rysujRuch(); })
+      .catch(function (er) { if (er.status === 401) { blad(er); return; } $('ruchStan').textContent = er.message; $('ruchTiles').innerHTML = ''; $('chOdw').innerHTML = ''; $('listy').innerHTML = ''; });
+  }
+  seg($('zakres'), ZAKRES, function (v) { ZAKRES = v; zaladujRuch(false); });
+  seg($('grupuj'), GRUPA, function (v) { GRUPA = v; R[ZAKRES] && rysujRuch(); });
+  var DN = ['nd', 'pn', 'wt', 'śr', 'cz', 'pt', 'sb'];
+  var krotka = function (s) { var d = new Date(s + 'T00:00:00Z'); return d.getUTCDate() + '.' + ('0' + (d.getUTCMonth() + 1)).slice(-2); };
+  var pelna = function (s) { return DN[new Date(s + 'T00:00:00Z').getUTCDay()] + ' ' + krotka(s) + '.' + s.slice(0, 4); };
+  function okresy(d) {
+    if (GRUPA === 'dzien') return d.dni.map(function (x, i) { return { kr: krotka(x), pel: pelna(x), w: d.odwiedziny[i] }; });
+    var out = [];
+    d.dni.forEach(function (x, i) {
+      var dt = new Date(x + 'T00:00:00Z'), pn = new Date(dt); pn.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7));
+      var k = dzien(pn), o = out[out.length - 1];
+      if (!o || o.k !== k) out.push(o = { k: k, kr: krotka(k), pel: 'tydzień od ' + pelna(k), w: 0 });
+      o.w += d.odwiedziny[i];
+    });
+    return out;
+  }
+  function nazwa(l, x) {
+    var n = x.name || '';
+    if (l === 'sizes') return URZ[x.id] || n || '(nieznane)';
+    if (l === 'locations' && /^[A-Z]{2}$/.test(x.id || '') && kraje) { try { return kraje.of(x.id); } catch (e) { /* zostaje nazwa */ } }
+    return n || { toprefs: '(bezpośrednio / nieznane)', campaigns: '(brak)' }[l] || '(nieznane)';
+  }
+  function lista(tytul, wpisy) {
+    var it = (wpisy || []).filter(function (x) { return x.count; }).slice(0, 10), max = it.reduce(function (a, x) { return Math.max(a, x.count); }, 0), sm = (wpisy || []).reduce(function (a, x) { return a + (x.count || 0); }, 0);
+    return '<article class="card panel"><h3>' + esc(tytul) + '</h3>' + (wpisy === null ? '<div class="empty">Nie udało się pobrać.</div>' : it.length ? '<ul class="lista">' + it.map(function (x) {
+      return '<li><span class="nm" title="' + esc(x.nm) + '">' + esc(x.nm) + '</span><span class="ct">' + fmtN(x.count) + (sm ? ' · ' + fmtN(100 * x.count / sm) + '%' : '') + '</span><span class="bar2" style="width:' + (max ? Math.max(1, 100 * x.count / max) : 0) + '%"></span></li>';
+    }).join('') + '</ul>' : '<div class="empty">Brak danych.</div>') + '</article>';
+  }
+  function rysujRuch() {
+    var d = R[ZAKRES]; if (!d) return;
+    var suma = d.odwiedziny.reduce(function (a, v) { return a + v; }, 0), maxI = 0;
+    d.odwiedziny.forEach(function (v, i) { if (v > d.odwiedziny[maxI]) maxI = i; });
+    $('ruchTiles').innerHTML =
+      '<div class="card tile"><div class="lab">Odwiedzający</div><div class="big num">' + fmtN(suma) + '</div><div class="note">średnio ' + fmtN(suma / (d.dni.length || 1), 1) + ' dziennie</div></div>' +
+      '<div class="card tile"><div class="lab">Najwięcej w jednym dniu</div><div class="big num">' + fmtN(d.odwiedziny[maxI]) + '</div><div class="note">' + esc(d.dni.length ? pelna(d.dni[maxI]) : '—') + '</div></div>' +
+      '<div class="card tile"><div class="lab">Wyświetlenia stron</div><div class="big num">' + fmtN(d.total) + '</div><div class="note">wszystkie wejścia, także powtórne</div></div>';
+    rysujWykres($('chOdw'), okresy(d));
+    $('listy').innerHTML = lista('Najczęściej oglądane strony', d.strony) + LISTY.map(function (l) {
+      var w = d.listy[l[0]]; return lista(l[1], w === null ? null : (w || []).map(function (x) { return { nm: nazwa(l[0], x), count: x.count || 0 }; }));
+    }).join('');
+  }
+  function ticks(max) {
+    var raw = max / 4, mag = Math.pow(10, Math.floor(Math.log10(raw || 1))), n = raw / mag;
+    var st = Math.max(1, (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag); if (st % 1) st = Math.ceil(st);
+    var out = []; for (var v = 0; v < max + st; v += st) { out.push(v); if (v >= max) break; } return out;
+  }
+  function rysujWykres(host, ok) {
+    host.__ok = ok;
+    if (host.offsetParent === null) return;
+    var W = Math.max(260, Math.round(host.clientWidth)), H = W < 520 ? 190 : 230, n = ok.length;
+    var max = Math.max.apply(null, ok.map(function (o) { return o.w; }).concat([0]));
+    if (!n || !max) { host.innerHTML = '<div class="empty">Brak odwiedzin w wybranym okresie.</div>'; return; }
+    var tk = ticks(max), ymax = tk[tk.length - 1], L = 10 + 7 * fmtN(ymax).length, Rr = 4, T = 8, B = 24, pw = W - L - Rr, ph = H - T - B;
+    var band = pw / n, bw = Math.max(1, Math.min(28, band * 0.72)), y = function (v) { return T + ph - v / ymax * ph; };
+    var s = ['<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-label="Odwiedziny w czasie">'];
+    tk.forEach(function (v) { var yy = Math.round(y(v)) + 0.5; s.push('<line class="' + (v ? 'gl' : 'base') + '" x1="' + L + '" x2="' + (W - Rr) + '" y1="' + yy + '" y2="' + yy + '"/><text class="tick" x="' + (L - 6) + '" y="' + (yy + 4) + '" text-anchor="end">' + fmtN(v) + '</text>'); });
+    s.push('<rect class="hov" x="0" y="' + T + '" width="' + band.toFixed(1) + '" height="' + ph + '" visibility="hidden"/>');
+    ok.forEach(function (o, i) {
+      if (!o.w) return;
+      var x = L + i * band + (band - bw) / 2, y1 = y(o.w), h = Math.max(1, y(0) - y1), r = Math.min(4, bw / 2, h);
+      s.push('<path d="M' + x.toFixed(1) + ',' + (y1 + h).toFixed(1) + 'V' + (y1 + r).toFixed(1) + 'Q' + x.toFixed(1) + ',' + y1.toFixed(1) + ' ' + (x + r).toFixed(1) + ',' + y1.toFixed(1) +
+        'H' + (x + bw - r).toFixed(1) + 'Q' + (x + bw).toFixed(1) + ',' + y1.toFixed(1) + ' ' + (x + bw).toFixed(1) + ',' + (y1 + r).toFixed(1) + 'V' + (y1 + h).toFixed(1) + 'Z" style="fill:var(--s-jeden)"/>');
+    });
+    var krok = Math.ceil(n / Math.max(2, Math.floor(pw / 54)));
+    ok.forEach(function (o, i) {
+      if ((n - 1 - i) % krok) return;
+      var lx = L + (i + 0.5) * band, a = 'middle'; if (lx + 16 > W - Rr) { lx = W - Rr; a = 'end'; } else if (lx - 16 < L) { lx = L; a = 'start'; }
+      s.push('<text class="tick" x="' + lx.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + a + '">' + esc(o.kr) + '</text>');
+    });
+    host.innerHTML = s.join('') + '</svg>';
+    var svg = host.firstChild, hov = svg.querySelector('.hov'), tip = $('tip');
+    function pokaz(e) {
+      var rc = svg.getBoundingClientRect(), px = (e.clientX - rc.left) * (W / rc.width), i = Math.floor((px - L) / band);
+      if (i < 0 || i >= n) { ukryj(); return; }
+      hov.setAttribute('x', (L + i * band).toFixed(1)); hov.setAttribute('visibility', 'visible');
+      tip.innerHTML = '<b>' + esc(ok[i].pel) + '</b>' + fmtN(ok[i].w) + ' odwiedzających'; tip.hidden = false;
+      var tx = e.clientX + 14, ty = e.clientY - tip.offsetHeight - 10; if (tx + tip.offsetWidth > innerWidth - 8) tx = e.clientX - tip.offsetWidth - 14; if (ty < 8) ty = e.clientY + 16;
+      tip.style.left = tx + 'px'; tip.style.top = ty + 'px';
+    }
+    function ukryj() { hov.setAttribute('visibility', 'hidden'); tip.hidden = true; }
+    svg.addEventListener('pointermove', pokaz); svg.addEventListener('pointerdown', pokaz); svg.addEventListener('pointerleave', ukryj);
+  }
+  var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { var h = $('chOdw'); if (h.__ok) rysujWykres(h, h.__ok); }, 150); });
+
+  /* ---------- start ---------- */
+  function start() {
+    $('login').hidden = true; $('app').hidden = false;
+    zaladujUcz();
+  }
+  var q = new URLSearchParams(location.search), t = q.get('zaloguj');
+  if (t) {
+    history.replaceState(null, '', location.pathname);
+    api('/api/zaloguj/link', { t: t }).then(function (d) { zapiszStan(d); start(); }).catch(function (er) { pokazLogin(er.message); });
+  } else if (stan && stan.sesja) start();
+  else pokazLogin();
+})();
+</script>
+</body>
+</html>

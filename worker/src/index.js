@@ -15,6 +15,7 @@
 //   POST /api/stripe/webhook                    → checkout.session.completed, customer.subscription.*,
 //                                                 invoice.paid (e-mail o pobraniu opłaty), invoice.payment_failed (e-mail)
 //   GET|POST /api/postep/<kurs>, POST /api/certyfikat/<kurs>, GET /api/certyfikat/<numer> → src/certyfikaty.js
+//   /api/admin/* → src/admin.js (tylko e-maile z sekretu ADMINI)
 // Sesja: podpisany token (HMAC-SHA256, SEKRET) w nagłówku Authorization: Bearer; bez ciasteczek, więc działa też
 // między domenami (strona na GitHub Pages, Worker na workers.dev).
 // Cennik: worker/produkty.json (wspólny z build.js). Kursy spoza „platne” są otwarte dla wszystkich.
@@ -22,12 +23,13 @@
 // bez tego pola — wszystkie płatne. Pakiet z "kursy" i bez "dni" przyznaje te kursy bezterminowo (jak zakup osobno).
 // Usługi (cennik: „uslugi”, np. konsultacje) i pakiety z polem "konsultacje": n dodają prawo do n konsultacji 1 h;
 // zużycie odnotowuje właściciel narzędziem tools/konsultacje.cjs. Usługa ma własne pole o 14 dniach (zgodaUsluga).
-// Dane w KV (DOSTEP): u:<email> = {kursy:{slug:{od,zrodlo}}, wszystkie, abonament:{id,status,do,produkt,kursy}, klient,
+// Dane w KV (DOSTEP): u:<email> = {konto:{utworzone,ostatnio}, kursy:{slug:{od,zrodlo,do?,przez?}} (zrodlo "admin" = nadany ręcznie), wszystkie, abonament:{id,status,do,produkt,kursy}, klient,
 //                     konsultacje:{kupione, wykorzystane, zakupy:[{zrodlo,ile,kiedy}], wizyty:[{kiedy,opis}]}}
 //                     sub:<id subskrypcji> = email · lim:<email> = licznik wysłanych linków
 //                     plik:<slug>/img|pliki/<nazwa> = obrazek/załącznik płatnej lekcji (tools/wyslij_pliki.sh)
 import TRESC, { PRODUKTY } from './tresc.gen.js'; // cennik i płatna treść: tools/tresc.cjs
 import { obsluzCertyfikaty, usunDaneKursanta } from './certyfikaty.js'; // zapis postępu i certyfikaty: /api/postep/*, /api/certyfikat/*
+import { obsluzAdmin } from './admin.js'; // panel właściciela: /api/admin/* (lista kont, postęp, ręczny dostęp, ruch z GoatCountera)
 
 const DZIEN = 86400;
 const SESJA_S = 60 * DZIEN, LINK_S = 20 * 60, LINKOW_NA_GODZ = 5;
@@ -89,6 +91,8 @@ const platne = () => PRODUKTY.platne || [];
 const zLogowaniem = () => PRODUKTY.logowanie || [];
 // Pakiet „wszystkie kursy”: bezterminowy (do: null) albo na określony czas (pole dni w cenniku)
 const pakietAktywny = w => !!w && (!w.do || w.do > teraz());
+// Kurs kupiony (bez terminu) albo nadany ręcznie w panelu /admin/ (opcjonalnie do daty)
+const kursAktywny = k => !!k && (!k.do || k.do > teraz());
 // rek: zapis zalogowanego (null = niezalogowany). Kursy: publiczne, „logowanie” (darmowe po zalogowaniu), „platne”.
 // Kursy objęte abonamentem: zapisane przy zakupie, inaczej z cennika; null = wszystkie płatne
 function kursyAbonamentu(a) {
@@ -100,7 +104,7 @@ const abonamentDaje = (a, slug) => abonamentAktywny(a) && (() => { const k = kur
 export function maDostep(rek, slug) {
   if (zLogowaniem().includes(slug)) return !!rek;
   if (!platne().includes(slug)) return true;
-  return !!rek && !!(rek.kursy[slug] || pakietAktywny(rek.wszystkie) || abonamentDaje(rek.abonament, slug));
+  return !!rek && !!(kursAktywny(rek.kursy[slug]) || pakietAktywny(rek.wszystkie) || abonamentDaje(rek.abonament, slug));
 }
 // Płatny dostęp do czegokolwiek (kupiony kurs, aktywny pakiet albo abonament): warunek certyfikatu kursu bezpłatnego
 // (przez maDostep, więc obejmuje każdą formę zakupu: kurs, pakiet, ścieżkę, abonament)
@@ -167,8 +171,10 @@ async function przyznaj(env, sesja) {
   if (rek.zakupy[sesja.id]) return { email, przyznano: true, nowy: false }; // już przyznane (webhook i powrót z Checkout)
   const od = teraz(), zrodlo = sesja.id;
   if (sesja.customer) rek.klient = sesja.customer;
-  if (p.rodzaj === 'kurs') rek.kursy[p.klucz] = rek.kursy[p.klucz] || { od, zrodlo };
-  else if (p.rodzaj === 'pakiet' && p.kursy && !p.dni) for (const sl of p.kursy) rek.kursy[sl] = rek.kursy[sl] || { od, zrodlo };
+  // Zakup zastępuje dostęp nadany ręcznie w /admin/ (ten mógł mieć termin); wcześniejszy zakup zostaje
+  const kup = sl => { const k = rek.kursy[sl]; rek.kursy[sl] = k && k.zrodlo !== 'admin' ? k : { od, zrodlo }; };
+  if (p.rodzaj === 'kurs') kup(p.klucz);
+  else if (p.rodzaj === 'pakiet' && p.kursy && !p.dni) for (const sl of p.kursy) kup(sl);
   else if (p.rodzaj === 'pakiet') {
     // Kolejny pakiet czasowy przedłuża dostęp od końca obecnego
     const w = rek.wszystkie, start = pakietAktywny(w) && w.do ? w.do : od;
@@ -386,7 +392,13 @@ async function zalogowany(env, req) {
   if (!d) throw new Blad(401, 'niezalogowany');
   return d.e;
 }
-const sesja = async (env, email) => ({ sesja: await podpisz(env, { t: 'sesja', e: email, x: teraz() + SESJA_S }), ...podsumowanie(email, await wczytaj(env, email)) });
+// Każde logowanie zapisuje konto (data założenia i ostatniego logowania), żeby było widać je w panelu /admin/
+async function sesja(env, email) {
+  const rek = await wczytaj(env, email), t = teraz();
+  rek.konto = { utworzone: (rek.konto && rek.konto.utworzone) || t, ostatnio: t };
+  await zapisz(env, email, rek);
+  return { sesja: await podpisz(env, { t: 'sesja', e: email, x: teraz() + SESJA_S }), ...podsumowanie(email, rek) };
+}
 const cialo = async req => { try { return await req.json(); } catch (e) { throw new Blad(400, 'zly_json'); } };
 
 // Zgody przy rejestracji/logowaniu: osobne, domyślnie niezaznaczone; zapisujemy tylko wyrażone (z datą i źródłem).
@@ -530,6 +542,8 @@ async function obsluz(req, env) {
     if (!maDostep(await wczytaj(env, email), mt[1])) throw new Blad(403, 'brak_dostepu');
     return json(await trescKursu(env, mt[1], url.origin));
   }
+  const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, zLogowaniem });
+  if (adm) return adm;
   const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep,
     adresWeryfikacji: (e, nr) => `${e.ADRES_CERTYFIKATU || 'https://houseofebm.com/certyfikat/'}?nr=${nr}`,
     wyslij: async (e, do_, temat, tekst) => { const k = await kluczResend(e); if (!k) { console.log('certyfikat (brak klucza Resend):', do_, temat); return; } await mail(e, k, do_, temat, tekst); } });
