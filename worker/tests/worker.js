@@ -36,7 +36,7 @@ function kv() {
 }
 function r2(pliki) { return { async get(k) { return pliki[k] ? { body: pliki[k] } : null; } }; }
 const SITE = 'https://houseofebm.com';
-const srodowisko = (extra = {}) => ({ SITE: `${SITE},http://localhost:8748`, SEKRET: 'sekret-testowy', STRIPE_KEY: 'sk_live_x', STRIPE_WHSEC: 'whsec_test', DEV: '1',
+const srodowisko = (extra = {}) => ({ SITE: `${SITE},http://localhost:8748`, SEKRET: 'sekret-testowy', STRIPE_KEY: 'sk_live_x', SPRZEDAZ: 'wlaczona', STRIPE_WHSEC: 'whsec_test', DEV: '1',
   DOSTEP: kv(), BUNNY_TOKEN_KEY: 'bunny-klucz', GOOGLE_CLIENT_ID: 'klient.apps.googleusercontent.com', ...extra });
 
 // Stripe: zapis żądań, odpowiedzi z kolejki według ścieżki
@@ -609,7 +609,7 @@ test('panel /admin/: ruch z GoatCountera tylko przez Workera, tylko /stats/, klu
   } finally { globalThis.fetch = stary; }
 });
 
-test('klucz testowy Stripe: na houseofebm.com bez kasy, na podglądzie lokalnym kasa działa', async () => {
+test('sprzedaż na houseofebm.com tylko z flagą SPRZEDAZ=wlaczona i kluczem live; podgląd lokalny zawsze z kasą testową', async () => {
   const env = srodowisko({ STRIPE_KEY: 'sk_test_x' });
   let { d } = await zJson(await zapytanie(env, 'GET', '/api/produkty'));
   assert.equal(d.sprzedaz, false);
@@ -623,6 +623,13 @@ test('klucz testowy Stripe: na houseofebm.com bez kasy, na podglądzie lokalnym 
   assert.equal(k.status, 200, JSON.stringify(k.d));
   ({ d } = await zJson(await zapytanie(srodowisko(), 'GET', '/api/produkty')));
   assert.equal(d.sprzedaz, true, 'klucz live: sprzedaż na żywej stronie');
+  // Klucz live bez jawnej flagi (albo z flagą „wstrzymana”): na żywej stronie dalej bez kasy
+  for (const SPRZEDAZ of [undefined, 'wstrzymana']) {
+    const bez = srodowisko({ SPRZEDAZ });
+    assert.equal((await zJson(await zapytanie(bez, 'GET', '/api/produkty'))).d.sprzedaz, false, String(SPRZEDAZ));
+    const k2 = await zJson(await zapytanie(bez, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true }));
+    assert.equal(k2.status, 503); assert.equal(k2.d.blad, 'sprzedaz_wkrotce');
+  }
 });
 
 test('odstąpienie od umowy w Koncie: konsultacje do 14 dni i bez odbytych spotkań; e-mail do kupującego i właściciela', async () => {
@@ -652,6 +659,15 @@ test('odstąpienie od umowy w Koncie: konsultacje do 14 dni i bez odbytych spotk
   assert.equal(doOdstapienia(rek).length, 0, 'spotkanie odbyte');
   rek.konsultacje.wykorzystane = 0; rek.zakupy.cs_test_o3.kiedy -= 15 * 86400;
   assert.equal(doOdstapienia(rek).length, 0, 'po 14 dniach');
+});
+
+test('potwierdzenie zakupu z kluczem idempotencji Resend (webhook i powrót z Checkout naraz: jeden e-mail)', async () => {
+  const env = srodowisko({ RESEND_KEY: 're_test' });
+  zadania = [];
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_idem', metadata: { produkt: 'kurs:test-platny', zgoda_14dni: new Date().toISOString() }, customer_details: { email: 'idem@example.com' } }) } });
+  const m = zadania.filter(z => z.u.includes('resend'));
+  assert.equal(m.length, 1);
+  assert.equal(m[0].o.headers['Idempotency-Key'], 'potwierdzenie/cs_test_idem');
 });
 
 for (const [nazwa, f] of testy) {

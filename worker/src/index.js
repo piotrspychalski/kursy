@@ -220,7 +220,7 @@ async function przyznaj(env, sesja) {
   // Konsultacja dołączona do pakietu treści to bezpłatny dodatek (nie część ceny), więc bez pola 14 dni dla usługi
   if (p.rodzaj !== 'usluga') rek.zakupy[sesja.id].gratis = !!p.konsultacje;
   await zapisz(env, email, rek);
-  try { await potwierdzenieZakupu(env, email, rek.zakupy[sesja.id]); } catch (e) { console.error('potwierdzenie', email, e.message); }
+  try { await potwierdzenieZakupu(env, email, rek.zakupy[sesja.id], sesja.id); } catch (e) { console.error('potwierdzenie', email, e.message); }
   return { email, przyznano: true, nowy: true };
 }
 
@@ -287,11 +287,11 @@ async function potwierdzenieOdstapienia(env, email, id, z) {
   await mail(env, klucz, 'info@houseofebm.com', `Odstąpienie od umowy: ${email}`,
     `${email} odstąpił(a) od umowy: ${z.nazwa}, ${zlote(z.kwota, z.waluta)}.\nZakup w Stripe: ${id}\nZwróć pieniądze w Stripe (Płatności → ta płatność → Zwrot) najpóźniej w ciągu 14 dni.`);
 }
-async function potwierdzenieZakupu(env, email, z) {
+async function potwierdzenieZakupu(env, email, z, id) {
   const m = trescPotwierdzenia(env, z);
   const klucz = await kluczResend(env);
   if (!klucz) { console.log('potwierdzenie zakupu (brak klucza Resend):', email, m.subject); return; }
-  await mail(env, klucz, email, m.subject, m.text, null, m.zalaczniki);
+  await mail(env, klucz, email, m.subject, m.text, null, m.zalaczniki, id ? `potwierdzenie/${id}` : null);
 }
 // Klucz Resend: sekret Workera RESEND_KEY (tekst, też .dev.vars) albo powiązanie RESEND z Cloudflare Secrets Store (.get())
 async function kluczResend(env) {
@@ -302,10 +302,11 @@ async function kluczResend(env) {
   return null;
 }
 const STRONY_PRODUKCYJNE = ['https://houseofebm.com', 'https://www.houseofebm.com'];
-async function mail(env, klucz, do_, subject, text, html, zalaczniki) {
+// klucz idempotencji (Resend, 24 h): ten sam e-mail wysłany dwa razy (np. webhook i powrót z Checkout równocześnie) wychodzi raz
+async function mail(env, klucz, do_, subject, text, html, zalaczniki, idem) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${klucz}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${klucz}`, 'Content-Type': 'application/json', ...(idem ? { 'Idempotency-Key': idem } : {}) },
     body: JSON.stringify({ from: env.MAIL_OD || 'House of EBM <kursy@houseofebm.com>', to: [do_], reply_to: 'info@houseofebm.com', subject, text, ...(html ? { html } : {}), ...(zalaczniki && zalaczniki.length ? { attachments: zalaczniki } : {}) }),
   });
   if (!r.ok) { console.error('resend', r.status, await r.text()); throw new Blad(502, 'mail'); }
@@ -479,9 +480,10 @@ async function obsluz(req, env) {
     return json({ ok: true });
   }
 
-  // Dopóki Worker ma klucz testowy Stripe, na żywej stronie nie otwieramy kasy (prawdziwa karta zostałaby odrzucona).
-  // Lokalny podgląd i workers.dev zostają z pełnym testowym Checkout. Po wpisaniu sk_live blokada znika sama.
-  const sprzedazWstrzymana = adres => /^sk_test_/.test(env.STRIPE_KEY || '') && STRONY_PRODUKCYJNE.includes(adres);
+  // Na żywej stronie kasa otwiera się dopiero przy jawnej fladze SPRZEDAZ = "wlaczona" (wrangler.toml) i kluczu sk_live.
+  // Flagę włącza właściciel po akceptacji Regulaminu przez prawnika (zdjęty baner PROJEKT). Bez niej albo przy kluczu
+  // testowym houseofebm.com pokazuje „sprzedaż wkrótce”. Lokalny podgląd i workers.dev zostają z pełnym testowym Checkout.
+  const sprzedazWstrzymana = adres => STRONY_PRODUKCYJNE.includes(adres) && (env.SPRZEDAZ !== 'wlaczona' || /^sk_test_/.test(env.STRIPE_KEY || ''));
 
   if (s === '/api/produkty' && M === 'GET') {
     const lista = [];
