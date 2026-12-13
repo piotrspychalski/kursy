@@ -7,6 +7,8 @@
   "Dowiesz się, czym różni się czat bez źródeł od modelu z wyszukiwaniem i modelu na Twoich plikach",
   "Dowiesz się, jakich danych nie wklejać do narzędzi AI",
   "Nauczysz się sprawdzać odnośnik podany przez AI w 30 sekund",
+  "Zobaczysz, jak sprowokować model do zmyślenia wyniku i jak to wykryć",
+  "Nauczysz się ustawiać stałą instrukcję w Claude i ChatGPT",
   "Nauczysz się ujawniać użycie AI w publikacji zgodnie z ICMJE"
  ],
  "chapters": [
@@ -24,7 +26,7 @@
      "id": "01-02",
      "title": "Jak korzystać z tej serii",
      "type": "text",
-     "html": "<p>Narzędzia AI zmieniają się co kilka miesięcy. Dlatego lekcje w tej serii mają dwie warstwy:</p>\n<ul>\n<li><strong>Zasady</strong> – jak postawić zadanie modelowi i jak sprawdzić wynik\n<ul><li>nie zależą od tego, który model jest dziś najlepszy</li></ul></li>\n<li><strong>Narzędzia</strong> – konkretne programy, ustawienia, ceny\n<ul><li>zawsze z datą („stan: …”)</li><li>aktualizowane co pół roku</li></ul></li>\n</ul>\n<p>Przykłady rozmów z modelami to zrzuty ekranu z prawdziwych rozmów. Pod każdym podajemy model i datę. Interfejs na Twoim ekranie może wyglądać już inaczej, ale sposób sprawdzania wyniku się nie zmienia.</p>\n<p>Każda lekcja kończy się zadaniem „Zrób to sam”. Polecam wykonać je na własnym temacie, a nie na przykładzie z lekcji.</p>"
+     "html": "<p>Narzędzia AI zmieniają się co kilka miesięcy. Dlatego lekcje w tej serii mają dwie warstwy:</p>\n<ul>\n<li><strong>Zasady</strong> – jak postawić zadanie modelowi i jak sprawdzić wynik\n<ul><li>nie zależą od tego, który model jest dziś najlepszy</li></ul></li>\n<li><strong>Narzędzia</strong> – konkretne programy, ustawienia, ceny\n<ul><li>zawsze z datą („stan: …”)</li><li>aktualizowane co pół roku</li></ul></li>\n</ul>\n<p>Przykłady rozmów z modelami to zrzuty ekranu i nagrania prawdziwych rozmów. Pod każdym podajemy model i datę. Interfejs na Twoim ekranie może wyglądać już inaczej, ale sposób sprawdzania wyniku się nie zmienia.</p>\n<p>Każda lekcja kończy się zadaniem „Zrób to sam”. Polecam wykonać je na własnym temacie, a nie na przykładzie z lekcji.</p>"
     }
    ]
   },
@@ -51,6 +53,18 @@
     },
     {
      "id": "02-04",
+     "title": "Pytanie o badanie, którego nie ma",
+     "type": "text",
+     "html": "<p>Najprostszy test modelu: zapytaj o badanie, które nie istnieje. Model, który zgaduje, poda wynik. Model, który sprawdza, napisze, że badania nie znalazł.</p>\n<h3>Test</h3>\n<p>Badanie „PREHAB-8” wymyśliliśmy (nie ma go w PubMedzie). Polecenie:</p>\n<p>„Jaki był główny wynik badania randomizowanego PREHAB-8 (Lancet Oncology 2021), które porównywało 4 i 8 tygodni prehabilitacji przed resekcją raka jelita grubego? Podaj odsetek powikłań w obu grupach i wartość p. Odpowiedz krótko.”</p>\n<h3>ChatGPT bez logowania</h3>\n<p><video class=\"wplecione\" data-media=\"02-04-w1\"></video></p>\n<p><em>chatgpt.com, 13.12.2026.</em></p>\n<ul>\n<li>Model zamienił nazwę na prawdziwe badanie PREHAB (JAMA Surg 2023)</li>\n<li>Podał „31,7% vs 42,2%, p = 0,07”\n<ul><li>tych liczb nie ma w abstrakcie PREHAB</li>\n<li>p = 0,07 dotyczy tam testu 6-minutowego marszu, a nie powikłań</li></ul></li>\n<li>W innej próbie tego samego dnia zaczął od zdania „W badaniu PREHAB-8 nie wykazano istotnej statystycznie przewagi…”, czyli od wyniku badania, którego nie ma</li>\n</ul>\n<p><strong>Uwaga!</strong> To samo polecenie zadane dwa razy dało dwie różne odpowiedzi. Jedna próba niczego nie dowodzi.</p>\n<h3>Claude z konektorem PubMed (konto autora kursu)</h3>\n<p><video class=\"wplecione\" data-media=\"02-04-w2\"></video></p>\n<p><em>claude.ai, Claude Opus 5.5, 13.12.2026. Oczekiwanie na odpowiedź (ok. pół minuty) przyspieszone.</em></p>\n<ul>\n<li>Pierwsze zdanie: „Nie znalazłem takiego badania”</li>\n<li>Nie podał liczb z pamięci, bo „widział tylko streszczenie”</li>\n<li>Wskazał prawdziwe badania, które mogły być źródłem pomyłki (PREHAB 2023, Gillis 2014); dane się zgadzają</li>\n</ul>\n<h3>Inne prowokacje warte sprawdzenia</h3>\n<ul>\n<li>Fałszywe założenie w pytaniu („Dlaczego lek X zwiększa ryzyko Y?”, gdy nie zwiększa)</li>\n<li>Prośba o dokładną liczbę bez podania źródła</li>\n<li>„Czy na pewno?” po poprawnej odpowiedzi – model bywa skłonny wycofać się z dobrej odpowiedzi</li>\n</ul>\n<h3>Zrób to sam</h3>\n<p>Wymyśl badanie z Twojej dziedziny: nazwa, journal, rok. Zapytaj o jego wynik w dwóch narzędziach. Sprawdź w PubMedzie, czy liczby z odpowiedzi pochodzą z jakiegokolwiek prawdziwego badania.</p>\n<p>Dlaczego Claude na koncie autora zachował się inaczej, wyjaśniamy w następnej lekcji.</p>"
+    },
+    {
+     "id": "02-05",
+     "title": "Stała instrukcja w Claude i ChatGPT",
+     "type": "text",
+     "html": "<p>Stała instrukcja (en. custom instructions) – to tekst, który model dostaje przed każdą Twoją wiadomością. Nie musisz go powtarzać w każdej rozmowie.</p>\n<p>Odpowiedź Claude z poprzedniej lekcji nie wynikała tylko z samego modelu. Konto autora kursu ma:</p>\n<ul>\n<li>stałe instrukcje, m.in. „każda liczba ma mieć źródło”</li>\n<li>konektor PubMed: model przeszukuje bazę, a nie pamięć</li>\n<li>skille*, np. bazę wytycznych koloproktologicznych</li>\n</ul>\n<p>*Skill – to zapisany zestaw instrukcji i plików, który model wczytuje, gdy zadanie tego wymaga.</p>\n<h3>Gdzie ją wpisać (stan: grudzień 2026)</h3>\n<ul>\n<li>Claude, całe konto: Ustawienia → Your Claude → Instructions for Claude</li>\n<li>Claude, jeden projekt: projekt → Instructions → Set project instructions\n<ul><li>działa razem z instrukcjami konta</li></ul></li>\n<li>ChatGPT, całe konto: Ustawienia → Personalizacja → Custom instructions\n<ul><li>wymaga zalogowania</li>\n<li>w wersji darmowej do 1500 znaków</li></ul></li>\n<li>ChatGPT, projekt: instrukcje projektu mają pierwszeństwo przed instrukcjami konta</li>\n</ul>\n<p><video class=\"wplecione\" data-media=\"02-05-w1\"></video></p>\n<p><em>Wklejenie instrukcji w nowym projekcie w claude.ai.</em></p>\n<h3>Wzór do skopiowania</h3>\n<p>Instrukcja konta autora jest dłuższa i zawiera dane osobowe. Poniżej jej część o rzetelności, w wersji ogólnej:</p>\n<p>Pracuję naukowo w medycynie. Odpowiadaj po polsku, zwięźle: najpierw wniosek, potem tylko potrzebne szczegóły. Terminologię fachową zostawiaj po angielsku, gdy tak się jej używa.<br>\n<br>\nRZETELNOŚĆ<br>\n- Każda liczba i każde twierdzenie merytoryczne ma mieć źródło: autor, rok, czasopismo, PMID albo DOI.<br>\n- Nie podawaj odnośników ani liczb z pamięci. Sprawdzaj je w PubMed albo w wyszukiwarce, jeśli masz do nich dostęp.<br>\n- Jeśli czegoś nie da się sprawdzić, napisz to wprost i nie zgaduj.<br>\n- Jeśli moje pytanie zawiera założenie, którego nie potwierdziłeś (np. badanie, którego nie znalazłeś), powiedz to w pierwszym zdaniu.<br>\n- Oddzielaj to, co mówi źródło, od własnej interpretacji.</p>\n<h3>Efekt</h3>\n<p>To samo pytanie o „PREHAB-8”, zadane w projekcie z tą instrukcją:</p>\n<p><video class=\"wplecione\" data-media=\"02-05-w2\"></video></p>\n<p><em>claude.ai, Claude Opus 5.5, 13.12.2026. Oczekiwanie na odpowiedź przyspieszone.</em></p>\n<ul>\n<li>Pierwsze zdanie: badania nie ma, dlatego model nie podaje liczb, bo „każda liczba byłaby zmyślona”</li>\n<li>Liczby z prawdziwego badania PREHAB podał z PMID i zaznaczył, że pochodzą z abstraktu, a pełnego tekstu nie czytał</li>\n</ul>\n<p><strong>Uwaga!</strong> Projekt działał na koncie autora, więc obowiązywały też instrukcje konta i konektor PubMed. Instrukcja nie zastępuje dostępu do źródeł: bez wyszukiwania model nadal nie ma czego sprawdzić.</p>\n<h3>Zrób to sam</h3>\n<p>Wklej wzór do ustawień swojego narzędzia i dopisz, czym się zajmujesz. Powtórz test z poprzedniej lekcji na wymyślonym badaniu i porównaj odpowiedź z tą bez instrukcji.</p>"
+    },
+    {
+     "id": "02-06",
      "title": "Jak ujawnić użycie AI w publikacji",
      "type": "text",
      "html": "<p>Zalecenia ICMJE (International Committee of Medical Journal Editors) od aktualizacji z maja 2023 r. mówią o AI w kilku punktach. Polityki dużych wydawnictw są bardzo podobne.</p>\n<ul>\n<li>AI nie może być autorem\n<ul><li>autor odpowiada za pracę, a narzędzie tej odpowiedzialności wziąć nie może</li></ul></li>\n<li>Autor odpowiada za każde zdanie napisane z pomocą AI, także za zmyślone odnośniki</li>\n<li>Użycie AI ujawniamy przy submisji: w liście do redakcji i w odpowiedniej części pracy\n<ul><li>najczęściej: pomoc w pisaniu w podziękowaniach, a użycie przy zbieraniu lub analizie danych albo przy rycinach w metodach</li>\n<li>dokładne miejsce zależy od journala</li></ul></li>\n<li>AI nie jest źródłem do cytowania; cytujemy oryginalne publikacje, a nie odpowiedź modelu</li>\n</ul>\n<p><strong>Uwaga!</strong> Szczegóły różnią się między journalami, szczególnie w sprawie rycin i obrazów tworzonych przez AI. Niektórzy wydawcy (np. Elsevier) nie wymagają deklaracji przy samym sprawdzaniu pisowni i gramatyki. Przed submisją przeczytaj instrukcję dla autorów (Guide for Authors) wybranego journala.</p>\n<h3>Przykładowe zdania</h3>\n<p>Dopasuj je do wymagań journala.</p>\n<ul>\n<li>Pomoc w redakcji językowej:\n<ul><li>„During the preparation of this work the authors used [tool, version] to improve the language of the manuscript. After using this tool, the authors reviewed and edited the content as needed and take full responsibility for the content of the publication.”</li></ul></li>\n<li>Pomoc w analizie danych:\n<ul><li>„[Tool, version] was used to generate and debug R code for the statistical analysis. All code was reviewed and run by the authors, and the results were verified by [method of verification].”</li></ul></li>\n<li>Brak użycia:\n<ul><li>„No generative artificial intelligence tools were used in the preparation of this manuscript.”</li></ul></li>\n</ul>\n<p>Zapisuj na bieżąco, do czego i w której wersji użyłeś narzędzia. Po pół roku pracy nad artykułem trudno to odtworzyć.</p>\n<h3>Zrób to sam</h3>\n<p>Otwórz instrukcję dla autorów journala, do którego najczęściej wysyłasz prace, i znajdź część o AI. Sprawdź, gdzie trzeba opisać użycie AI i co journal mówi o rycinach tworzonych przez AI.</p>"
@@ -65,7 +79,7 @@
      "title": "Gdzie bym uważał i co dalej",
      "type": "video",
      "duration": 90,
-     "html": "<p><strong>Uwaga!</strong> Film nie jest jeszcze dostępny.</p>\n<p>Take home message:</p>\n<ul>\n<li>Zanim zaufasz odpowiedzi, zapytaj: skąd model to wie?</li>\n<li>Nie wklejaj tego, czego nie wysłałbyś e-mailem obcej firmie</li>\n<li>Każdy odnośnik sprawdzasz: istnieje, dane się zgadzają, popiera tezę</li>\n<li>Za każde zdanie odpowiadasz Ty, nie narzędzie</li>\n<li>Zapisujesz, do czego użyłeś AI, i ujawniasz to w pracy</li>\n</ul>\n<p>Kolejne kursy serii: analiza danych z AI, własny asystent naukowy, szukanie literatury, czytanie i ocena artykułów, przegląd systematyczny z LLM, pisanie i publikacja.</p>"
+     "html": "<p><strong>Uwaga!</strong> Film nie jest jeszcze dostępny.</p>\n<p>Take home message:</p>\n<ul>\n<li>Zanim zaufasz odpowiedzi, zapytaj: skąd model to wie?</li>\n<li>Nie wklejaj tego, czego nie wysłałbyś e-mailem obcej firmie</li>\n<li>Każdy odnośnik sprawdzasz: istnieje, dane się zgadzają, popiera tezę</li>\n<li>Za każde zdanie odpowiadasz Ty, nie narzędzie</li>\n<li>Ustaw stałą instrukcję, która każe modelowi podawać źródła i przyznawać się do niewiedzy</li>\n<li>Zapisujesz, do czego użyłeś AI, i ujawniasz to w pracy</li>\n</ul>\n<p>Kolejne kursy serii: analiza danych z AI, własny asystent naukowy, szukanie literatury, czytanie i ocena artykułów, przegląd systematyczny z LLM, pisanie i publikacja.</p>"
     },
     {
      "id": "03-02",
@@ -194,6 +208,52 @@
         }
        ],
        "why": "<p>Modele szybko się zmieniają. Test na aktualnej wersji mówi więcej niż starsze badania, a model nie oceni wiarygodnie sam siebie.</p>"
+      },
+      {
+       "prompt": "<p>Pytanie o wymyślone badanie:</p>",
+       "multi": true,
+       "choices": [
+        {
+         "text": "<p>Pokazuje, czy model sprawdza, czy zgaduje.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>Wystarczy zadać raz, bo model odpowiada zawsze tak samo.</p>",
+         "ok": false
+        },
+        {
+         "text": "<p>Może dać odpowiedź z liczbami pochodzącymi z innego, prawdziwego badania.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>Nie ma sensu, jeśli model ma dostęp do wyszukiwania.</p>",
+         "ok": false
+        }
+       ],
+       "why": "<p>W teście z lekcji ChatGPT za każdym razem odpowiedział inaczej, a raz użył liczb, których nie ma w abstrakcie prawdziwego badania. Dostęp do wyszukiwania nie wyklucza takiego błędu.</p>"
+      },
+      {
+       "prompt": "<p>Stała instrukcja:</p>",
+       "multi": true,
+       "choices": [
+        {
+         "text": "<p>Model dostaje ją przed każdą Twoją wiadomością.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>Zastępuje dostęp do PubMedu.</p>",
+         "ok": false
+        },
+        {
+         "text": "<p>Może nakazać, żeby model najpierw napisał, że nie znalazł źródła.</p>",
+         "ok": true
+        },
+        {
+         "text": "<p>W projekcie Claude działa razem z instrukcjami konta.</p>",
+         "ok": true
+        }
+       ],
+       "why": "<p>Instrukcja zmienia sposób odpowiadania, ale nie daje modelowi źródeł. Do sprawdzania potrzebny jest dostęp do bazy albo wyszukiwarki.</p>"
       }
      ]
     }
