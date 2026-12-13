@@ -13,11 +13,13 @@ function spisTresci(k, l) {
 // z Workera (f.url: https, a w podglądzie lokalny Worker na http://localhost lub 127.0.0.1; Worker sam wysyła
 // Content-Disposition: attachment)
 const ADRES_PLIKU = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$))/i;
+// Adres pliku lekcji: podpisany z Workera (kursy zamknięte) albo plik na stronie
+const adresPliku = (k, f) => f.url && ADRES_PLIKU.test(f.url) ? f.url : `pliki/${k.slug}/${f.file}`;
 function materialy(k, l) {
   if (!l.files || !l.files.length) return '';
   return `<section class="pliki"><h2>Materiały do pobrania</h2><ul>${l.files.map(f => {
     const ext = ((f.file || '').split('.').pop() || '').toUpperCase();
-    const href = f.url && ADRES_PLIKU.test(f.url) ? f.url : `pliki/${k.slug}/${f.file}`;
+    const href = adresPliku(k, f);
     return `<li><a href="${esc(href)}" download>${esc(f.name)}</a> <span class="typ">${esc(ext)}${f.size ? ` · ${rozmiar(f.size)}` : ''}</span></li>`;
   }).join('')}</ul></section>`;
 }
@@ -57,8 +59,9 @@ const zamknieta = (k, l) => !!l.platna && !l.html && !l.quiz && !zrodloWideo(k, 
 function lekcja(k, l) {
   document.title = `${l.title} · ${k.title}`;
   document.body.classList.add('tryb-lekcji');
-  const p = Postep.ostatnia(k.slug, l.id);
   const zamk = zamknieta(k, l);
+  // Zamknięta lekcja nie jest „ostatnią”: „Kontynuuj” na stronie kursu prowadziłby znów do blokady
+  const p = zamk ? Postep.wczytaj(k.slug) : Postep.ostatnia(k.slug, l.id);
   pasekGorny(k);
   const ch = k.chapters[l.ci], prev = k.lekcje[l.nr - 1], next = k.lekcje[l.nr + 1];
   const link = x => `#/${k.slug}/${x.id}`;
@@ -71,7 +74,9 @@ function lekcja(k, l) {
     <article class="lekcja${l.type === 'video' ? ' z-wideo' : ''}">
       <p class="kicker"><a href="#/${k.slug}">Rozdział ${l.ci + 1}</a> · ${esc(ch.title)} · lekcja ${l.li + 1} z ${ch.lessons.length}</p>
       <h1>${esc(l.title)}</h1>
-      ${zamk ? `<div class="blokada" id="blokada"><p><b>Ta lekcja jest w pełnej wersji kursu.</b> Program kursu i lekcje z podglądem są dostępne bez logowania.</p></div>` : `
+      ${zamk ? `<div class="blokada" id="blokada" data-dostep="${esc(dostepKursu(k.slug))}"><p>${dostepKursu(k.slug) === 'logowanie'
+        ? '<b>Ta lekcja jest dostępna po zalogowaniu.</b> Kurs jest bezpłatny, wystarczy konto House of EBM. Program kursu i lekcje z podglądem są otwarte bez logowania.'
+        : '<b>Ta lekcja jest w pełnej wersji kursu.</b> Program kursu i lekcje z podglądem są otwarte bez logowania.'}</p></div>` : `
       ${l.type === 'video' ? `<div class="wideo" id="wideo"></div><p class="wznow" id="wznow" hidden></p>` : ''}
       ${l.html ? `<div class="tresc">${l.html}</div>` : ''}
       ${materialy(k, l)}
@@ -94,6 +99,8 @@ function lekcja(k, l) {
 
   // Linki zewnętrzne w nowej karcie, żeby nie gubić miejsca w kursie
   $$('.tresc a[href^="http"]', app).forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
+  // Link w tekście do pliku z materiałów lekcji (import: dawne pliki z serwera Thinkific): ten sam adres co „Materiały do pobrania”
+  $$('a[data-plik]', app).forEach(a => { const f = (l.files || []).find(x => x.file === a.dataset.plik); if (f) a.href = adresPliku(k, f); });
   // Hak dla konta (09b-konto.js): wypełnia blokadę przyciskami „Zaloguj” / „Kup”; po zakupie wystarczy trasa()
   if (zamk && typeof KONTO !== 'undefined' && KONTO.blokada) KONTO.blokada($('#blokada', app), k, l);
   if (l.type === 'video' && !zamk) odtwarzacz = podlaczWideo(k, l, $('#wideo', app), p.pos[l.id]);

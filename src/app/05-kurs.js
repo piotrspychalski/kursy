@@ -1,9 +1,10 @@
 // Strona kursu: opis, czego się nauczysz, program z postępem
 function wierszLekcji(k, l, done, biezaca) {
   const typ = l.type === 'video' && l.duration ? czas(l.duration) : TYP[l.type] || l.type;
-  return `<li><a href="#/${k.slug}/${l.id}" data-id="${esc(l.id)}"${biezaca ? ' aria-current="page"' : ''}>
+  const zamk = zamknieta(k, l), gdzie = dostepKursu(k.slug) === 'logowanie' ? 'po zalogowaniu' : 'w pełnej wersji';
+  return `<li><a href="#/${k.slug}/${l.id}" data-id="${esc(l.id)}"${biezaca ? ' aria-current="page"' : ''}${zamk ? ` class="zamk" title="Lekcja ${gdzie}"` : ''}>
     <span class="znak${done ? ' ok' : ''}" aria-hidden="true"></span>
-    <span class="t">${esc(l.title)}<span class="sr">${done ? ' (ukończona)' : ''}</span></span><span class="typ">${esc(typ)}</span></a></li>`;
+    <span class="t">${esc(l.title)}<span class="sr">${done ? ' (ukończona)' : ''}${zamk ? ` (${gdzie})` : ''}</span></span><span class="typ">${zamk ? '<i class="klodka" aria-hidden="true"></i>' : ''}${esc(typ)}</span></a></li>`;
 }
 
 // Rozdział z licznikiem ukończonych lekcji (spis w odtwarzaczu i program na stronie kursu)
@@ -29,7 +30,7 @@ function stronaKursu(k) {
     <p class="kicker"><a href="#/">Kursy</a></p>
     <h1>${esc(k.title)}</h1>
     <p class="lead">${esc(k.summary)}</p>
-    <p class="meta">${rozdzialowSlownie(k.chapters.length)} · ${lekcjiSlownie(k.lekcje.length)}${k.wideoMin ? ` · ${czasSlownie(k.wideoMin)} wideo` : ''}${zrob ? ` · ukończone ${zrob}/${k.lekcje.length}` : ''}</p>
+    <p class="meta">${rozdzialowSlownie(k.chapters.length)} · ${lekcjiSlownie(k.lekcje.length)}${k.wideoMin ? ` · ${czasSlownie(k.wideoMin)} wideo` : ''} · ${esc(etykietaDostepu(k.slug))}${zrob ? ` · ukończone ${zrob}/${k.lekcje.length}` : ''}</p>
     <div class="start">${start}</div>
     ${k.outcomes && k.outcomes.length ? `<h2>Czego się nauczysz</h2><ul class="cele">${k.outcomes.map(o => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}
     <h2>Program</h2><div class="program">${program}</div>
