@@ -8,7 +8,8 @@ command = "node tools/tresc.cjs"
 
 [vars]
 # Strony, z których wolno wołać API i na które wolno wracać (Checkout, link z e-maila)
-SITE = "https://houseofebm.com,https://www.houseofebm.com,https://piotrspychalski.pl,http://localhost:8748,http://localhost:8751"
+# Adresy strony (CORS, powrót z logowania i kasy). localhost działa tylko w trybie DEV (wrangler dev).
+SITE = "https://houseofebm.com,https://www.houseofebm.com"
 MAIL_OD = "House of EBM <kursy@houseofebm.com>"
 # Załączniki e-maila potwierdzenia zakupu (PDF z houseofebm.com/umowa/, generuje tools/pdf_umowy.sh)
 REGULAMIN_WERSJA = "2026-12-13"

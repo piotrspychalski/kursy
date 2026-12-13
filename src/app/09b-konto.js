@@ -326,7 +326,9 @@ const KONTO = (() => {
     }
     if (s) {
       const { status, d } = await api('POST', '/api/kupiono', { s });
-      if (status === 200) { zapisz(d); pasek('Dziękujemy! Zakup potwierdzony, kurs jest odblokowany. Potwierdzenie przyjdzie e-mailem.'); }
+      // Sesję po zakupie Worker daje tylko zalogowanemu kupującemu; zakup bez logowania: link logowania na adres z płatności
+      if (status === 200 && d.sesja) { zapisz(d); pasek('Dziękujemy! Zakup potwierdzony, kurs jest odblokowany. Potwierdzenie przyjdzie e-mailem.'); }
+      else if (status === 200) pasek('Dziękujemy! Zakup potwierdzony. Na adres podany przy płatności wysłaliśmy link logowania: kliknij go, żeby otworzyć kurs.');
       else pasek(komunikat(d));
       return trasa();
     }

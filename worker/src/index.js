@@ -64,9 +64,11 @@ export async function sprawdzToken(env, token, typ) {
 
 // ── odpowiedzi i CORS
 function dozwolone(env) { return String(env.SITE || '').split(',').map(s => s.trim()).filter(Boolean); }
+// Lokalny podgląd (localhost) tylko w trybie DEV (wrangler dev, .dev.vars); produkcyjny Worker przyjmuje wyłącznie adresy z SITE
+const dozwolony = (env, o) => !!o && (dozwolone(env).includes(o) || (env.DEV === '1' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)));
 function cors(env, req) {
   const o = req.headers.get('Origin');
-  return o && dozwolone(env).includes(o)
+  return dozwolony(env, o)
     ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' }
     : {};
 }
@@ -76,7 +78,7 @@ class Blad extends Error { constructor(status, kod) { super(kod); this.status = 
 // Adres powrotu: tylko na dozwolone strony (np. https://houseofebm.com/kursy/)
 function adresPowrotu(env, wroc) {
   let u; try { u = new URL(wroc); } catch (e) { throw new Blad(400, 'zly_adres'); }
-  if (!dozwolone(env).includes(u.origin)) throw new Blad(400, 'zly_adres');
+  if (!dozwolony(env, u.origin)) throw new Blad(400, 'zly_adres');
   return u.origin + u.pathname;
 }
 
@@ -114,6 +116,7 @@ const kursAktywny = k => !!k && (!k.do || k.do > teraz());
 // Kursy objęte abonamentem: zapisane przy zakupie, inaczej z cennika; null = wszystkie płatne
 function kursyAbonamentu(a) {
   if (Array.isArray(a.kursy)) return a.kursy;
+  if (!a.produkt) return []; // abonament bez produktu: żadnych kursów (nie „wszystkie”)
   const p = a.produkt && produkt(a.produkt);
   return p && Array.isArray(p.kursy) ? p.kursy : null;
 }
@@ -301,7 +304,6 @@ async function kluczResend(env) {
   }
   return null;
 }
-const STRONY_PRODUKCYJNE = ['https://houseofebm.com', 'https://www.houseofebm.com'];
 // klucz idempotencji (Resend, 24 h): ten sam e-mail wysłany dwa razy (np. webhook i powrót z Checkout równocześnie) wychodzi raz
 async function mail(env, klucz, do_, subject, text, html, zalaczniki, idem) {
   const r = await fetch('https://api.resend.com/emails', {
@@ -354,7 +356,11 @@ async function zmianaAbonamentu(env, sub) {
   const email = await env.DOSTEP.get('sub:' + sub.id);
   if (!email) return; // subskrypcja spoza kursów albo jeszcze nieprzypisana (przypisze ją checkout.session.completed)
   const rek = await wczytaj(env, email);
-  rek.abonament = { ...(rek.abonament || {}), id: sub.id, status: sub.status, do: koniecOkresu(sub) };
+  // Zakres abonamentu: z rekordu (ten sam abonament) albo z metadanych subskrypcji w Stripe (subscription_data.metadata.produkt).
+  // Gdy rekord zginął (KV bez transakcji), nie zgadujemy: bez produktu abonament nie daje żadnych kursów (kursyAbonamentu).
+  const a = rek.abonament && rek.abonament.id === sub.id ? rek.abonament : {};
+  const p = produkt(a.produkt || (sub.metadata && sub.metadata.produkt));
+  rek.abonament = { ...a, id: sub.id, status: sub.status, do: koniecOkresu(sub), produkt: p ? p.id : null, kursy: p ? p.kursy || null : [] };
   await zapisz(env, email, rek);
 }
 
@@ -480,16 +486,15 @@ async function obsluz(req, env) {
     return json({ ok: true });
   }
 
-  // Na żywej stronie kasa otwiera się dopiero przy jawnej fladze SPRZEDAZ = "wlaczona" (wrangler.toml) i kluczu sk_live.
-  // Flagę włącza właściciel po akceptacji Regulaminu przez prawnika (zdjęty baner PROJEKT). Bez niej albo przy kluczu
-  // testowym houseofebm.com pokazuje „sprzedaż wkrótce”. Lokalny podgląd i workers.dev zostają z pełnym testowym Checkout.
-  const sprzedazWstrzymana = adres => STRONY_PRODUKCYJNE.includes(adres) && (env.SPRZEDAZ !== 'wlaczona' || /^sk_test_/.test(env.STRIPE_KEY || ''));
+  // Kasa: na produkcyjnym Workerze tylko przy jawnej fladze SPRZEDAZ = "wlaczona" (wrangler.toml, po akceptacji Regulaminu
+  // przez prawnika) i kluczu sk_live, niezależnie od Origin i adresu powrotu. Testowa kasa (sk_test) wyłącznie w trybie DEV.
+  const kasaZamknieta = env.DEV !== '1' && !(env.SPRZEDAZ === 'wlaczona' && /^sk_live_/.test(env.STRIPE_KEY || ''));
 
   if (s === '/api/produkty' && M === 'GET') {
     const lista = [];
     for (const [rodzaj, z] of [['kurs', PRODUKTY.produkty], ['pakiet', PRODUKTY.pakiety], ['abonament', PRODUKTY.abonamenty], ['usluga', PRODUKTY.uslugi]])
       for (const klucz of Object.keys(z || {})) { const p = produkt(`${rodzaj}:${klucz}`); if (p) lista.push({ id: p.id, rodzaj, kurs: rodzaj === 'kurs' ? klucz : null, nazwa: p.nazwa, cena: p.cena, waluta: p.waluta, interwal: p.interwal || null, dni: p.dni || null, kursy: p.kursy || null, konsultacje: p.konsultacje || null }); }
-    return json({ produkty: lista, google: env.GOOGLE_CLIENT_ID || null, regulamin: wersjaRegulaminu(env), sprzedaz: !sprzedazWstrzymana(req.headers.get('Origin')) });
+    return json({ produkty: lista, google: env.GOOGLE_CLIENT_ID || null, regulamin: wersjaRegulaminu(env), sprzedaz: !kasaZamknieta });
   }
 
   if (s === '/api/zaloguj' && M === 'POST') {
@@ -533,7 +538,7 @@ async function obsluz(req, env) {
 
   if (s === '/api/kup' && M === 'POST') {
     const b = await cialo(req), p = produkt(b.produkt), wroc = adresPowrotu(env, b.wroc);
-    if (sprzedazWstrzymana(new URL(wroc).origin) || sprzedazWstrzymana(req.headers.get('Origin'))) throw new Blad(503, 'sprzedaz_wkrotce');
+    if (kasaZamknieta) throw new Blad(503, 'sprzedaz_wkrotce');
     if (!p) throw new Blad(400, 'zly_produkt');
     wymagajRegulaminu(env, b);
     // Treść cyfrowa dostępna od razu: kupujący musi wyraźnie zażądać dostępu przed upływem 14 dni (pole na stronie przed kasą).
@@ -551,7 +556,7 @@ async function obsluz(req, env) {
       line_items: { 0: { price_data: cena, quantity: 1 } },
       success_url: `${wroc}?kupiono={CHECKOUT_SESSION_ID}${powrot}`,
       cancel_url: `${wroc}${powrot}`,
-      metadata: { produkt: p.id, regulamin: b.regulamin, ...(usluga ? {} : { zgoda_14dni: new Date().toISOString() }), ...(zgUsl ? { zgoda_usluga: zgUsl } : {}) },
+      metadata: { produkt: p.id, regulamin: b.regulamin, ...(email ? { konto: email } : {}), ...(usluga ? {} : { zgoda_14dni: new Date().toISOString() }), ...(zgUsl ? { zgoda_usluga: zgUsl } : {}) },
       custom_text: { submit: { message: 'Klikając „Zapłać”, składasz zamówienie z obowiązkiem zapłaty.'
         + (usluga ? ' Termin konsultacji ustalimy e-mailem.' : ' Dostęp do kursu zaczyna się od razu po zapłacie, zgodnie z Twoim żądaniem złożonym na stronie. Prawo odstąpienia od umowy wygasa z chwilą rozpoczęcia dostępu.')
         + (!usluga && p.konsultacje ? ` W Pakiecie bezpłatnie dodajemy ${p.konsultacje} h konsultacji; termin ustalimy e-mailem.` : '')
@@ -577,7 +582,20 @@ async function obsluz(req, env) {
     if (!przyznano) throw new Blad(402, 'nieoplacone');
     // Sesja Checkout jest jednorazowym dowodem zakupu: loguje tylko świeżo zakończony zakup (24 h)
     if (ses.created && teraz() - ses.created > DZIEN) throw new Blad(401, 'stara_sesja');
-    return json(await sesja(env, email));
+    // Sesję wydajemy tylko, gdy kasę otworzył zalogowany użytkownik i zapłacił na ten sam adres. E-mail wpisany w Stripe
+    // niczego nie dowodzi (każdy może wpisać cudzy), więc przy zakupie bez logowania wysyłamy link logowania na ten adres.
+    const md = ses.metadata || {};
+    if (md.konto && normEmail(md.konto) === email) return json(await sesja(env, email));
+    if (!(await env.DOSTEP.get('kl:' + id))) {
+      await env.DOSTEP.put('kl:' + id, '1', { expirationTtl: 2 * DZIEN });
+      let wroc = null;
+      try { const u = new URL(ses.success_url || ''); wroc = adresPowrotu(env, u.origin + u.pathname); } catch (e) { wroc = null; }
+      if (wroc) {
+        const t = await podpisz(env, { t: 'link', e: email, x: teraz() + LINK_S, r: md.regulamin || undefined });
+        try { await wyslijLink(env, email, `${wroc}?zaloguj=${encodeURIComponent(t)}`); } catch (e) { console.error('link po zakupie', email, e.message); }
+      }
+    }
+    return json({ ok: true, zaloguj: true });
   }
   if (s === '/api/konto/portal' && M === 'POST') {
     const email = await zalogowany(env, req), wroc = adresPowrotu(env, (await cialo(req)).wroc);
