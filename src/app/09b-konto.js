@@ -8,7 +8,7 @@ const KONTO = (() => {
   const KLUCZ = 'hoebm-kursy:konto';
   const zl = (gr, waluta) => `${(gr / 100).toLocaleString('pl-PL', { minimumFractionDigits: gr % 100 ? 2 : 0, maximumFractionDigits: 2 })} ${!waluta || waluta === 'pln' ? 'zł' : waluta.toUpperCase()}`;
   const OKRES = { month: 'mies.', year: 'rok' };
-  const BLEDY = { za_duzo: 'Wysłaliśmy już kilka linków. Sprawdź skrzynkę (także spam) albo spróbuj za godzinę.', zly_email: 'Sprawdź adres e-mail.',
+  const BLEDY = { sprzedaz_wkrotce: 'Sprzedaż kursów ruszy w ciągu kilku dni. Napisz na info@houseofebm.com, jeśli chcesz kupić wcześniej.', za_duzo: 'Wysłaliśmy już kilka linków. Sprawdź skrzynkę (także spam) albo spróbuj za godzinę.', zly_email: 'Sprawdź adres e-mail.',
     link_niewazny: 'Link logowania wygasł albo był już nieważny. Poproś o nowy.', google: 'Nie udało się zalogować przez Google.',
     brak_zgody_14: 'Zaznacz pole o rozpoczęciu dostępu przed upływem 14 dni.', nieoplacone: 'Płatność nie została jeszcze potwierdzona. Jeśli pieniądze zeszły z konta, odśwież stronę za minutę.', stara_sesja: 'Zaloguj się adresem e-mail użytym przy zakupie.' };
 
@@ -64,6 +64,7 @@ const KONTO = (() => {
   function oferta(el, slug) {
     const p = (KATALOG.produkty || {})[slug];
     const rysuj = c => {
+      if (c && c.sprzedaz === false) { el.innerHTML = `<p class="k-meta">Sprzedaż kursów ruszy w ciągu kilku dni. Jeśli chcesz kupić wcześniej albo dostać wiadomość o starcie, napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>. Logowanie, darmowe kursy i lekcje z podglądem działają już teraz.</p>`; return; }
       const lista = c ? c.produkty : p ? [{ id: `kurs:${slug}`, rodzaj: 'kurs', kurs: slug, nazwa: p.nazwa, cena: p.cena, waluta: p.waluta }] : [];
       // Pakiety i abonamenty z listą „kursy” pokazujemy tylko przy kursach, które obejmują (np. Ścieżka EBM)
       const obejmuje = x => !x.kursy || x.kursy.includes(slug);
@@ -244,6 +245,7 @@ const KONTO = (() => {
       <div class="k-oferta"><p class="k-meta">Wczytuję cennik…</p></div></div>`;
     const el = $('.k-oferta', d);
     pobierzCennik().then(c => {
+      if (c && c.sprzedaz === false) { el.innerHTML = `<p class="k-meta">Sprzedaż kursów ruszy w ciągu kilku dni. Jeśli chcesz kupić wcześniej albo dostać wiadomość o starcie, napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>. Logowanie, darmowe kursy i lekcje z podglądem działają już teraz.</p>`; return; }
       const u = (c ? c.produkty : []).filter(x => x.rodzaj === 'usluga').sort((a, b) => a.cena - b.cena);
       if (!u.length) { el.innerHTML = '<p class="k-meta">Nie udało się wczytać cennika. Spróbuj za chwilę albo napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>.</p>'; return; }
       el.innerHTML = u.map(x => `<button type="button" class="btn${x.konsultacje > 1 ? ' jasny' : ''}" data-kup="${esc(x.id)}">${esc(x.nazwa)}<small>${zl(x.cena, x.waluta)} (cena końcowa)</small></button>`).join('') +
