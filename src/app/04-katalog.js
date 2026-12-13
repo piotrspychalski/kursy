@@ -6,7 +6,8 @@ function katalog() {
     return `<li><a href="#/${k.slug}">
       <h3>${esc(k.title)}</h3>
       <p>${esc(k.summary)}</p>
-      <span class="meta"><b class="dostep${k.dostep || k.platny ? ' zamkniety' : ''}">${esc(etykietaDostepu(k.slug))}</b><br>${rozdzialowSlownie(k.chapters)} · ${lekcjiSlownie(k.lessons)}${k.videoMin ? ` · ${czasSlownie(k.videoMin)} wideo` : ''}${zrob ? `<br>ukończone ${Math.min(zrob, k.lessons)}/${k.lessons}` : ''}</span>
+      <b class="dostep${k.dostep || k.platny ? ' zamkniety' : ''}">${esc(etykietaDostepu(k.slug))}</b>
+      <span class="meta">${rozdzialowSlownie(k.chapters)} · ${lekcjiSlownie(k.lessons)}${k.videoMin ? ` · ${czasSlownie(k.videoMin)} wideo` : ''}${zrob ? ` · ukończone ${Math.min(zrob, k.lessons)}/${k.lessons}` : ''}</span>
     </a></li>`;
   }).join('');
   const zap = KATALOG.zapowiedzi.length ? `<h2>Wkrótce</h2><ul class="zapowiedzi">${KATALOG.zapowiedzi.map(z => `<li>${esc(z.title)}</li>`).join('')}</ul>` : '';
