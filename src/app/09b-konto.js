@@ -113,10 +113,10 @@ const KONTO = (() => {
         <button class="btn jasny" type="submit">Wyślij link</button></div>
         ${poleRegulaminu()}
         <label class="k-pole"><input type="checkbox" name="newsletter"><span>Chcę dostawać newsletter House of EBM na podany e-mail: informacje o nowych kursach, materiałach i ofertach. Mogę się wypisać w każdej chwili. <a href="../regulamin/#newsletter" target="_blank" rel="noopener">Regulamin newslettera</a>.</span></label>
-        <p class="k-meta k-adm">Administratorem Twoich danych jest House of EBM (Piotr Spychalski, Praktyka Lekarska lek. Piotr Spychalski, ul. Toruńska 20/12, 80-747 Gdańsk). Do Konta potrzebujemy tylko adresu e-mail. Szczegóły: <a href="../prywatnosc/" target="_blank" rel="noopener">Polityka prywatności</a>.</p>
         <p class="k-info" role="status" hidden></p>
       </form><div class="k-google" hidden><span>albo</span><button type="button" class="btn jasny k-gstart">Zaloguj przez Google</button><div class="k-gbtn"></div>
-        <p class="k-meta">Google przekaże nam Twój adres e-mail. Nie dostaniemy dostępu do Twojego konta Google.</p></div>`;
+        <p class="k-meta">Google przekaże nam Twój adres e-mail. Nie dostaniemy dostępu do Twojego konta Google.</p></div>
+      <p class="k-adm">Administrator danych: House of EBM (Piotr Spychalski, Gdańsk). Do Konta wystarczy adres e-mail. <a href="../prywatnosc/" target="_blank" rel="noopener">Polityka prywatności</a></p>`;
     const f = $('form', el), info = $('.k-info', el), reg = $('[name=regulamin]', f);
     const zgody = () => ({ newsletter: f.newsletter.checked });
     reg.addEventListener('change', () => reg.closest('.k-zgoda').classList.remove('brak'));
@@ -354,7 +354,7 @@ const KONTO = (() => {
   .k-op-opis{grid-column:1/-1;font:400 13px/1.45 var(--sans);opacity:.85}
   .k-dalej{margin:14px 0 6px}.k-dalej .btn:disabled{opacity:.5;cursor:not-allowed}
   .k-podpowiedz{margin:0 0 8px}
-  .k-adm{font-size:12px;line-height:1.45;margin:8px 0 0}
+  .k-adm{font-size:11px;line-height:1.4;color:var(--muted);margin:16px 0 0}.k-adm a{color:inherit}
   .k-google .btn{margin-bottom:6px}.k-google .k-meta{font-size:12px;margin:6px 0 0}
   .k-odst{font-size:14px}
   @media (max-width:560px){.k-zakup{padding:14px}.k-opcja{padding:12px 14px;gap:2px 12px}.k-op-nazwa{font-size:15px}.k-op-cena{font-size:14px}}
