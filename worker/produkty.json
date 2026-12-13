@@ -1,5 +1,5 @@
 {
- "_opis": "Cennik i dostęp do kursów House of EBM (czyta build.js i Worker). Kursy spoza list są publiczne (EBM 001, EBM AI 001). „platne”: kursy kupowane pojedynczo, dostęp bezterminowy, certyfikat w cenie (treść w prywatnym kursy-tresc; kurs dopisujemy dopiero, gdy jego treść jest w kursy-tresc). „logowanie”: darmowe po zalogowaniu (obecnie żaden). „podglad”: lekcje otwarte bez zakupu. „produkty”: cena kursu. „pakiety”: płatne jednorazowo; „kursy” = które kursy obejmuje (bez pola: wszystkie płatne); „dni” = czas dostępu (bez pola: bezterminowo); „konsultacje” = liczba konsultacji 1 h w cenie. „abonamenty”: odnawiane automatycznie co „interwal” (month/year), tylko kartą, rezygnacja w każdej chwili ze skutkiem na koniec opłaconego okresu. „uslugi”: konsultacje (usługa, nie treść cyfrowa; osobne pole o 14 dniach). Ceny w groszach (9900 = 99,00 zł). Cennik: sesja PRICING, 2026-12-13.",
+ "_opis": "Cennik i dostęp do kursów House of EBM (czyta build.js i Worker). Kursy spoza list są publiczne (EBM 001, EBM AI 001). „platne”: kursy kupowane pojedynczo, dostęp bezterminowy, certyfikat w cenie (treść w prywatnym kursy-tresc; kurs dopisujemy dopiero, gdy jego treść jest w kursy-tresc). „logowanie”: darmowe po zalogowaniu (obecnie żaden). „podglad”: lekcje otwarte bez zakupu. „produkty”: cena kursu. „pakiety”: płatne jednorazowo; „kursy” = które kursy obejmuje (bez pola: wszystkie płatne); „dni” = czas dostępu (bez pola: bezterminowo); „konsultacje” = godziny konsultacji dodawane bezpłatnie w prezencie (nie część ceny). „abonamenty”: odnawiane automatycznie co „interwal” (month/year), tylko kartą, rezygnacja w każdej chwili ze skutkiem na koniec opłaconego okresu. „uslugi”: konsultacje (usługa, nie treść cyfrowa; osobne pole o 14 dniach). Ceny w groszach (9900 = 99,00 zł). Cennik: sesja PRICING, 2026-12-13.",
  "platne": [
   "ebm-101",
   "ebm-201",
@@ -49,7 +49,7 @@
    ]
   },
   "rok": {
-   "nazwa": "Wszystkie kursy na 12 miesięcy + konsultacja 1 h",
+   "nazwa": "Wszystkie kursy na 12 miesięcy (w prezencie 1 h konsultacji)",
    "cena": 49900,
    "waluta": "pln",
    "dni": 365,

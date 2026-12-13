@@ -186,6 +186,8 @@ async function przyznaj(env, sesja) {
   rek.zakupy[sesja.id] = { produkt: p.id, nazwa: p.nazwa, kwota: sesja.amount_total ?? p.cena, waluta: sesja.currency || p.waluta, kiedy: od,
     do: p.rodzaj === 'pakiet' && !(p.kursy && !p.dni) ? rek.wszystkie.do : null, abonament: p.rodzaj === 'abonament' ? p.interwal : null,
     zgoda14: md.zgoda_14dni || null, konsultacje: p.konsultacje || 0, zgodaUsluga: md.zgoda_usluga || null };
+  // Konsultacja dołączona do pakietu treści to bezpłatny dodatek (nie część ceny), więc bez pola 14 dni dla usługi
+  if (p.rodzaj !== 'usluga') rek.zakupy[sesja.id].gratis = !!p.konsultacje;
   await zapisz(env, email, rek);
   try { await potwierdzenieZakupu(env, email, rek.zakupy[sesja.id]); } catch (e) { console.error('potwierdzenie', email, e.message); }
   return { email, przyznano: true, nowy: true };
@@ -208,10 +210,12 @@ export function trescPotwierdzenia(env, z) {
     String(z.produkt || '').startsWith('usluga:') ? null : z.abonament ? `- abonament odnawiany automatycznie co ${OKRES_TXT[z.abonament] || z.abonament}; anulujesz go w każdej chwili w Koncie („Zarządzaj abonamentem”), ze skutkiem na koniec opłaconego okresu`
       : z.do ? `- dostęp do: ${new Date(z.do * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' })}` : '- dostęp: bez ograniczenia czasu',
     '',
-    ...(z.konsultacje ? [`- konsultacje 1 h w cenie: ${z.konsultacje}; termin ustalimy e-mailem (napisz na info@houseofebm.com)`] : []),
+    ...(z.konsultacje ? [z.gratis
+      ? `- w prezencie dodajemy bezpłatnie ${z.konsultacje} h konsultacji (dodatek, nie część ceny); termin ustalimy e-mailem (napisz na info@houseofebm.com)`
+      : `- konsultacje 1 h: ${z.konsultacje}; termin ustalimy e-mailem (napisz na info@houseofebm.com)`] : []),
     '',
     ...(z.zgoda14 ? [`Potwierdzamy też Twoje oświadczenie złożone przed zapłatą (${data(Date.parse(z.zgoda14) / 1000)}): zażądałeś(-aś) rozpoczęcia dostarczania treści cyfrowych przed upływem 14-dniowego terminu do odstąpienia od umowy i przyjąłeś(-ęłaś) do wiadomości, że z chwilą rozpoczęcia dostępu tracisz prawo odstąpienia od umowy.`, ''] : []),
-    ...(z.konsultacje ? [z.zgodaUsluga
+    ...(z.konsultacje && !z.gratis ? [z.zgodaUsluga
       ? `Konsultacje: zażądałeś(-aś) rozpoczęcia świadczenia usługi przed upływem 14 dni od zawarcia umowy (${data(Date.parse(z.zgodaUsluga) / 1000)}). Po pełnym wykonaniu usługi tracisz prawo odstąpienia od umowy; jeśli odstąpisz wcześniej, zapłacisz za część usługi wykonaną do chwili odstąpienia.`
       : 'Konsultacje: nie zażądałeś(-aś) rozpoczęcia usługi przed upływem 14 dni od zawarcia umowy, więc pierwszy termin zaproponujemy po tym czasie. W ciągu 14 dni możesz odstąpić od umowy w tej części bez podania przyczyny.', ''] : []),
     `Kursy: ${env.ADRES_KURSOW || 'https://houseofebm.com/kursy/'} (zaloguj się tym adresem e-mail).`,
@@ -446,7 +450,7 @@ async function obsluz(req, env) {
     // Sama usługa (konsultacje) to nie treść cyfrowa: osobne, dobrowolne pole zgodaUsluga (żądanie usługi przed upływem 14 dni).
     const usluga = p.rodzaj === 'usluga';
     if (!usluga && b.zgoda14 !== true) throw new Blad(400, 'brak_zgody_14');
-    const zgUsl = p.konsultacje > 0 && b.zgodaUsluga === true ? new Date().toISOString() : null;
+    const zgUsl = usluga && b.zgodaUsluga === true ? new Date().toISOString() : null;
     let email = null;
     try { email = await zalogowany(env, req); } catch (e) { /* zakup bez logowania: e-mail poda w Stripe */ }
     const powrot = b.hash && /^#\/[\w\-/]*$/.test(b.hash) ? b.hash : '#/';
@@ -460,7 +464,7 @@ async function obsluz(req, env) {
       metadata: { produkt: p.id, ...(usluga ? {} : { zgoda_14dni: new Date().toISOString() }), ...(zgUsl ? { zgoda_usluga: zgUsl } : {}) },
       custom_text: { submit: { message: 'Klikając „Zapłać”, składasz zamówienie z obowiązkiem zapłaty.'
         + (usluga ? ' Termin konsultacji ustalimy e-mailem.' : ' Dostęp do kursu zaczyna się od razu po zapłacie, zgodnie z Twoim żądaniem złożonym na stronie. Prawo odstąpienia od umowy wygasa z chwilą rozpoczęcia dostępu.')
-        + (!usluga && p.konsultacje ? ' Termin konsultacji w cenie ustalimy e-mailem.' : '')
+        + (!usluga && p.konsultacje ? ' W prezencie dodajemy bezpłatnie konsultację; termin ustalimy e-mailem.' : '')
         + (abon ? ` Abonament odnawia się automatycznie co ${OKRES_TXT[p.interwal] || p.interwal}; anulujesz go w każdej chwili w Koncie, ze skutkiem na koniec opłaconego okresu.` : '') } },
       locale: 'pl',
       allow_promotion_codes: 'true',

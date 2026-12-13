@@ -72,10 +72,10 @@ const KONTO = (() => {
       const ile = x => x.kursy ? `${x.kursy.length} ${x.kursy.length < 5 ? 'kursy' : 'kursów'}` : 'wszystkie kursy';
       el.innerHTML = (kurs ? `<button type="button" class="btn" data-kup="${esc(kurs.id)}">Kup kurs<small>${zl(kurs.cena, kurs.waluta)} · dostęp bez limitu czasu</small></button>` : '') +
         pakiety.map(pakiet => `<button type="button" class="btn jasny" data-kup="${esc(pakiet.id)}">${esc(pakiet.nazwa)}<small>${zl(pakiet.cena, pakiet.waluta)} jednorazowo · ${ile(pakiet)} ${pakiet.dni
-          ? `na ${pakiet.dni >= 360 ? `${Math.round(pakiet.dni / 365) * 12} miesięcy` : `${pakiet.dni} dni`}, bez odnawiania` : 'bez limitu czasu'}${pakiet.konsultacje ? ` · ${pakiet.konsultacje} × konsultacja 1 h` : ''}</small></button>`).join('') +
+          ? `na ${pakiet.dni >= 360 ? `${Math.round(pakiet.dni / 365) * 12} miesięcy` : `${pakiet.dni} dni`}, bez odnawiania` : 'bez limitu czasu'}${pakiet.konsultacje ? ` · w prezencie ${pakiet.konsultacje} h konsultacji` : ''}</small></button>`).join('') +
         abo.map(a => `<button type="button" class="btn jasny" data-kup="${esc(a.id)}">${esc(a.nazwa)}<small>${zl(a.cena, a.waluta)} / ${OKRES[a.interwal] || a.interwal} · ${ile(a)} · odnawia się automatycznie, anulujesz w każdej chwili · płatność kartą</small></button>`).join('') +
         `<label class="k-zgoda"><input type="checkbox" name="zgoda14"><span>Żądam rozpoczęcia dostępu do kursu przed upływem 14 dni od zawarcia umowy i przyjmuję do wiadomości, że z chwilą rozpoczęcia dostępu tracę prawo odstąpienia od umowy.</span></label>` +
-        (pakiety.some(x => x.konsultacje) ? `<label class="k-zgoda k-dobrowolna"><input type="checkbox" name="zgodaUsluga"><span>Konsultacje w pakiecie (nieobowiązkowe): żądam rozpoczęcia usługi przed upływem 14 dni od zawarcia umowy. Po pełnym wykonaniu usługi tracę prawo odstąpienia; jeśli odstąpię wcześniej, zapłacę za część wykonaną.</span></label>` : '');
+        '';
       const zgoda = $('[name=zgoda14]', el), zgodaUsl = $('[name=zgodaUsluga]', el);
       zgoda.addEventListener('change', () => zgoda.closest('.k-zgoda').classList.toggle('brak', false));
       $$('[data-kup]', el).forEach(b => b.addEventListener('click', () => kup(b.dataset.kup, b, zgoda, zgodaUsl)));

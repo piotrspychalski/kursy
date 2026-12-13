@@ -474,8 +474,8 @@ test('konsultacje: usługa bez pola 14 dni treści, dobrowolne pole usługi, pra
   assert.ok(!/treści cyfrowych/.test(m[0].text), 'usługa: bez oświadczenia o treści cyfrowej');
   assert.match(m[0].text, /nie zażądałeś\(-aś\) rozpoczęcia usługi przed upływem 14 dni/);
   assert.match(m[1].text, /treści cyfrowych/);
-  assert.match(m[1].text, /zażądałeś\(-aś\) rozpoczęcia świadczenia usługi przed upływem 14 dni/);
-  assert.match(m[1].text, /konsultacje 1 h w cenie: 1/);
+  assert.match(m[1].text, /w prezencie dodajemy bezpłatnie 1 h konsultacji/);
+  assert.ok(!/świadczenia usługi|rozpoczęcia usługi/.test(m[1].text), 'konsultacja-prezent bez pola 14 dni usługi');
   const s = await zaloguj(env, 'k@example.com');
   assert.deepEqual(s.konsultacje, { kupione: 2, wykorzystane: 0, zostalo: 2 });
   const { d } = await zJson(await zapytanie(env, 'GET', '/api/produkty'));
