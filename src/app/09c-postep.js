@@ -33,9 +33,15 @@ const POSTEP_SERWER = (() => {
     if (nowa) dodaj(slug, q => q.ukonczone.push(id));
     return p;
   };
+  // Odpowiedzi najlepszego podejścia zostają też w przeglądarce (p.odp), żeby dosłać je po zalogowaniu: wynik quizu
+  // na koncie liczy serwer z odpowiedzi, sam wynik z przeglądarki mu nie wystarcza.
   Postep.quiz = (slug, id, wynik, odp) => {
-    const p = zapiszQuiz(slug, id, wynik);
-    if (Array.isArray(odp)) dodaj(slug, q => { q.quizy[id] = odp; });
+    const przed = Postep.wczytaj(slug).quiz[id];
+    let p = zapiszQuiz(slug, id, wynik);
+    if (Array.isArray(odp)) {
+      if (przed == null || wynik >= przed) p = Postep.zmien(slug, x => { x.odp = { ...(x.odp || {}), [id]: odp }; });
+      dodaj(slug, q => { q.quizy[id] = odp; });
+    }
     return p;
   };
 
@@ -46,16 +52,28 @@ const POSTEP_SERWER = (() => {
     for (const id of ser.done || []) if (!p.done.includes(id)) { p.done.push(id); zmiana = true; }
     for (const [id, w] of Object.entries(ser.quiz || {})) if (!(p.quiz[id] >= w)) { p.quiz[id] = w; zmiana = true; }
     const naSerwer = lok.done.filter(id => !(ser.done || []).includes(id));
-    return { p, zmiana, naSerwer };
+    // Quizy zdane lepiej w przeglądarce (np. przed zalogowaniem): dosłać zapisane odpowiedzi
+    const quizyNaSerwer = {};
+    for (const [id, odp] of Object.entries(lok.odp || {}))
+      if (Array.isArray(odp) && lok.quiz[id] != null && !((ser.quiz || {})[id] >= lok.quiz[id])) quizyNaSerwer[id] = odp;
+    return { p, zmiana, naSerwer, quizyNaSerwer };
   }
   async function scal(k) {
     const kt = konto();
     if (!API || !kt) return null;
     let { status, d } = await kt.api('GET', `/api/postep/${k.slug}`);
     if (status !== 200) return null;
-    const { p, zmiana, naSerwer } = polacz(Postep.wczytaj(k.slug), d);
+    const { p, zmiana, naSerwer, quizyNaSerwer } = polacz(Postep.wczytaj(k.slug), d);
     if (zmiana) Postep.zapisz(k.slug, p);
-    if (naSerwer.length) { const r = await kt.api('POST', `/api/postep/${k.slug}`, { ukonczone: naSerwer }); if (r.status === 200) d = r.d; }
+    if (naSerwer.length || Object.keys(quizyNaSerwer).length) {
+      let r = await kt.api('POST', `/api/postep/${k.slug}`, { ukonczone: naSerwer, quizy: quizyNaSerwer });
+      // Odpowiedzi do quizu, który od tamtej pory się zmienił: serwer odrzuca całość, więc wyślij same lekcje i zapomnij je
+      if (r.status === 400 && r.d && r.d.blad === 'zle_odpowiedzi') {
+        Postep.zmien(k.slug, x => { delete x.odp; });
+        r = naSerwer.length ? await kt.api('POST', `/api/postep/${k.slug}`, { ukonczone: naSerwer }) : r;
+      }
+      if (r.status === 200) d = r.d;
+    }
     return { d, zmiana };
   }
 

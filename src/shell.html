@@ -173,7 +173,7 @@ dialog.powiekszenie .zamknij { position: fixed; top: 10px; right: 12px; width: 4
 button.link { background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font: inherit; }
 button.link:hover { color: var(--ink-2); }
 .koniec { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 36px; }
-.ukoncz { display: inline-flex; align-items: center; gap: 10px; font: 600 15px var(--sans); color: var(--ink); cursor: pointer; position: relative; }
+.ukoncz { display: inline-flex; align-items: center; gap: 10px; font: 600 15px var(--sans); color: var(--ink); cursor: pointer; position: relative; min-height: 44px; padding-right: 8px; } /* cały wiersz do kliknięcia palcem */
 .ukoncz input { position: absolute; opacity: 0; width: 18px; height: 18px; margin: 0; cursor: pointer; }
 .ukoncz .znak { width: 18px; height: 18px; margin: 0; }
 .ukoncz .znak::after { left: 5px; top: 2px; width: 4px; height: 9px; }
@@ -243,7 +243,10 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 /* Telefon w poziomie: film mieści się w wysokości ekranu nad dolnym paskiem */
 @media (max-width: 860px) and (orientation: landscape) and (max-height: 520px) {
-  .wideo { margin: 0 auto 14px; width: min(100%, calc((100vh - var(--top) - 70px) * 16 / 9)); width: min(100%, calc((100dvh - var(--top) - 70px) * 16 / 9)); }
+  /* Lekcja z filmem: zwięzły nagłówek (bez ścieżki rozdziału, tytuł w jednej linii), a film mieści się między nim a dolnym paskiem */
+  .lekcja.z-wideo .kicker { display: none; }
+  .lekcja.z-wideo h1 { font-size: 18px; margin: 0 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wideo { margin: 0 auto 14px; width: min(100%, calc((100vh - var(--top) - 104px) * 16 / 9)); width: min(100%, calc((100dvh - var(--top) - 104px) * 16 / 9)); }
 }
 
 /* Druk lekcji tekstowej: sama treść, adresy linków w nawiasach */
@@ -265,6 +268,12 @@ body.tryb-lekcji footer.stopka { max-width: none; margin: 0 0 0 var(--side); bor
   body.tryb-lekcji .lekcja { padding-bottom: 32px; }
   body.tryb-lekcji footer.stopka { margin: 0; border-left: 0; padding: 16px 16px calc(84px + env(safe-area-inset-bottom)); }
 }
+/* Znacznik ukończenia pod lekcją: pojawia się sam po zaliczeniu, z linkiem „cofnij” */
+.ukonczona { display: inline-flex; align-items: center; gap: 10px; margin: 0; min-height: 44px; font: 600 15px var(--sans); color: var(--ink); }
+.ukonczona[hidden] { display: none; }
+.ukonczona .znak { width: 18px; height: 18px; margin: 0; position: relative; }
+.ukonczona .znak::after { content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ukonczona .link { font: 400 13px var(--sans); color: var(--muted); }
 </style>
 </head>
 <body>
@@ -275,7 +284,7 @@ body.tryb-lekcji footer.stopka { max-width: none; margin: 0 0 0 var(--side); bor
 </header>
 <main id="app"></main>
 <noscript><div class="strona"><h1>Kursy</h1><p class="lead">Ta strona potrzebuje JavaScriptu. Włącz go w przeglądarce, żeby zobaczyć kursy.</p></div></noscript>
-<footer class="stopka">© 2026 House of EBM · Piotr Spychalski, MD, PhD. Treści kursów: wszelkie prawa zastrzeżone. Materiały edukacyjne, nie porada medyczna. <span class="typ">v%VERSION%</span></footer>
+<footer class="stopka">© 2026 House of EBM · Piotr Spychalski, MD, PhD. Treści kursów: wszelkie prawa zastrzeżone. Materiały edukacyjne, nie porada medyczna. · <a href="../prywatnosc/">Polityka prywatności</a> · <a href="../regulamin/">Regulamin</a> <span class="typ">v%VERSION%</span></footer>
 <script>
 const KATALOG = %KATALOG%;
 /*APP*/
