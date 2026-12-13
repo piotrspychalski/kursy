@@ -1,5 +1,7 @@
 // Adresy: #/ = katalog · #/<kurs> = strona kursu · #/<kurs>/<lekcja> = lekcja (np. #/ebm-001/02-03)
 const app = $('#app');
+let sprzatnij = null;  // zapis miejsca w filmie itp. przed opuszczeniem lekcji
+let odtwarzacz = null; // sterowanie filmem bieżącej lekcji (skróty klawiszowe), patrz podlaczWideo
 
 function pasekGorny(k) {
   const a = $('#topKurs'), p = $('#topPostep');
@@ -13,15 +15,26 @@ function pasekGorny(k) {
 }
 
 function trasa() {
+  if (sprzatnij) { sprzatnij(); sprzatnij = null; }
+  odtwarzacz = null;
   const czesci = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   const [slug, id] = czesci;
   document.body.classList.remove('arkusz', 'tryb-lekcji');
-  if (!slug) { pasekGorny(null); return katalog(); }
+  if (!slug) { pasekGorny(null); katalog(); return pokazStrone(); }
   KURSY.wez(slug).then(k => {
-    if (!id) return stronaKursu(k);
-    const l = k.lekcje.find(x => x.id === id);
-    l ? lekcja(k, l) : stronaKursu(k);
-  }).catch(() => { pasekGorny(null); brakKursu(slug); });
+    if (!id) stronaKursu(k);
+    else { const l = k.lekcje.find(x => x.id === id); l ? lekcja(k, l) : stronaKursu(k); }
+    pokazStrone();
+  }, () => { pasekGorny(null); brakKursu(slug); pokazStrone(); });
+}
+
+// Nowa strona: na górę, a fokus na tytuł (czytnik ekranu ogłasza nową stronę, Tab zaczyna od treści)
+let pierwszaStrona = true;
+function pokazStrone() {
+  window.scrollTo(0, 0);
+  const h = $('h1', app);
+  if (h && !pierwszaStrona) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+  pierwszaStrona = false;
 }
 
 function brakKursu(slug) {
@@ -31,7 +44,6 @@ function brakKursu(slug) {
     <h1>${z ? esc(z.title) : 'Nie ma takiego kursu'}</h1>
     <p class="lead">${z ? 'Ten kurs przenosimy na nową stronę. Będzie dostępny wkrótce.' : 'Sprawdź adres albo wróć do listy kursów.'}</p>
     <a class="btn jasny" href="#/">Wszystkie kursy</a></div>`;
-  window.scrollTo(0, 0);
 }
 
 window.addEventListener('hashchange', trasa);

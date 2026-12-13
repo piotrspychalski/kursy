@@ -3,20 +3,44 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dwa = n => String(n).padStart(2, '0');
-const czas = s => { if (!s) return ''; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${dwa(m)}:${dwa(x)}` : `${m}:${dwa(x)}`; };
+const czas = s => { s = Math.floor(s || 0); if (!s) return ''; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${dwa(m)}:${dwa(x)}` : `${m}:${dwa(x)}`; };
 const czasSlownie = min => min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
 const TYP = { video: 'wideo', text: 'tekst', quiz: 'quiz' };
+const rozmiar = b => b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 const lekcjiSlownie = n => `${n} ${n === 1 ? 'lekcja' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'lekcje' : 'lekcji'}`;
+const rozdzialowSlownie = n => `${n} ${n === 1 ? 'rozdział' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'rozdziały' : 'rozdziałów'}`;
 
+// Zapis kursu: { done: [id…], last: id, quiz: {id: najlepszy wynik}, pos: {id: sekunda filmu} }
 const Postep = {
   klucz: slug => `hoebm-kursy:${slug}`,
   wczytaj(slug) {
-    try { const p = JSON.parse(localStorage.getItem(this.klucz(slug))); if (p && Array.isArray(p.done)) return p; } catch (e) { /* uszkodzony zapis */ }
-    return { done: [], last: null, quiz: {} };
+    try {
+      const p = JSON.parse(localStorage.getItem(this.klucz(slug)));
+      if (p && Array.isArray(p.done)) return { last: null, ...p, quiz: p.quiz || {}, pos: p.pos || {} };
+    } catch (e) { /* uszkodzony zapis */ }
+    return { done: [], last: null, quiz: {}, pos: {} };
   },
   zapisz(slug, p) { try { localStorage.setItem(this.klucz(slug), JSON.stringify(p)); } catch (e) { /* tryb prywatny */ } },
   zmien(slug, f) { const p = this.wczytaj(slug); f(p); this.zapisz(slug, p); return p; },
   ukoncz(slug, id) { return this.zmien(slug, p => { if (!p.done.includes(id)) p.done.push(id); }); },
+  cofnij(slug, id) { return this.zmien(slug, p => { p.done = p.done.filter(x => x !== id); }); },
   ostatnia(slug, id) { return this.zmien(slug, p => { p.last = id; }); },
-  quiz(slug, id, wynik) { return this.zmien(slug, p => { p.quiz = p.quiz || {}; p.quiz[id] = Math.max(p.quiz[id] || 0, wynik); }); },
+  quiz(slug, id, wynik) { return this.zmien(slug, p => { p.quiz[id] = Math.max(p.quiz[id] || 0, wynik); }); },
+  // Miejsce w filmie (pełne sekundy); null czyści
+  pozycja(slug, id, s) { return this.zmien(slug, p => { if (s == null) delete p.pos[id]; else p.pos[id] = Math.floor(s); }); },
+  wyczysc(slug) { try { localStorage.removeItem(this.klucz(slug)); } catch (e) { /* tryb prywatny */ } },
 };
+
+// Ustawienia wspólne dla wszystkich kursów (np. tempo odtwarzania)
+const Ustawienia = {
+  klucz: 'hoebm-kursy:ustawienia',
+  wczytaj() { try { return JSON.parse(localStorage.getItem(this.klucz)) || {}; } catch (e) { return {}; } },
+  ustaw(k, v) { const u = this.wczytaj(); u[k] = v; try { localStorage.setItem(this.klucz, JSON.stringify(u)); } catch (e) { /* tryb prywatny */ } },
+};
+
+// Gdzie kontynuować: pierwsza nieukończona lekcja po ostatnio otwartej, potem od początku; null, gdy wszystko ukończone
+function kolejna(k, p) {
+  const done = new Set(p.done), ost = k.lekcje.find(l => l.id === p.last);
+  const od = ost ? ost.nr : 0;
+  return k.lekcje.slice(od).find(l => !done.has(l.id)) || k.lekcje.find(l => !done.has(l.id)) || null;
+}
