@@ -10,7 +10,7 @@ command = "node tools/tresc.cjs"
 # Strony, z których wolno wołać API i na które wolno wracać (Checkout, link z e-maila)
 SITE = "https://houseofebm.com,https://www.houseofebm.com,https://piotrspychalski.pl,http://localhost:8748,http://localhost:8751"
 MAIL_OD = "House of EBM <kursy@houseofebm.com>"
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "676689650959-jd8k48km5s3mhfskrrhhraqstrgnhg0t.apps.googleusercontent.com"
 # Dane sprzedawcy do e-maili z potwierdzeniem zakupu (potwierdzone przez użytkownika 2026-12-13, sesja prawne)
 SPRZEDAWCA = "Piotr Spychalski, prowadzący działalność gospodarczą pod firmą Praktyka Lekarska lek. Piotr Spychalski, ul. Toruńska 20/12, 80-747 Gdańsk, NIP 5891940048, REGON 384260841"
 

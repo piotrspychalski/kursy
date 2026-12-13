@@ -181,7 +181,7 @@ async function przyznaj(env, sesja) {
     rek.abonament = { id: subId, status: sub.status, do: koniecOkresu(sub), produkt: p.id, kursy: p.kursy || null };
     await env.DOSTEP.put('sub:' + subId, email);
   }
-  // Konsultacje w cenie (usługa albo pakiet): prawo do n godzin, zużycie odnotowuje właściciel (tools/konsultacje.cjs)
+  // Konsultacje (kupione jako usługa albo dodane w pakiecie): prawo do n godzin, zużycie odnotowuje właściciel (tools/konsultacje.cjs)
   if (p.konsultacje > 0) {
     const k = rek.konsultacje || { kupione: 0, wykorzystane: 0, zakupy: [], wizyty: [] };
     k.kupione += p.konsultacje; k.zakupy.push({ zrodlo, ile: p.konsultacje, kiedy: od });
@@ -216,20 +216,21 @@ export function trescPotwierdzenia(env, z) {
       : z.do ? `- dostęp do: ${new Date(z.do * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' })}` : '- dostęp: bez ograniczenia czasu',
     '',
     ...(z.konsultacje ? [z.gratis
-      ? `- w prezencie dodajemy bezpłatnie ${z.konsultacje} h konsultacji (dodatek, nie część ceny); termin ustalimy e-mailem (napisz na info@houseofebm.com)`
+      ? `- w Pakiecie bezpłatnie dodajemy ${z.konsultacje} h konsultacji indywidualnej, do wykorzystania w ciągu 365 dni; termin ustalimy e-mailem (napisz na info@houseofebm.com)`
       : `- konsultacje 1 h: ${z.konsultacje}; termin ustalimy e-mailem (napisz na info@houseofebm.com)`] : []),
     '',
-    ...(z.zgoda14 ? [`Potwierdzamy też Twoje oświadczenie złożone przed zapłatą (${data(Date.parse(z.zgoda14) / 1000)}): zażądałeś(-aś) rozpoczęcia dostarczania treści cyfrowych przed upływem 14-dniowego terminu do odstąpienia od umowy i przyjąłeś(-ęłaś) do wiadomości, że z chwilą rozpoczęcia dostępu tracisz prawo odstąpienia od umowy.`, ''] : []),
+    // Teksty zgód 13.12 (rozdz. 3): treść cyfrowa zawsze z żądaniem dostępu od razu (pole wymagane przy zakupie)
+    ...(z.zgoda14 ? [`Przed zapłatą (${data(Date.parse(z.zgoda14) / 1000)}) zażądałeś(-aś) rozpoczęcia dostępu przed upływem 14 dni na odstąpienie od umowy i przyjąłeś(-ęłaś) do wiadomości, że tracisz wtedy prawo odstąpienia. Dostęp rozpoczął się ${data(z.kiedy)}, więc prawo odstąpienia od tej umowy wygasło.`, ''] : []),
     ...(z.konsultacje && !z.gratis ? [z.zgodaUsluga
-      ? `Konsultacje: zażądałeś(-aś) rozpoczęcia świadczenia usługi przed upływem 14 dni od zawarcia umowy (${data(Date.parse(z.zgodaUsluga) / 1000)}). Po pełnym wykonaniu usługi tracisz prawo odstąpienia od umowy; jeśli odstąpisz wcześniej, zapłacisz za część usługi wykonaną do chwili odstąpienia.`
-      : 'Konsultacje: nie zażądałeś(-aś) rozpoczęcia usługi przed upływem 14 dni od zawarcia umowy, więc pierwszy termin zaproponujemy po tym czasie. W ciągu 14 dni możesz odstąpić od umowy w tej części bez podania przyczyny.', ''] : []),
+      ? `Zażądałeś(-aś) rozpoczęcia konsultacji przed upływem 14 dni na odstąpienie od umowy (${data(Date.parse(z.zgodaUsluga) / 1000)}). Możesz nadal odstąpić od umowy; zapłacisz wtedy za konsultacje odbyte do tej chwili, proporcjonalnie do ceny. Po odbyciu wszystkich konsultacji (${z.konsultacje}) prawo odstąpienia wygaśnie. Propozycję pierwszego terminu wyślemy w ciągu 5 dni roboczych.`
+      : 'Masz 14 dni od dnia zawarcia umowy na odstąpienie od niej bez podania przyczyny. Pierwszą konsultację wyznaczymy po upływie tych 14 dni.', ''] : []),
     `Kursy: ${env.ADRES_KURSOW || 'https://houseofebm.com/kursy/'} (zaloguj się tym adresem e-mail).`,
     'Rachunek lub fakturę wysyła osobno Stripe.',
     '',
     `Sprzedawca: ${sprzedawca}`,
     'Kontakt: info@houseofebm.com',
   ];
-  return { subject: `Potwierdzenie zakupu: ${z.nazwa}`, text: linie.filter(x => x !== null).join('\n') };
+  return { subject: `Potwierdzenie zakupu: ${z.nazwa}`, text: linie.filter(x => x !== null).join('\n').replace(/\n{3,}/g, '\n\n') };
 }
 async function potwierdzenieZakupu(env, email, z) {
   const m = trescPotwierdzenia(env, z);
@@ -469,7 +470,7 @@ async function obsluz(req, env) {
       metadata: { produkt: p.id, ...(usluga ? {} : { zgoda_14dni: new Date().toISOString() }), ...(zgUsl ? { zgoda_usluga: zgUsl } : {}) },
       custom_text: { submit: { message: 'Klikając „Zapłać”, składasz zamówienie z obowiązkiem zapłaty.'
         + (usluga ? ' Termin konsultacji ustalimy e-mailem.' : ' Dostęp do kursu zaczyna się od razu po zapłacie, zgodnie z Twoim żądaniem złożonym na stronie. Prawo odstąpienia od umowy wygasa z chwilą rozpoczęcia dostępu.')
-        + (!usluga && p.konsultacje ? ' W prezencie dodajemy bezpłatnie konsultację; termin ustalimy e-mailem.' : '')
+        + (!usluga && p.konsultacje ? ` W Pakiecie bezpłatnie dodajemy ${p.konsultacje} h konsultacji; termin ustalimy e-mailem.` : '')
         + (abon ? ` Abonament odnawia się automatycznie co ${OKRES_TXT[p.interwal] || p.interwal}; anulujesz go w każdej chwili w Koncie, ze skutkiem na koniec opłaconego okresu.` : '') } },
       locale: 'pl',
       allow_promotion_codes: 'true',
