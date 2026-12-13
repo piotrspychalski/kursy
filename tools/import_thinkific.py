@@ -1,14 +1,30 @@
 """Import jednego kursu z eksportu Thinkific do content/<slug>/.
 
 Użycie:
-  python3 -I tools/import_thinkific.py <folder eksportu> <slug> [--onedrive <katalog OneDrive>]
+  python3 -I tools/import_thinkific.py <folder eksportu> <slug Thinkific> [--jako <slug>] [--tresc] [--onedrive <katalog OneDrive>]
+
+  --jako   slug na nowej stronie, gdy inny niż w Thinkific (np. ebm-302-systematic-reviews-kons --jako ebm-302):
+           eksport i mapa-wideo.tsv są czytane pod slugiem Thinkific, a content/, poprawki, zrodla- i "slug"
+           w course.json, tak samo jak sprawdzenie produkty.json, dostają nowy. Stare adresy przekierowuje 404.html.
+
+  --tresc  kurs zamknięty (płatny albo po zalogowaniu): zapis do prywatnego repo kursy-tresc (TRESC=…, domyślnie ../kursy-tresc), a nie do
+           publicznego content/. Kurs z worker/produkty.json → platne albo logowanie bez --tresc import odrzuca.
 
 <folder eksportu> to „Thinkific export 2026-12-13” (surowe/*.json, kursy/NN slug/obrazy, mapa-wideo.tsv).
 Wynik:
   content/<slug>/course.json   program kursu z oczyszczonym HTML lekcji i quizami (publiczne)
-  content/<slug>/img/          obrazki lekcji (publiczne)
+  content/<slug>/img/          obrazki lekcji (publiczne), z wymiarami w <img width height>, żeby tekst nie skakał
+  content/<slug>/pliki/        załączniki do pobrania (lekcja: "files": [{"name", "file", "size"}])
   media/zrodla-<slug>.json     które pliki z OneDrive są oryginałami wideo (lokalne, w .gitignore)
-Ankiety i lekcje live (Zoom) są pomijane. Poprawki ręczne: tools/poprawki.json.
+Ankiety i lekcje live (Zoom) są pomijane. Poprawki ręczne, osobny plik na kurs (każda sesja kursu zmienia tylko swój):
+  kurs darmowy: tools/poprawki/<slug>.json      kurs płatny: kursy-tresc/poprawki/<slug>.json
+  "title", "summary", "outcomes"   strona kursu
+  "video": {"NN-NN": ścieżka}       brakujące oryginały wideo w OneDrive (także wplecione, np. "03-02-w1")
+  "ukryj": ["NN-NN", …]             lekcje pominięte w kursie (pozostałe zachowują id, a z nimi postęp i wideo.json)
+  "quiz": {"NN-NN": {"4": {"why": "<p>…</p>"}}}   pola pytania quizu (numer od 1; pola: why, prompt)
+  "tekst": [[szukaj, zamień], …]    na tytułach, HTML lekcji i quizach (literówki, nieaktualne linki), po "quiz"
+Wpis bez trafienia (para, lekcja, pytanie) daje ostrzeżenie. Ręcznych zmian w course.json import nie zachowuje,
+więc każda poprawka treści idzie do pliku poprawek.
 """
 import base64
 import glob
@@ -23,17 +39,34 @@ from html.parser import HTMLParser
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[1:]
-EXP, SLUG = args[0], args[1]
+EXP, ZRODLO = args[0], args[1]          # ZRODLO: slug w eksporcie Thinkific; SLUG: slug na nowej stronie
+SLUG = args[args.index("--jako") + 1] if "--jako" in args else ZRODLO
+if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", SLUG):
+    sys.exit(f"import: zły slug „{SLUG}” (małe litery, cyfry i myślniki)")
 ONEDRIVE = args[args.index("--onedrive") + 1] if "--onedrive" in args else os.path.expanduser("~/Library/CloudStorage/OneDrive-Personal")
 
 raw = json.load(open(glob.glob(os.path.join(EXP, "surowe", "*.json"))[0], encoding="utf-8"))
-course = next(c for c in raw["courses"] if c["slug"] == SLUG)
-cdir = next(d for d in glob.glob(os.path.join(EXP, "kursy", "*")) if d.endswith(" " + SLUG))
-fixes = json.load(open(os.path.join(ROOT, "tools", "poprawki.json"), encoding="utf-8")).get(SLUG, {})
+course = next((c for c in raw["courses"] if c["slug"] == ZRODLO), None)
+cdir = next((d for d in glob.glob(os.path.join(EXP, "kursy", "*")) if d.endswith(" " + ZRODLO)), None)
+if not course or not cdir:
+    sys.exit(f"import: w eksporcie nie ma kursu „{ZRODLO}” (slugi: {', '.join(sorted(c['slug'] for c in raw['courses']))})")
+TRESC = "--tresc" in args
+CEL = (os.environ.get("TRESC") or os.path.join(os.path.dirname(ROOT), "kursy-tresc")) if TRESC else ROOT
+if TRESC and not os.path.isdir(CEL):
+    sys.exit(f"import: brak katalogu prywatnego repo {CEL} (TRESC=…)")
+_prod = os.path.abspath(os.environ.get("PRODUKTY") or os.path.join(ROOT, "worker", "produkty.json"))  # jak w build.js
+_zamk = json.load(open(_prod, encoding="utf-8")) if os.path.exists(_prod) else {}
+if not TRESC and SLUG in _zamk.get("platne", []) + _zamk.get("logowanie", []):
+    _jak = "płatny" if SLUG in _zamk.get("platne", []) else "dostępny po zalogowaniu"
+    sys.exit(f"import: {SLUG} jest {_jak} ({os.path.relpath(_prod, ROOT)}), jego treść nie może trafić do publicznego content/; użyj --tresc")
+POPRAWKI = os.path.join(CEL, "poprawki", SLUG + ".json") if TRESC else os.path.join(ROOT, "tools", "poprawki", SLUG + ".json")
+fixes = json.load(open(POPRAWKI, encoding="utf-8")) if os.path.exists(POPRAWKI) else {}
 
-OUT = os.path.join(ROOT, "content", SLUG)
+OUT = os.path.join(CEL, "content", SLUG)
 IMG = os.path.join(OUT, "img")
+PLIKI = os.path.join(OUT, "pliki")
 shutil.rmtree(IMG, ignore_errors=True)
+shutil.rmtree(PLIKI, ignore_errors=True)
 os.makedirs(IMG, exist_ok=True)
 
 
@@ -67,6 +100,62 @@ def local_image(key, url):
     used_names.add(name)
     shutil.copyfile(src, os.path.join(IMG, name))
     return name
+
+
+def img_size(path):
+    """Wymiary PNG/JPEG/GIF/WebP z nagłówka pliku (bez zależności); None, gdy format nieznany."""
+    import struct
+    with open(path, "rb") as f:
+        b = f.read(64)
+        if b[:8] == b"\x89PNG\r\n\x1a\n":
+            return struct.unpack(">II", b[16:24])
+        if b[:6] in (b"GIF87a", b"GIF89a"):
+            return struct.unpack("<HH", b[6:10])
+        if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+            if b[12:16] == b"VP8X":
+                return (int.from_bytes(b[24:27], "little") + 1, int.from_bytes(b[27:30], "little") + 1)
+            if b[12:16] == b"VP8 ":
+                w, h = struct.unpack("<HH", b[26:30])
+                return (w & 0x3FFF, h & 0x3FFF)
+            if b[12:16] == b"VP8L":
+                v = int.from_bytes(b[21:25], "little")
+                return ((v & 0x3FFF) + 1, ((v >> 14) & 0x3FFF) + 1)
+            return None
+        if b[:2] == b"\xff\xd8":
+            f.seek(2)
+            while True:
+                m = f.read(2)
+                if len(m) < 2 or m[0] != 0xFF:
+                    return None
+                if m[1] in (0xD8, 0x01) or 0xD0 <= m[1] <= 0xD7:
+                    continue
+                n = struct.unpack(">H", f.read(2))[0]
+                if 0xC0 <= m[1] <= 0xCF and m[1] not in (0xC4, 0xC8, 0xCC):
+                    h, w = struct.unpack(">xHH", f.read(5))
+                    return (w, h)
+                f.seek(n - 2, 1)
+    return None
+
+
+# --- załączniki: eksport zapisał je jako „<klucz> <slug lekcji> - <nazwa pliku>” w kursy/NN slug/zalaczniki/
+def attachments(key, data, report):
+    files = data.get("download_files") or (data.get("lesson") or {}).get("download_files") or (data.get("html_item") or {}).get("download_files") or []
+    out = []
+    for f in files:
+        name = f.get("file_name") or ""
+        cand = glob.glob(os.path.join(cdir, "zalaczniki", f"{key} * - {glob.escape(name)}"))
+        if not cand:
+            report["dropped"].append(f"{key}: brak załącznika {name}")
+            continue
+        stem, ext = os.path.splitext(name)
+        dst = f"{key}-{slugify(stem, 40)}{ext.lower()}"
+        os.makedirs(PLIKI, exist_ok=True)
+        shutil.copyfile(cand[0], os.path.join(PLIKI, dst))
+        label = (f.get("label") or stem).strip()
+        if label.lower().endswith(ext.lower()):
+            label = label[: -len(ext)]
+        out.append({"name": label, "file": dst, "size": os.path.getsize(os.path.join(PLIKI, dst))})
+    return out
 
 
 # --- czyszczenie HTML z edytora Froala
@@ -116,6 +205,9 @@ class Clean(HTMLParser):
                 attr = f' href="{html.escape(href)}" target="_blank" rel="noopener"'
             elif href.startswith(("#", "mailto:")):
                 attr = f' href="{html.escape(href)}"'
+            else:                       # <a> bez adresu (kotwice z edytora): zostaje sam tekst
+                self.stack.append((tag, False))
+                return
         elif tag == "img":
             name = local_image(self.key, a.get("src", ""))
             if not name:
@@ -126,7 +218,8 @@ class Clean(HTMLParser):
             if not side and re.search(r"margin[^;]*auto", style) and "text-align: right" in style:
                 side = "prawo"
             alt = a.get("alt") or ""
-            attr = f' src="img/{name}" alt="{html.escape(alt)}" loading="lazy"' + (f' class="{side}"' if side else "")
+            wh = img_size(os.path.join(IMG, name))
+            attr = f' src="img/{name}" alt="{html.escape(alt)}"' + (f' width="{wh[0]}" height="{wh[1]}"' if wh else "") + ' loading="lazy"' + (f' class="{side}"' if side else "")
         elif tag in ("td", "th") and a.get("colspan"):
             attr = f' colspan="{int(a["colspan"])}"'
         self.out.append(f"<{tag}{attr}>")
@@ -186,9 +279,11 @@ report = {"inline": [], "dropped": [], "skipped": []}
 mapa = {}
 for line in open(os.path.join(EXP, "mapa-wideo.tsv"), encoding="utf-8").read().splitlines()[1:]:
     k, key, name, d, path, pd, status = line.split("\t")
-    if k == SLUG:
+    if k == ZRODLO:
         mapa[key.split(" ")[0]] = {"path": path, "status": status}
 
+ukryj = set(fixes.get("ukryj", []))   # klucze NN-NN lekcji, które nie trafiają do kursu (pozostałe zachowują id)
+znane = set()
 out = {"slug": SLUG, "title": fixes.get("title", info["name"]), "lang": fixes.get("lang", "pl"),
        "summary": fixes.get("summary", ""), "outcomes": fixes.get("outcomes", []), "chapters": []}
 sources = {}
@@ -197,7 +292,11 @@ for chi, ch in enumerate(chapters, 1):
     lessons = []
     for ii, it in enumerate(sorted((contents[i] for i in ids if i in contents), key=lambda c: c["position"]), 1):
         key = f"{chi:02d}-{ii:02d}"
+        znane.add(key)
         typ = it["contentable_type"]
+        if key in ukryj:            # przed obrazkami, załącznikami i wideo: z ukrytej lekcji nic nie jest kopiowane
+            report["skipped"].append(f"{key} {it['name']} (ukryta w poprawkach)")
+            continue
         data = (items.get(str(it["id"])) or {}).get("data") or {}
         if typ in ("Survey", "LiveLesson"):
             report["skipped"].append(f"{key} {it['name']} ({typ})")
@@ -229,6 +328,9 @@ for chi, ch in enumerate(chapters, 1):
             les["quiz"] = qs
         if body and text_only(body):
             les["html"] = clean_html(body, key, report)
+        files = attachments(key, data, report)
+        if files:
+            les["files"] = files
         lessons.append(les)
     if lessons:
         out["chapters"].append({"title": ch["name"].strip(), "lessons": lessons})
@@ -238,7 +340,47 @@ for vid, title in report["inline"]:
     if src:
         sources[vid] = src
     else:
-        report["dropped"].append(f"{vid}: wplecione wideo „{title}” bez oryginału (dodaj w tools/poprawki.json)")
+        report["dropped"].append(f"{vid}: wplecione wideo „{title}” bez oryginału (dodaj w {os.path.relpath(POPRAWKI, ROOT)})")
+
+# Poprawki tekstu: każda para musi coś zmienić, inaczej ostrzeżenie (tekst w eksporcie już inny albo literówka w parze)
+def popraw(x, old, new, n):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if isinstance(v, str) and k not in ("id", "type", "file"):
+                n[0] += v.count(old)
+                x[k] = v.replace(old, new)
+            else:
+                popraw(v, old, new, n)
+    elif isinstance(x, list):
+        for v in x:
+            popraw(v, old, new, n)
+
+
+for key in sorted(ukryj - znane):
+    report["dropped"].append(f"ukryj: nie ma lekcji {key}")
+
+# Pola pytań quizu: {"08-01": {"4": {"why": "<p>…</p>"}}}, numer pytania od 1; przed parami „tekst”
+lekcje = {l["id"]: l for ch in out["chapters"] for l in ch["lessons"]}
+for key, pytania in sorted(fixes.get("quiz", {}).items()):
+    qs = (lekcje.get(key) or {}).get("quiz")
+    if not qs:
+        report["dropped"].append(f"quiz: {key} nie jest quizem w kursie")
+        continue
+    for nr, pola in sorted(pytania.items(), key=lambda x: int(x[0])):
+        if not 1 <= int(nr) <= len(qs):
+            report["dropped"].append(f"quiz: {key} nie ma pytania {nr} (pytań: {len(qs)})")
+            continue
+        for pole, wartosc in sorted(pola.items()):
+            if pole not in ("why", "prompt"):
+                report["dropped"].append(f"quiz: {key} pytanie {nr}: nieznane pole {pole} (są: why, prompt)")
+                continue
+            qs[int(nr) - 1][pole] = clean_html(wartosc, key, report)
+
+for old, new in fixes.get("tekst", []):
+    n = [0]
+    popraw(out["chapters"], old, new, n)
+    if not n[0]:
+        report["dropped"].append(f"poprawka bez trafienia: {old[:60]}")
 
 os.makedirs(OUT, exist_ok=True)
 json.dump(out, open(os.path.join(OUT, "course.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
@@ -246,7 +388,7 @@ os.makedirs(os.path.join(ROOT, "media"), exist_ok=True)
 json.dump({k: {"onedrive": v} for k, v in sorted(sources.items())}, open(os.path.join(ROOT, "media", f"zrodla-{SLUG}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 n = sum(len(c["lessons"]) for c in out["chapters"])
-print(f"{SLUG}: rozdziały {len(out['chapters'])}, lekcje {n}, obrazki {len(used_names)}, wideo ze źródłem {len(sources)}")
+print(f"{SLUG}{f' (z Thinkific: {ZRODLO})' if ZRODLO != SLUG else ''}: rozdziały {len(out['chapters'])}, lekcje {n}, obrazki {len(used_names)}, wideo ze źródłem {len(sources)}")
 for k in ("skipped", "dropped"):
     for x in report[k]:
         print(f"  {'pominięte' if k == 'skipped' else 'uwaga'}: {x}")
