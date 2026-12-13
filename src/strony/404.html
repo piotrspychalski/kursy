@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nie ma takiej strony · House of EBM</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="%FAVICON%">
+<script>
+// Stare adresy z Thinkific (courses.houseofebm.com/courses/<kurs>, /courses/take/<kurs>/…) i adresy bez # prowadzą
+// do odpowiedniego kursu na nowej stronie. Kursy po angielsku są pod /courses/, po polsku pod /kursy/.
+(function () {
+  var p = location.pathname.replace(/\/+$/, '');
+  var EN = { 'ebm-001-en': 1, 'ebm-101-theorecticalconcepts': 1, 'ebm-201-practicalconcepts': 1 };
+  var PL = { 'ebm-001': 'ebm-001', 'ebm-101': 'ebm-101', 'ebm-201': 'ebm-201', 'ebm-301-case-report': 'ebm-301',
+    'ebm-302-systematic-reviews': 'ebm-302', 'ebm-302-systematic-reviews-kons': 'ebm-302' };
+  var m = p.match(/^\/courses\/(?:take\/)?([\w-]+)/) || p.match(/^\/kursy\/([\w-]+)/);
+  var cel = null;
+  if (m && EN[m[1]]) cel = '/courses/';
+  else if (m && PL[m[1]]) cel = '/kursy/#/' + PL[m[1]];
+  else if (/^\/kursy\//.test(p)) cel = '/kursy/';
+  else if (/^\/(courses|collections|enrollments|users|pages|bundles)(\/|$)/.test(p)) cel = '/kursy/';
+  if (cel) location.replace(cel);
+})();
+</script>
+<style>
+body { margin: 0; background: #F2F0F1; color: #38305F; font: 400 17px/1.6 "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif; }
+main { max-width: 640px; margin: 0 auto; padding: 60px 22px; }
+img { height: 32px; width: auto; display: block; margin-bottom: 34px; }
+h1 { font: 800 28px/1.2 "Montserrat", Arial, sans-serif; color: #1B5996; margin: 0 0 12px; }
+a { color: #1B5996; }
+</style>
+</head>
+<body>
+<main>
+  <a href="/"><img src="%LOGO%" alt="House of EBM"></a>
+  <h1>Nie ma takiej strony</h1>
+  <p>Sprawdź adres albo przejdź do <a href="/kursy/">kursów po polsku</a>, <a href="/courses/" lang="en">courses in English</a> lub na <a href="/">stronę główną</a>.</p>
+  <p lang="en">Page not found.</p>
+</main>
+</body>
+</html>

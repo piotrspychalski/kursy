@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>House of EBM · Kursy on-line i doradztwo w pracy naukowej</title>
+<meta name="description" content="House of EBM: kursy on-line z medycyny opartej na faktach (EBM), metodologii badań i pracy naukowej oraz doradztwo naukowe. Online courses and consultancy in scientific research. Piotr Spychalski, MD, PhD.">
+<link rel="canonical" href="https://houseofebm.com/">
+<link rel="alternate" hreflang="pl" href="https://houseofebm.com/kursy/">
+<link rel="alternate" hreflang="en" href="https://houseofebm.com/courses/">
+<link rel="icon" type="image/svg+xml" href="%FAVICON%">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://houseofebm.com/">
+<meta property="og:title" content="House of EBM · Science made clear">
+<meta property="og:description" content="Kursy on-line z pracy naukowej i doradztwo naukowe. Online courses and consultancy in scientific research.">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"EducationalOrganization","name":"House of EBM","slogan":"Science made clear","url":"https://houseofebm.com/","email":"info@houseofebm.com","foundingDate":"2020",
+ "sameAs":["https://www.facebook.com/House-of-EBM-112179820701393","https://www.instagram.com/house_of_ebm/"],
+ "founder":{"@type":"Person","name":"Piotr Spychalski","honorificSuffix":"MD, PhD","url":"https://piotrspychalski.pl/","sameAs":["https://orcid.org/0000-0001-7111-4660","https://www.wikidata.org/wiki/Q57611140"]}}
+</script>
+<script>
+// Język strony: wybór zapisany w przeglądarce, inaczej język przeglądarki (polski albo angielski). Ustawiany przed rysowaniem.
+(function () {
+  var l = null;
+  try { l = localStorage.getItem('hoebm-lang'); } catch (e) {}
+  if (l !== 'pl' && l !== 'en') l = /^pl\b/i.test(navigator.language || '') ? 'pl' : 'en';
+  document.documentElement.lang = l;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+:root { --paper: #F2F0F1; --sheet: #FAF9F9; --ink: #1B5996; --ink-2: #38305F; --muted: #6E6787; --hair: #D9C0CF; --pink: #A0457A; --top: 64px;
+  --display: "Montserrat", "Helvetica Neue", Arial, sans-serif; --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: calc(var(--top) + 12px); }
+body { margin: 0; background: var(--paper); color: var(--ink-2); font: 400 16px/1.6 var(--sans); }
+a { color: var(--ink); }
+:focus-visible { outline: 2px solid #C2185B; outline-offset: 2px; }
+/* Dwa języki w jednej stronie: widać tylko bieżący */
+html[lang="pl"] [lang="en"]:not(html), html[lang="en"] [lang="pl"]:not(html) { display: none !important; }
+
+/* Nagłówek jak w odtwarzaczu kursów */
+.top { position: sticky; top: 0; z-index: 20; height: var(--top); display: flex; align-items: center; gap: 18px; padding: 0 22px;
+  background: var(--paper); border-bottom: 2px solid var(--ink); }
+.top .brand { flex: none; display: block; }
+.top .brand img { height: 38px; width: auto; display: block; }
+.top nav { margin-left: auto; display: flex; align-items: center; gap: 20px; font: 500 14px var(--sans); }
+.top nav .sekcje { display: contents; }
+.top nav a { color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.top nav a:hover { color: var(--ink); text-decoration: underline; }
+.jezyk { display: flex; border: 1px solid var(--ink); }
+.jezyk button { font: 600 12px var(--mono); border: 0; background: transparent; color: var(--ink); padding: 4px 8px; cursor: pointer; }
+html[lang="pl"] .jezyk [data-l="pl"], html[lang="en"] .jezyk [data-l="en"] { background: var(--ink); color: #fff; }
+.soc { display: flex; gap: 10px; }
+.soc a { display: block; color: var(--ink-2); }
+.soc a:hover { color: var(--ink); }
+.soc svg { width: 18px; height: 18px; display: block; fill: currentColor; }
+
+.strona { max-width: 920px; margin: 0 auto; padding: 0 22px; }
+section { padding: 56px 0 8px; }
+h1 { font: 800 34px/1.15 var(--display); color: var(--ink); margin: 0 0 8px; letter-spacing: -.01em; text-align: center; }
+h2 { font: 800 28px/1.2 var(--display); color: var(--ink); margin: 0 0 18px; letter-spacing: -.01em; text-align: center; }
+h3 { font: 700 18px/1.3 var(--display); color: var(--ink); margin: 0 0 6px; }
+.lead { font-size: 18px; max-width: 60ch; margin: 0 auto 14px; text-align: center; }
+.srodek { text-align: center; }
+.btn { display: inline-flex; align-items: center; gap: 8px; border: 2px solid var(--ink); background: transparent; color: var(--ink);
+  padding: 9px 20px; font: 600 15px var(--sans); text-decoration: none; }
+.btn:hover { background: var(--ink); color: #fff; }
+.btn.pelny { background: var(--ink); color: #fff; }
+.btn.pelny:hover { background: var(--ink-2); border-color: var(--ink-2); }
+.kreska { width: min(560px, 80%); border: 0; border-top: 2px solid var(--ink); margin: 56px auto 0; }
+
+/* Hero: pytania jak w animacji ze starej strony, na przemian z lewej i prawej */
+.hero { padding-top: 48px; }
+.pytania { list-style: none; margin: 30px auto 26px; padding: 0; max-width: 560px; }
+.pytania li { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 18px; margin: 0 0 16px;
+  font: 700 17px/1.3 var(--display); color: var(--ink); }
+.pytania li:nth-child(even) { grid-template-columns: 1fr 64px; text-align: right; }
+.pytania li:nth-child(even) svg { order: 2; }
+.pytania b { color: var(--pink); font-weight: 700; }
+.pytania svg { width: 56px; height: 56px; fill: none; stroke: var(--pink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; justify-self: center; }
+.pytania svg .n { stroke: var(--ink); }
+.pytania li.ost { grid-template-columns: 1fr; text-align: center; color: var(--pink); font-size: 19px; margin-top: 26px; }
+@media (prefers-reduced-motion: no-preference) {
+  .pytania li { opacity: 0; transform: translateY(8px); animation: wejdz .5s ease forwards; }
+  .pytania li:nth-child(2) { animation-delay: .5s; } .pytania li:nth-child(3) { animation-delay: 1s; }
+  .pytania li:nth-child(4) { animation-delay: 1.5s; } .pytania li:nth-child(5) { animation-delay: 2s; } .pytania li:nth-child(6) { animation-delay: 2.6s; }
+  @keyframes wejdz { to { opacity: 1; transform: none; } }
+}
+
+/* Kursy: lista bez pudełek */
+.lista { list-style: none; margin: 8px 0 0; padding: 0; border-top: 2px solid var(--ink); }
+.lista > li { border-bottom: 1px solid var(--hair); display: grid; grid-template-columns: 180px 1fr; gap: 6px 24px; padding: 20px 0; }
+.lista .etyk { font: 600 12px/1.5 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding-top: 4px; }
+.lista h3 { font-size: 20px; margin-bottom: 4px; }
+.lista h3 a { text-decoration: none; }
+.lista h3 a:hover { text-decoration: underline; }
+.lista p { margin: 0; max-width: 60ch; }
+.lista ul { margin: 6px 0 0; padding-left: 18px; }
+.lista .wkrotce { color: var(--muted); font-size: 14px; margin-top: 4px; }
+
+/* Doradztwo: usługi w dwóch kolumnach, oddzielone kreską */
+.uslugi { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; margin: 30px 0 26px; padding: 0; list-style: none; }
+.uslugi li { border-top: 1px solid var(--hair); padding: 18px 0 20px; }
+.uslugi p { margin: 0; }
+
+/* O autorze */
+.autor { display: grid; grid-template-columns: 200px 1fr; gap: 34px; align-items: start; margin-top: 8px; }
+.autor img { width: 200px; height: 200px; object-fit: cover; display: block; border: 1px solid var(--hair); }
+.autor .rola { font: 400 13px/1.5 var(--mono); color: var(--muted); margin: 0 0 14px; }
+.autor ul { padding-left: 18px; margin: 10px 0 14px; }
+.autor li { margin-bottom: 6px; }
+.autor .linki { font-size: 14px; }
+
+/* Kontakt */
+.kontakt { text-align: center; }
+.kontakt .dane { font: 400 17px/1.9 var(--sans); margin: 18px 0; }
+.kontakt .dane a { font-weight: 600; }
+.kontakt .soc { justify-content: center; gap: 18px; }
+.kontakt .soc svg { width: 26px; height: 26px; }
+
+footer { max-width: 920px; margin: 56px auto 0; padding: 18px 22px 40px; border-top: 1px solid var(--hair); font-size: 12.5px; color: var(--muted);
+  display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: space-between; }
+footer a { color: var(--muted); }
+footer span.v { font-family: var(--mono); }
+
+@media (max-width: 760px) {
+  :root { --top: 56px; }
+  .top { gap: 12px; padding: 0 14px; }
+  .top .brand img { height: 30px; }
+  .top nav .sekcje, .top .soc { display: none; }
+  h1 { font-size: 27px; } h2 { font-size: 24px; }
+  section { padding-top: 40px; }
+  .pytania li { grid-template-columns: 48px 1fr; font-size: 15.5px; gap: 12px; }
+  .pytania li:nth-child(even) { grid-template-columns: 1fr 48px; }
+  .pytania svg { width: 44px; height: 44px; }
+  .lista > li { grid-template-columns: 1fr; gap: 2px; }
+  .uslugi { grid-template-columns: 1fr; }
+  .autor { grid-template-columns: 1fr; gap: 18px; }
+  .autor img { width: 140px; height: 140px; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="fb" viewBox="0 0 24 24"><path d="M13.5 22v-8h2.7l.4-3.2h-3.1V8.8c0-.9.3-1.6 1.6-1.6h1.7V4.4c-.3 0-1.3-.1-2.5-.1-2.5 0-4.1 1.5-4.1 4.2v2.3H7.4V14h2.8v8z"/></symbol>
+  <symbol id="ig" viewBox="0 0 24 24"><path d="M12 7.2A4.8 4.8 0 1 0 12 16.8 4.8 4.8 0 0 0 12 7.2zm0 7.9a3.1 3.1 0 1 1 0-6.2 3.1 3.1 0 0 1 0 6.2zm5-9.1a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2zM12 3.6c2.7 0 3 0 4.1.1 2.7.1 4 1.4 4.1 4.1.1 1.1.1 1.4.1 4.2s0 3-.1 4.1c-.1 2.7-1.4 4-4.1 4.1-1.1.1-1.4.1-4.1.1s-3 0-4.1-.1c-2.7-.1-4-1.4-4.1-4.1-.1-1.1-.1-1.4-.1-4.1s0-3 .1-4.2c.1-2.7 1.4-4 4.1-4.1 1.1-.1 1.4-.1 4.1-.1zM12 2c-2.7 0-3.1 0-4.1.1C4.2 2.2 2.2 4.2 2.1 7.9 2 8.9 2 9.3 2 12s0 3.1.1 4.1c.2 3.7 2.2 5.7 5.8 5.8 1.1.1 1.4.1 4.1.1s3.1 0 4.1-.1c3.6-.2 5.7-2.2 5.8-5.8.1-1 .1-1.4.1-4.1s0-3.1-.1-4.1c-.2-3.6-2.2-5.7-5.8-5.8C15.1 2 14.7 2 12 2z"/></symbol>
+</svg>
+
+<header class="top">
+  <a class="brand" href="./"><img src="%LOGO%" alt="House of EBM — Science made clear"></a>
+  <nav aria-label="Menu">
+    <span class="sekcje">
+      <a href="#kursy"><span lang="pl">Kursy on-line</span><span lang="en">Online courses</span></a>
+      <a href="#doradztwo"><span lang="pl">Doradztwo</span><span lang="en">Consultancy</span></a>
+      <a href="#o-autorze"><span lang="pl">O autorze</span><span lang="en">About</span></a>
+      <a href="#kontakt"><span lang="pl">Kontakt</span><span lang="en">Contact</span></a>
+    </span>
+    <span class="jezyk" role="group" aria-label="Język / Language">
+      <button type="button" data-l="pl" aria-label="Polski">PL</button><button type="button" data-l="en" aria-label="English">EN</button>
+    </span>
+    <span class="soc">
+      <a href="https://www.facebook.com/House-of-EBM-112179820701393" aria-label="House of EBM na Facebooku" rel="noopener"><svg><use href="#fb"/></svg></a>
+      <a href="https://www.instagram.com/house_of_ebm/" aria-label="House of EBM na Instagramie" rel="noopener"><svg><use href="#ig"/></svg></a>
+    </span>
+  </nav>
+</header>
+
+<main class="strona">
+  <section class="hero" aria-labelledby="h-hero">
+    <h1 id="h-hero"><span lang="pl">Kursy on-line z pracy naukowej</span><span lang="en">Online courses in scientific research</span></h1>
+    <ol class="pytania">
+      <li><svg viewBox="0 0 56 56" aria-hidden="true"><path class="n" d="M14 44 38 20"/><path d="M38 12v6M38 22v6M30 20h6M40 20h6M44 10l-3 3M47 30l-3-3M12 14l2 2M20 8v3"/></svg>
+        <span lang="pl"><b>Nauka</b> to czarna magia?</span><span lang="en"><b>Science</b> is black magic?</span></li>
+      <li><svg viewBox="0 0 56 56" aria-hidden="true"><path d="M14 8h22l8 8v32H14z"/><path d="M36 8v8h8"/><path class="n" d="M20 38l6-8 5 4 7-10"/><path d="M20 22h10"/></svg>
+        <span lang="pl">Chcesz przeprowadzić i opisać <b>własne badanie?</b></span><span lang="en">Want to conduct &amp; describe <b>your own research?</b></span></li>
+      <li><svg viewBox="0 0 56 56" aria-hidden="true"><path class="n" d="M20 20a8 8 0 1 1 12 7c-3 2-4 3-4 7M28 41v1" style="stroke-width:3"/></svg>
+        <span lang="pl">Nie wiesz <b>jak?</b></span><span lang="en">Don’t know <b>how?</b></span></li>
+      <li><svg viewBox="0 0 56 56" aria-hidden="true"><path d="M6 22 28 12l22 10-22 10z"/><path d="M14 26v10c4 4 24 4 28 0V26"/><path class="n" d="M16 12l24 30M40 12 16 42" style="stroke-width:2.6"/></svg>
+        <span lang="pl">Uczelnia <b>nie pomaga?</b></span><span lang="en">University or college <b>is no help?</b></span></li>
+      <li><svg viewBox="0 0 56 56" aria-hidden="true"><path d="M8 14c6-3 12-3 18 0v26c-6-3-12-3-18 0zM26 14c6-3 12-3 18 0v10"/><circle class="n" cx="38" cy="36" r="7"/><path class="n" d="M43 41l7 7"/></svg>
+        <span lang="pl">A może chcesz nauczyć się <b>wyszukiwać i rozumieć artykuły naukowe?</b></span><span lang="en">Just want to learn <b>to find and understand scientific articles?</b></span></li>
+      <li class="ost"><span lang="pl">Sprawdź nasze kursy on-line!</span><span lang="en">Check out our online courses!</span></li>
+    </ol>
+    <p class="srodek"><a class="btn pelny" href="#kursy"><span lang="pl">Nasze kursy</span><span lang="en">Our courses</span></a></p>
+  </section>
+
+  <section id="kursy" aria-labelledby="h-kursy">
+    <h2 id="h-kursy"><span lang="pl">Nasze kursy</span><span lang="en">Our courses</span></h2>
+    <p class="lead"><span lang="pl">Medycyna oparta na faktach (EBM), metodologia badań i praca naukowa: krótkie lekcje wideo, teksty i quizy dla studentów, lekarzy i badaczy.</span><span lang="en">Evidence-based medicine (EBM), research methods and academic writing: short video lessons, texts and quizzes for students, clinicians and researchers.</span></p>
+    <ul class="lista">
+      <li>
+        <span class="etyk">Kursy · PL</span>
+        <div>
+          <h3><a href="kursy/"><span lang="pl">Kursy po polsku</span><span lang="en">Courses in Polish</span></a></h3>
+          <ul>%KURSY_PL%</ul>
+          <p class="wkrotce"><span lang="pl">Wkrótce:</span><span lang="en">Coming soon:</span> EBM 101 – Teoria, EBM 201 – Praktyka, EBM 302 – Systematic Reviews.</p>
+        </div>
+      </li>
+      <li>
+        <span class="etyk">Courses · EN</span>
+        <div>
+          <h3><a href="courses/"><span lang="pl">Kursy po angielsku</span><span lang="en">Courses in English</span></a></h3>
+          <p class="wkrotce"><span lang="pl">Wkrótce:</span><span lang="en">Coming soon:</span> EBM 001 – Introduction, EBM 101 – Theoretical Concepts, EBM 201 – Practical Concepts.</p>
+        </div>
+      </li>
+      <li>
+        <span class="etyk">Sports Academy</span>
+        <div>
+          <h3><a href="https://piotrspychalski.pl/sports-academy/">Sports Academy</a></h3>
+          <p><span lang="pl">Interaktywne ryciny o fizjologii sportów wytrzymałościowych, z każdą liczbą opartą na źródle (po angielsku).</span><span lang="en">Interactive figures on endurance-sport physiology, with every number backed by a source.</span></p>
+        </div>
+      </li>
+    </ul>
+  </section>
+
+  <hr class="kreska">
+
+  <section id="doradztwo" aria-labelledby="h-dor">
+    <h2 id="h-dor"><span lang="pl">Doradztwo naukowe</span><span lang="en">Research consultancy</span></h2>
+    <p class="lead"><span lang="pl">Pomoc w projektowaniu, prowadzeniu i opisywaniu badań naukowych na każdym poziomie: od prac licencjackich, inżynierskich i magisterskich po rozprawy doktorskie i artykuły do czasopism.</span><span lang="en">Help with designing, conducting and reporting research at every level: from bachelor’s and master’s theses to doctoral dissertations and journal articles.</span></p>
+    <ul class="uslugi">
+      <li><h3><span lang="pl">Planowanie badania</span><span lang="en">Study design</span></h3>
+        <p><span lang="pl">Masz pomysł na badanie albo temat pracy, ale nie wiesz, jak go zrealizować metodami naukowymi? Pomagamy zaplanować badanie tak, żeby zakończyło się publikacją.</span><span lang="en">You have an idea or a thesis topic but are not sure how to turn it into a sound study? We help you plan it so that it ends in a publication.</span></p></li>
+      <li><h3><span lang="pl">Analizy statystyczne i prezentacja wyników</span><span lang="en">Statistics and data presentation</span></h3>
+        <p><span lang="pl">Dobór metod i analiza zebranych danych, ryciny i plakaty, a także akapit o metodach statystycznych do manuskryptu.</span><span lang="en">Choice of methods and analysis of your data, figures and posters, plus the statistical methods paragraph for your manuscript.</span></p></li>
+      <li><h3><span lang="pl">Przygotowanie i redakcja manuskryptów</span><span lang="en">Manuscript preparation and editing</span></h3>
+        <p><span lang="pl">Opis badania, redakcja gotowych tekstów, tłumaczenie na angielski, bibliografia i dostosowanie do wymogów wybranego czasopisma.</span><span lang="en">Writing up the study, editing drafts, translation into English, references and formatting for the target journal.</span></p></li>
+      <li><h3><span lang="pl">Szkolenia dla zespołów</span><span lang="en">Training for teams</span></h3>
+        <p><span lang="pl">Szkolenia zdalne lub stacjonarne z planowania i prowadzenia badań dla zespołów klinicznych i naukowych.</span><span lang="en">Remote or on-site training in planning and running research for clinical and research teams.</span></p></li>
+    </ul>
+    <p class="lead"><span lang="pl">Opisz krótko swoje badanie i potrzeby. Odpowiadamy zwykle w ciągu jednego dnia, z proponowaną wyceną.</span><span lang="en">Briefly describe your study and what you need. We usually reply within one day with a quote.</span></p>
+    <p class="srodek"><a class="btn" href="mailto:info@houseofebm.com"><span lang="pl">Napisz do nas</span><span lang="en">Write to us</span></a></p>
+  </section>
+
+  <hr class="kreska">
+
+  <section id="o-autorze" aria-labelledby="h-autor">
+    <h2 id="h-autor"><span lang="pl">Kto prowadzi House of EBM</span><span lang="en">Who runs House of EBM</span></h2>
+    <div class="autor">
+      <img src="https://piotrspychalski.pl/media/piotr-spychalski-headshot-800.jpg" alt="Piotr Spychalski" width="200" height="200" loading="lazy">
+      <div>
+        <h3>Piotr Spychalski, MD, PhD</h3>
+        <p class="rola"><span lang="pl">Założyciel House of EBM · chirurg kolorektalny · Gdański Uniwersytet Medyczny</span><span lang="en">Founder of House of EBM · colorectal surgeon · Medical University of Gdańsk</span></p>
+        <p lang="pl">Specjalista chirurgii ogólnej w zespole chirurgii kolorektalnej Kliniki Chirurgii Onkologicznej, Transplantacyjnej i Ogólnej Uniwersyteckiego Centrum Klinicznego w Gdańsku, adiunkt Gdańskiego Uniwersytetu Medycznego i koordynator naukowy Laboratorium Badań w Medycynie Narządowej GUMed. Doktorat z epidemiologii raka jelita grubego obronił z wyróżnieniem w 2021 roku.</p>
+        <p lang="en">General surgery specialist in the colorectal surgery unit of the University Clinical Centre in Gdańsk, Assistant Professor at the Department of Surgical Oncology, Transplant and General Surgery of the Medical University of Gdańsk, and scientific coordinator of its Laboratory of Research in Organ Medicine. PhD with distinction (2021) on the epidemiology of colorectal cancer.</p>
+        <ul lang="pl">
+          <li>Kierownik (PI) wieloośrodkowego badania CORAL, porównującego operacje robotyczne i laparoskopowe jelita grubego, finansowanego przez Agencję Badań Medycznych (2026–2031).</li>
+          <li>Kierownik ośrodka GUMed i współautor wniosku projektu Horizon Europe ECOPOP (badania ETHOS, SCAR i T-REX); współkierownik badania ETHOS.</li>
+          <li>Współautor randomizowanego badania NordICC o kolonoskopii przesiewowej (Lancet 2026) i pracy o wykrywalności gruczolaków (JAMA 2025).</li>
+          <li>Autor kursu Evidence-Based Medicine dla studentów GUMed; staże w Istituto Europeo di Oncologia w Mediolanie i na Uniwersytecie w Aarhus.</li>
+        </ul>
+        <ul lang="en">
+          <li>Principal Investigator of CORAL, a multicentre trial comparing robotic and laparoscopic colon resection, funded by the Polish Medical Research Agency (2026–2031).</li>
+          <li>Site Principal Investigator and co-applicant of the Horizon Europe project ECOPOP (ETHOS, SCAR and T-REX trials); co-lead of the ETHOS trial.</li>
+          <li>Co-author of the NordICC randomised trial of colonoscopy screening (Lancet 2026) and of the study of adenoma detection rates (JAMA 2025).</li>
+          <li>Author of the Evidence-Based Medicine course for medical students in Gdańsk; research fellowships at the European Institute of Oncology in Milan and at Aarhus University.</li>
+        </ul>
+        <p class="linki"><span lang="pl">W House of EBM prowadzi kursy i doradztwo.</span><span lang="en">At House of EBM he teaches the courses and leads the consultancy.</span>
+          <a href="https://piotrspychalski.pl/">piotrspychalski.pl</a> · <a href="https://piotrspychalski.pl/publications/"><span lang="pl">publikacje</span><span lang="en">publications</span></a> · <a href="https://orcid.org/0000-0001-7111-4660">ORCID</a></p>
+      </div>
+    </div>
+  </section>
+
+  <hr class="kreska">
+
+  <section id="kontakt" class="kontakt" aria-labelledby="h-kontakt">
+    <h2 id="h-kontakt"><span lang="pl">Kontakt</span><span lang="en">Contact</span></h2>
+    <p class="lead"><span lang="pl">Opisz krótko swoje badanie i potrzeby albo zapytaj o kursy. Odpowiemy najszybciej, jak się da.</span><span lang="en">Briefly describe your study and needs, or ask about the courses. We will get back to you as soon as we can.</span></p>
+    <p class="dane"><a href="mailto:info@houseofebm.com">info@houseofebm.com</a><br><a href="tel:+48667843555">+48 667 843 555</a></p>
+    <p class="soc">
+      <a href="https://www.facebook.com/House-of-EBM-112179820701393" aria-label="Facebook" rel="noopener"><svg><use href="#fb"/></svg></a>
+      <a href="https://www.instagram.com/house_of_ebm/" aria-label="Instagram" rel="noopener"><svg><use href="#ig"/></svg></a>
+    </p>
+  </section>
+</main>
+
+<footer>
+  <span>© 2020–2026 House of EBM · Piotr Spychalski, MD, PhD</span>
+  <span><a href="kursy/">Kursy</a> · <a href="courses/">Courses</a> · <a href="https://piotrspychalski.pl/">piotrspychalski.pl</a> · <span class="v">v%VERSION%</span></span>
+</footer>
+<script>
+document.querySelectorAll('.jezyk button').forEach(function (b) {
+  b.addEventListener('click', function () {
+    document.documentElement.lang = b.dataset.l;
+    try { localStorage.setItem('hoebm-lang', b.dataset.l); } catch (e) {}
+  });
+});
+</script>
+</body>
+</html>

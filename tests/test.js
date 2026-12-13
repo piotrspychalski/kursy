@@ -1,4 +1,4 @@
-// Testy treści i budowy: node tests/test.js (bez zależności). Budują dist/ od nowa.
+// Testy treści i budowy: node tests/test.js (bez zależności). Budują stronę w katalogu tymczasowym; dist/ zostaje bez zmian.
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const R = path.join(__dirname, '..');
 let bledy = 0;
@@ -28,18 +28,26 @@ for (const slug of fs.readdirSync(path.join(R, 'content')).filter(d => fs.exists
 }
 
 // 2. Budowa
-execFileSync('node', ['build.js'], { cwd: R, stdio: 'pipe', env: { ...process.env, ONEDRIVE: '/nie-ma' } });
-const html = fs.readFileSync(path.join(R, 'dist', 'index.html'), 'utf8');
-ok(!/%[A-Z]+%|\/\*APP\*\//.test(html), 'dist/index.html: niepodmienione znaczniki');
+// Budowa do katalogu tymczasowego (bez OneDrive), żeby nie ruszać dist/ z lokalnym wideo podglądu
+const D = fs.mkdtempSync(path.join(require('os').tmpdir(), 'kursy-test-'));
+process.on('exit', () => fs.rmSync(D, { recursive: true, force: true }));
+execFileSync('node', ['build.js'], { cwd: R, stdio: 'pipe', env: { ...process.env, ONEDRIVE: '/nie-ma', DIST: D } });
+const html = fs.readFileSync(path.join(D, 'kursy', 'index.html'), 'utf8');
+ok(!/%[A-Z]+%|\/\*APP\*\//.test(html), 'dist/kursy/index.html: niepodmienione znaczniki');
+for (const f of ['index.html', 'courses/index.html', '404.html']) {
+  const h = fs.existsSync(path.join(D, f)) ? fs.readFileSync(path.join(D, f), 'utf8') : '';
+  ok(h.startsWith('<!DOCTYPE html>') && !/%[A-Z_]+%/.test(h), `dist/${f}: brak strony albo niepodmienione znaczniki`);
+}
+ok(/href="kursy\/#\/ebm-001"/.test(fs.readFileSync(path.join(D, 'index.html'), 'utf8')), 'strona domowa: link do EBM 001');
 const js = html.split('<script>')[1].split('</script>')[0];
-try { new Function(js); } catch (e) { ok(false, 'dist/index.html: błąd składni JS ' + e.message); }
-ok(!fs.existsSync(path.join(R, 'dist', 'media')), 'dist/media nie może trafić do publikacji (bez OneDrive)');
+try { new Function(js); } catch (e) { ok(false, 'dist/kursy/index.html: błąd składni JS ' + e.message); }
+ok(!fs.existsSync(path.join(D, 'kursy', 'media')), 'dist/kursy/media nie może trafić do publikacji (bez OneDrive)');
 const KATALOG = JSON.parse(html.match(/const KATALOG = (.*);\n/)[1]);
 for (const k of KATALOG.kursy) {
-  const plik = path.join(R, 'dist', 'k', k.slug + '.js');
-  ok(fs.existsSync(plik), `dist/k/${k.slug}.js`);
+  const plik = path.join(D, 'kursy', 'k', k.slug + '.js');
+  ok(fs.existsSync(plik), `dist/kursy/k/${k.slug}.js`);
   const s = fs.readFileSync(plik, 'utf8');
-  ok(/^KURSY\.dodaj\(\{.*\}\);\n$/s.test(s), `dist/k/${k.slug}.js: format`);
+  ok(/^KURSY\.dodaj\(\{.*\}\);\n$/s.test(s), `dist/kursy/k/${k.slug}.js: format`);
   const dane = JSON.parse(s.slice('KURSY.dodaj('.length, -3));
   for (const [id, m] of Object.entries(dane.media)) ok(!m.file, `${k.slug} ${id}: lokalny plik wideo w publikacji`);
 }

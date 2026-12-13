@@ -10,7 +10,13 @@ http.createServer((req, res) => {
   const f = path.join(ROOT, path.normalize(p));
   if (!f.startsWith(ROOT)) { res.writeHead(403).end(); return; }
   fs.stat(f, (err, st) => {
-    if (err || !st.isFile()) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('404'); return; }
+    // Jak GitHub Pages: katalog bez ukośnika → przekierowanie, brak pliku → 404.html
+    if (!err && st.isDirectory()) { res.writeHead(301, { location: p + '/' }).end(); return; }
+    if (err || !st.isFile()) {
+      const nf = path.join(ROOT, '404.html');
+      fs.readFile(nf, (e, b) => { res.writeHead(404, { 'content-type': e ? 'text/plain; charset=utf-8' : TYPES['.html'] }).end(e ? '404' : b); });
+      return;
+    }
     const type = TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream';
     const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
     if (m) {
