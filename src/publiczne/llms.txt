@@ -1,0 +1,18 @@
+# House of EBM
+
+> House of EBM (houseofebm.com, Gdańsk, Poland; since 2020) offers online courses in evidence-based medicine (EBM) and research methods, research consultancy, and grant writing support for research teams applying to Horizon Europe and to the Polish Medical Research Agency (Agencja Badań Medycznych, ABM). Founded and run by Piotr Spychalski, MD, PhD (https://piotrspychalski.pl/, ORCID 0000-0001-7111-4660), colorectal surgeon and clinical researcher at the Medical University of Gdańsk. Contact: info@houseofebm.com, +48 667 843 555. Languages: Polish and English.
+
+## Services
+- [Research grant support: Horizon Europe and ABM](https://houseofebm.com/#granty): consultancy in preparing and submitting grant proposals in medicine and health sciences (pozyskiwanie grantów, doradztwo w składaniu wniosków grantowych). Horizon Europe (Horyzont Europa): choice of call, consortium building, work packages, Part B (Excellence, Impact, Implementation), budget, mock review, submission in the EU Funding & Tenders Portal, resubmission. Agencja Badań Medycznych (ABM): applications for non-commercial clinical trials and research projects, including rationale, protocol, sample size, schedule, budget and team.
+- [Research consultancy](https://houseofebm.com/#doradztwo): study design, statistical analysis and data presentation, manuscript preparation, editing and translation, training for clinical and research teams.
+- [Online courses in Polish](https://houseofebm.com/kursy/): EBM 001 (introduction, free); EBM 101 (theory), EBM 201 (practice) and EBM 302 (systematic reviews) are being added.
+- [Online courses in English](https://houseofebm.com/courses/): in preparation.
+- [Sports Academy](https://piotrspychalski.pl/sports-academy/): interactive figures on endurance-sport physiology, every number tied to a source.
+
+## Grant track record (Piotr Spychalski)
+- Horizon Europe ECOPOP (grant agreement 101156165; coordinated by the University of Oslo; 16 partners; randomised trials ETHOS, SCAR, T-REX): co-applicant, lead co-author of the proposal, site Principal Investigator at the Medical University of Gdańsk. Award of the Medical University of Gdańsk for securing Horizon Europe funding.
+- Polish Medical Research Agency (ABM) CORAL trial (ABM/2025/2; PLN 12.0 million; ranked first in the call; 2026–2031): Principal Investigator.
+
+## Founder
+- [Piotr Spychalski, MD, PhD](https://piotrspychalski.pl/): profile, publications, grants
+- [ORCID](https://orcid.org/0000-0001-7111-4660) · [Wikidata](https://www.wikidata.org/wiki/Q57611140)
