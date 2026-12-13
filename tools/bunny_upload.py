@@ -1,0 +1,267 @@
+"""Wgrywa filmy kursu do Bunny Stream i zapisuje ich id w content/<kurs>/wideo.json.
+
+Użycie:
+  python3 -I tools/bunny_upload.py <kurs> [--biblioteka ID] [--tylko 01-01,03-02-w1] [--czekaj] [--proba]
+
+Skąd co:
+  lista filmów   media/zrodla-<kurs>.json  {"01-01": {"onedrive": "<ścieżka względem OneDrive>"}, …} (z import_thinkific.py)
+  plik           kopia media/pliki/<kurs>/<id>.<rozszerzenie>, jeśli ma ten sam rozmiar; inaczej oryginał z OneDrive
+                 (plik tylko w chmurze najpierw ściąga się w całości, potem idzie do Bunny)
+  tytuł w Bunny  „<kod> · <id> · <tytuł lekcji>”, np. „EBM 001 · 03-02-w1 · PubMed” (kod: tytuł kursu przed „ – ”,
+                 albo --kod; wideo wplecione w tekst, np. 03-02-w1, dostaje tytuł lekcji 03-02); kolekcja = kod
+  biblioteka     --biblioteka albo content/site.json → "bunnyLibrary"
+  klucz API      klucz biblioteki (Stream → biblioteka → API → API Key), nigdy w repozytorium ani na ekranie:
+                 zmienna BUNNY_STREAM_KEY albo pęk kluczy macOS, zapisany raz poleceniem
+                 security add-generic-password -s bunny-stream -a kursy -w
+Wynik: content/<kurs>/wideo.json {"01-01": {"bunny": "<guid>"}, …}, zapisywany po każdym filmie.
+Ponowne uruchomienie pomija filmy już wgrane, a przerwane wgrywa od nowa do tego samego id.
+--czekaj: po wgraniu czeka, aż Bunny skończy kodowanie, i porównuje długość z course.json. --proba: tylko plan, bez API.
+"""
+import http.client
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ONEDRIVE = os.environ.get("ONEDRIVE") or os.path.expanduser("~/Library/CloudStorage/OneDrive-Personal")
+HOST = "video.bunnycdn.com"
+SF_DATALESS = 0x40000000  # macOS: plik tylko w chmurze (File Provider), treść ściąga się przy odczycie
+STATUS = {0: "utworzony", 1: "wgrany", 2: "przetwarzanie", 3: "kodowanie", 4: "gotowy", 5: "błąd kodowania",
+          6: "wgrywanie nieudane", 7: "kodowanie", 8: "kodowanie"}
+OK = {1, 2, 3, 4, 7, 8}  # plik dotarł do Bunny
+
+
+def blad(msg):
+    print("bunny_upload: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+
+def wczytaj(sciezka, domyslne=None):
+    if domyslne is not None and not os.path.exists(sciezka):
+        return domyslne
+    with open(sciezka, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def zapisz(sciezka, dane):
+    tmp = sciezka + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dane, f, ensure_ascii=False, indent=1, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, sciezka)
+
+
+def mb(n):
+    return f"{n / 1048576:.0f} MB" if n >= 1048576 else f"{n / 1024:.0f} KB"
+
+
+def klucz():
+    k = os.environ.get("BUNNY_STREAM_KEY", "").strip()
+    if k:
+        return k
+    r = subprocess.run(["security", "find-generic-password", "-s", "bunny-stream", "-a", "kursy", "-w"],
+                       capture_output=True, text=True)
+    if r.returncode == 0 and r.stdout.strip():
+        return r.stdout.strip()
+    blad("brak klucza API. Zapisz klucz biblioteki w pęku kluczy:\n"
+         "  security add-generic-password -s bunny-stream -a kursy -w\n"
+         "(polecenie zapyta o klucz) albo ustaw zmienną BUNNY_STREAM_KEY.")
+
+
+class Bunny:
+    def __init__(self, biblioteka, api_key):
+        self.lib = str(biblioteka)
+        self.key = api_key
+
+    def _req(self, metoda, sciezka, dane=None, cialo=None, dlugosc=None, timeout=60):
+        naglowki = {"AccessKey": self.key, "Accept": "application/json"}
+        if dane is not None:
+            cialo = json.dumps(dane).encode()
+            naglowki["Content-Type"] = "application/json"
+        elif cialo is not None:
+            naglowki["Content-Type"] = "application/octet-stream"
+        if dlugosc is not None:
+            naglowki["Content-Length"] = str(dlugosc)
+        c = http.client.HTTPSConnection(HOST, timeout=timeout, blocksize=1 << 20)
+        try:
+            c.request(metoda, f"/library/{self.lib}{sciezka}", body=cialo, headers=naglowki)
+            r = c.getresponse()
+            tekst = r.read().decode("utf-8", "replace")
+        finally:
+            c.close()
+        if r.status == 404:
+            return None
+        if r.status >= 300:
+            raise RuntimeError(f"{metoda} {sciezka}: HTTP {r.status} {tekst[:300]}")
+        return json.loads(tekst) if tekst.strip() else {}
+
+    def wideo(self, guid):
+        return self._req("GET", f"/videos/{guid}")
+
+    def szukaj(self, tytul):
+        q = urllib.parse.urlencode({"page": 1, "itemsPerPage": 100, "search": tytul})
+        wynik = self._req("GET", f"/videos?{q}")
+        if wynik is None:
+            blad(f"biblioteka {self.lib} nie istnieje albo klucz API jest z innej biblioteki")
+        return [v for v in wynik.get("items", []) if v.get("title") == tytul]
+
+    def kolekcja(self, nazwa):
+        q = urllib.parse.urlencode({"page": 1, "itemsPerPage": 100, "search": nazwa})
+        for k in (self._req("GET", f"/collections?{q}") or {}).get("items", []):
+            if k.get("name") == nazwa:
+                return k["guid"]
+        return self._req("POST", "/collections", {"name": nazwa})["guid"]
+
+    def utworz(self, tytul, kolekcja):
+        dane = {"title": tytul}
+        if kolekcja:
+            dane["collectionId"] = kolekcja
+        return self._req("POST", "/videos", dane)["guid"]
+
+    def zmien_tytul(self, guid, tytul):
+        self._req("POST", f"/videos/{guid}", {"title": tytul})
+
+    def wgraj(self, guid, plik, rozmiar):
+        with open(plik, "rb") as f:
+            self._req("PUT", f"/videos/{guid}", cialo=Postep(f, rozmiar, "wgrywanie"), dlugosc=rozmiar, timeout=600)
+
+
+class Postep:
+    """Plik do wysłania, który co kilka procent pisze, ile już poszło."""
+
+    def __init__(self, f, rozmiar, co):
+        self.f, self.rozmiar, self.co = f, rozmiar, co
+        self.n, self.t0, self.ostatni = 0, time.time(), -1
+
+    def read(self, ile=-1):
+        b = self.f.read(ile)
+        self.n += len(b)
+        proc = int(100 * self.n / max(self.rozmiar, 1))
+        if proc // 10 != self.ostatni // 10 or self.n >= self.rozmiar:
+            if proc != self.ostatni:
+                v = self.n / max(time.time() - self.t0, 0.001)
+                print(f"      {self.co} {proc:3d}%  {mb(self.n)}/{mb(self.rozmiar)}  {mb(v)}/s", flush=True)
+            self.ostatni = proc
+        return b
+
+
+def sciagnij_z_chmury(plik, rozmiar):
+    """Plik OneDrive tylko w chmurze: czyta go raz w całości, żeby macOS ściągnął treść przed wysyłką."""
+    with open(plik, "rb") as f:
+        p = Postep(f, rozmiar, "OneDrive")
+        while p.read(8 << 20):
+            pass
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0].startswith("-"):
+        print(__doc__)
+        sys.exit(2)
+    kurs = args[0]
+    opcja = lambda n: args[args.index(n) + 1] if n in args else None
+
+    course = wczytaj(os.path.join(ROOT, "content", kurs, "course.json"))
+    zrodla = wczytaj(os.path.join(ROOT, "media", f"zrodla-{kurs}.json"))
+    plik_wideo = os.path.join(ROOT, "content", kurs, "wideo.json")
+    wideo = wczytaj(plik_wideo, {})
+    biblioteka = opcja("--biblioteka") or wczytaj(os.path.join(ROOT, "content", "site.json")).get("bunnyLibrary")
+    kod = opcja("--kod") or re.split(r"\s+[–-]\s+", course["title"])[0].strip()
+    tylko = set(opcja("--tylko").split(",")) if opcja("--tylko") else None
+    proba, czekaj = "--proba" in args, "--czekaj" in args
+
+    lekcje = {l["id"]: l for ch in course["chapters"] for l in ch["lessons"]}
+    plan = []
+    for id_ in sorted(zrodla):
+        if tylko and id_ not in tylko:
+            continue
+        lekcja = lekcje.get(id_) or lekcje.get(id_[:5])
+        if not lekcja:
+            blad(f"{id_}: nie ma takiej lekcji w course.json")
+        oryginal = os.path.join(ONEDRIVE, zrodla[id_]["onedrive"])
+        if not os.path.exists(oryginal):
+            blad(f"{id_}: brak pliku {oryginal}")
+        rozmiar = os.stat(oryginal).st_size
+        kopia = os.path.join(ROOT, "media", "pliki", kurs, id_ + os.path.splitext(oryginal)[1].lower())
+        plik = kopia if os.path.exists(kopia) and os.path.getsize(kopia) == rozmiar else oryginal
+        plan.append({"id": id_, "tytul": f"{kod} · {id_} · {lekcja['title']}", "plik": plik, "rozmiar": rozmiar,
+                     "chmura": bool(getattr(os.stat(plik), "st_flags", 0) & SF_DATALESS), "dlugosc": lekcja.get("duration")})
+    if tylko and tylko - {p["id"] for p in plan}:
+        blad("nieznane id w --tylko: " + ", ".join(sorted(tylko - {p["id"] for p in plan})))
+
+    print(f"{kurs}: liczba filmów {len(plan)}, {mb(sum(p['rozmiar'] for p in plan))}, biblioteka {biblioteka or '(brak)'}, kolekcja „{kod}”")
+    for p in plan:
+        skad = "OneDrive, tylko w chmurze" if p["chmura"] else ("kopia lokalna" if p["plik"].startswith(ROOT) else "OneDrive")
+        stan = f"  [jest: {wideo[p['id']]['bunny']}]" if wideo.get(p["id"], {}).get("bunny") else ""
+        print(f"  {p['id']:9} {mb(p['rozmiar']):>7}  {skad:25} {p['tytul']}{stan}")
+    if proba:
+        return
+    if not biblioteka:
+        blad('brak id biblioteki: --biblioteka ID albo "bunnyLibrary" w content/site.json')
+
+    api = Bunny(biblioteka, klucz())
+    kolekcja = api.kolekcja(kod)
+    for p in plan:
+        id_ = p["id"]
+        print(f"\n{id_}  {p['tytul']}")
+        guid = wideo.get(id_, {}).get("bunny")
+        v = api.wideo(guid) if guid else None
+        if guid and v is None:
+            print(f"   {guid} nie ma już w Bunny, tworzę od nowa")
+        if v is None:
+            # Film mógł powstać w przerwanym przebiegu, zanim id trafiło do wideo.json
+            istniejace = api.szukaj(p["tytul"])
+            v = max(istniejace, key=lambda x: x.get("status") in OK) if istniejace else None
+        if v is None:
+            guid = api.utworz(p["tytul"], kolekcja)
+            v = {"guid": guid, "status": 0, "title": p["tytul"]}
+            print(f"   utworzony {guid}")
+        guid = v["guid"]
+        wideo.setdefault(id_, {})["bunny"] = guid
+        zapisz(plik_wideo, wideo)
+        if v.get("title") != p["tytul"]:
+            api.zmien_tytul(guid, p["tytul"])
+            print("   poprawiony tytuł")
+        if v.get("status") in OK:
+            print(f"   już w Bunny ({STATUS.get(v['status'], v['status'])}), pomijam")
+            continue
+        if p["chmura"]:
+            sciagnij_z_chmury(p["plik"], p["rozmiar"])
+        for proba_nr in range(1, 4):
+            try:
+                api.wgraj(guid, p["plik"], p["rozmiar"])
+                print(f"   wgrany {guid}")
+                break
+            except (OSError, RuntimeError, http.client.HTTPException) as e:
+                print(f"   wgrywanie nieudane ({proba_nr}/3): {e}")
+                if proba_nr == 3:
+                    blad(f"{id_}: nie udało się wgrać; uruchom skrypt ponownie, dokończy od tego filmu")
+                time.sleep(10 * proba_nr)
+
+    if czekaj:
+        print("\nCzekam na kodowanie w Bunny…")
+        while True:
+            try:
+                stany = {p["id"]: api.wideo(wideo[p["id"]]["bunny"]) or {} for p in plan}
+            except (OSError, RuntimeError, http.client.HTTPException) as e:
+                print(f"   chwilowy błąd połączenia ({e}), ponawiam", flush=True)
+                time.sleep(30)
+                continue
+            if all(s.get("status") in (4, 5) for s in stany.values()):
+                break
+            print("   " + ", ".join(f"{i}: {s.get('encodeProgress', 0)}%" for i, s in stany.items() if s.get("status") not in (4, 5)), flush=True)
+            time.sleep(30)
+        for p in plan:
+            s = stany[p["id"]]
+            roznica = abs((s.get("length") or 0) - (p["dlugosc"] or 0)) if p["dlugosc"] else 0
+            uwaga = f"  ≠ {p['dlugosc']} s w course.json" if roznica > 2 else ""
+            print(f"  {p['id']:9} {STATUS.get(s.get('status'), s.get('status')):15} {s.get('length', 0):>5} s{uwaga}")
+    print(f"\nZapisane: {os.path.relpath(plik_wideo, ROOT)}")
+
+
+if __name__ == "__main__":
+    main()
