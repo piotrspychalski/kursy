@@ -30,6 +30,13 @@ Ankiety i lekcje live (Zoom) są pomijane. Poprawki ręczne, osobny plik na kurs
   "lekcje": {"NN-NN": {"duration": 127}}                         sama poprawka długości filmu w sekundach (np. po nagraniu
                                     go od nowa); tylko dla lekcji wideo
   "dodaj": {"NN-NN": {"title": …, "type": "text", "html": …}}     nowa lekcja; rozdział = NN w numeracji Thinkific
+  "dodaj": {"NN-NN": {"title": …, "type": "quiz", "quiz": [{"prompt", "multi", "choices": [{"text", "ok"}], "why"}]}}
+                                    nowy quiz (format jak w course.json; tylko w "dodaj"); lekcja z "dodaj" może zająć
+                                    numer pominiętej ankiety z Thinkific
+  "zalaczniki": {"NN-NN": {"nazwa.png": źródło}}  podmiana ZAWARTOŚCI załącznika z eksportu (nazwa jak w Thinkific,
+                                    np. zamienione AND/NOT): źródło = plik obok pliku poprawek (np. "ebm-101/AND.png"),
+                                    ścieżka względem OneDrive albo nazwa innego załącznika z zalaczniki/ (zamiana dwóch:
+                                    {"AND.png": "NOT.png", "NOT.png": "AND.png"}); nazwa i podpis zostają z Thinkific
   "alt": {"plik.png": "opis"}        tekst alternatywny obrazka z img/, gdy w Thinkific go nie ma
                                     (także pusty rozdział, który wtedy zostaje, albo nowy za ostatnim), kolejność wg klucza
      "html": plik .html obok pliku poprawek (np. "ebm-302/05-02.html" → kursy-tresc/poprawki/ebm-302/05-02.html)
@@ -152,6 +159,19 @@ def img_size(path):
     return None
 
 
+# Podmiana zawartości załącznika z eksportu (poprawki → "zalaczniki"); źródła czytane przed kopiowaniem, więc zamiana
+# dwóch plików miejscami działa
+PODMIEN = fixes.get("zalaczniki", {})
+UZYTE_PODMIANY = set()
+
+
+def zrodlo_podmiany(wpis):
+    for c in (os.path.join(os.path.dirname(POPRAWKI), wpis), os.path.join(ONEDRIVE, wpis) if "/" in wpis else None):
+        if c and os.path.isfile(c):
+            return c
+    return None if "/" in wpis else w_zalacznikach(wpis)
+
+
 # --- załączniki: eksport zapisał je jako „<klucz> <slug lekcji> - <nazwa pliku>” w kursy/NN slug/zalaczniki/
 def attachments(key, data, report):
     files = data.get("download_files") or (data.get("lesson") or {}).get("download_files") or (data.get("html_item") or {}).get("download_files") or []
@@ -162,10 +182,17 @@ def attachments(key, data, report):
         if not cand:
             report["dropped"].append(f"{key}: brak załącznika {name}")
             continue
+        zrodlo = cand[0]
+        if name in PODMIEN.get(key, {}):
+            UZYTE_PODMIANY.add((key, name))
+            zrodlo = zrodlo_podmiany(PODMIEN[key][name])
+            if not zrodlo:
+                report["dropped"].append(f"{key}: zalaczniki: nie ma {PODMIEN[key][name]} (dla {name}); zostaje plik z eksportu")
+                zrodlo = cand[0]
         stem, ext = os.path.splitext(name)
         dst = f"{key}-{slugify(stem, 40)}{ext.lower()}"
         os.makedirs(PLIKI, exist_ok=True)
-        shutil.copyfile(cand[0], os.path.join(PLIKI, dst))
+        shutil.copyfile(zrodlo, os.path.join(PLIKI, dst))
         label = (f.get("label") or stem).strip()
         if label.lower().endswith(ext.lower()):
             label = label[: -len(ext)]
@@ -356,6 +383,7 @@ for line in open(os.path.join(EXP, "mapa-wideo.tsv"), encoding="utf-8").read().s
 
 ukryj = set(fixes.get("ukryj", []))   # klucze NN-NN lekcji, które nie trafiają do kursu (pozostałe zachowują id)
 znane = set()
+ankiety = set()     # ankiety i lekcje live z Thinkific: pomijane, ich miejsce może zająć lekcja z "dodaj"
 out = {"slug": SLUG, "title": fixes.get("title", info["name"]), "lang": fixes.get("lang", "pl"),
        "summary": fixes.get("summary", ""), "outcomes": fixes.get("outcomes", []), "chapters": []}
 sources = {}
@@ -375,10 +403,46 @@ def html_z_poprawki(key, wartosc, report):
     return clean_html(wartosc, key, report)
 
 
+def quiz_z_poprawki(key, wpis, les, report):
+    """Nowy quiz z "dodaj": pytania w formacie course.json, HTML przez clean_html."""
+    if les.get("type") not in ("text", "quiz") or key in NADPISZ or wpis.get("type", "quiz") != "quiz":
+        report["dropped"].append(f"{key}: quiz tylko jako nowa lekcja w \"dodaj\" (type: quiz)")
+        return les
+    for pole in ("html", "duration"):
+        if pole in wpis:
+            report["dropped"].append(f"{key}: quiz bez pola {pole}")
+    qs = []
+    for nr, q in enumerate(wpis.get("quiz") or [], 1):
+        cs = q.get("choices") if isinstance(q, dict) else None
+        if not isinstance(q, dict) or not q.get("prompt") or not isinstance(cs, list) or len(cs) < 2 \
+                or not all(isinstance(c, dict) and c.get("text") and isinstance(c.get("ok"), bool) for c in cs) \
+                or not any(c["ok"] for c in cs):
+            report["dropped"].append(f"{key}: quiz, pytanie {nr}: zły format (prompt, choices ≥ 2 z text i ok, ≥ 1 ok)")
+            continue
+        multi = q.get("multi", sum(c["ok"] for c in cs) > 1)
+        if not isinstance(multi, bool) or (not multi and sum(c["ok"] for c in cs) != 1):
+            report["dropped"].append(f"{key}: quiz, pytanie {nr}: multi false wymaga dokładnie jednej poprawnej")
+            continue
+        qs.append({"prompt": clean_html(q["prompt"], key, report), "multi": multi,
+                   "choices": [{"text": clean_html(c["text"], key, report), "ok": c["ok"]} for c in cs],
+                   "why": clean_html(q.get("why") or "", key, report)})
+    if not qs:
+        report["dropped"].append(f"{key}: quiz bez pytań")
+        return les
+    les["type"] = "quiz"
+    les.pop("html", None)
+    les["quiz"] = qs
+    if wpis.get("title"):
+        les["title"] = wpis["title"].strip()
+    return les
+
+
 def lekcja_z_poprawki(key, wpis, les, report):
-    for pole in sorted(set(wpis) - {"type", "title", "html", "duration"}):
-        report["dropped"].append(f"{key}: nieznane pole {pole} (są: type, title, html, duration)")
+    for pole in sorted(set(wpis) - {"type", "title", "html", "duration", "quiz"}):
+        report["dropped"].append(f"{key}: nieznane pole {pole} (są: type, title, html, duration, quiz)")
     typ = wpis.get("type", les.get("type"))
+    if typ == "quiz" or "quiz" in wpis:
+        return quiz_z_poprawki(key, wpis, les, report)
     if typ not in TYPY_POPRAWEK and typ != les.get("type"):
         report["dropped"].append(f"{key}: typ {typ} (w poprawkach: {', '.join(TYPY_POPRAWEK)})")
         typ = les.get("type")
@@ -428,6 +492,7 @@ for chi in range(1, ile_rozdz + 1):
             continue
         data = (items.get(str(it["id"])) or {}).get("data") or {}
         if typ in ("Survey", "LiveLesson"):
+            ankiety.add(key)
             report["skipped"].append(f"{key} {it['name']} ({typ})")
             continue
         les = {"id": key, "title": it["name"].strip(), "type": {"Lesson": "video", "HtmlItem": "text", "Quiz": "quiz"}.get(typ, typ)}
@@ -471,7 +536,7 @@ for chi in range(1, ile_rozdz + 1):
             les["files"] = files
         lessons.append(les)
     for key in sorted(k for k in DODAJ if k.startswith(f"{chi:02d}-")):   # nowe lekcje z poprawek
-        if key in znane:
+        if key in znane and key not in ankiety:
             report["dropped"].append(f"dodaj: {key} już jest w Thinkific (zmień ją w \"lekcje\")")
             continue
         znane.add(key)
@@ -557,6 +622,11 @@ for key, pytania in sorted(fixes.get("quiz", {}).items()):
                 report["dropped"].append(f"quiz: {key} pytanie {nr}: nieznane pole {pole} (są: why, prompt)")
                 continue
             qs[int(nr) - 1][pole] = clean_html(wartosc, key, report)
+
+for key, wpisy in sorted(PODMIEN.items()):
+    for nazwa in sorted(wpisy):
+        if (key, nazwa) not in UZYTE_PODMIANY:
+            report["dropped"].append(f"zalaczniki: {key} nie ma załącznika {nazwa} z eksportu")
 
 for old, new in fixes.get("tekst", []):
     n = [0]

@@ -33,12 +33,5 @@ function stronaKursu(k) {
     <p class="meta">${rozdzialowSlownie(k.chapters.length)} · ${lekcjiSlownie(k.lekcje.length)}${k.wideoMin ? ` · ${czasSlownie(k.wideoMin)} wideo` : ''} · ${esc(etykietaDostepu(k.slug))}${zrob ? ` · ukończone ${zrob}/${k.lekcje.length}` : ''}</p>
     <div class="start">${start}</div>
     ${k.outcomes && k.outcomes.length ? `<h2>Czego się nauczysz</h2><ul class="cele">${k.outcomes.map(o => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}
-    <h2>Program</h2><div class="program">${program}</div>
-    ${zrob || p.last ? `<p class="reset"><button type="button" class="link" id="reset">Wyczyść postęp w tym kursie</button> <span>(zapisany tylko w tej przeglądarce)</span></p>` : ''}</div>`;
-  const r = $('#reset', app);
-  if (r) r.addEventListener('click', () => {
-    if (!confirm(`Wyczyścić postęp w kursie „${k.title}”? Ukończone lekcje, wyniki quizów i miejsca w filmach zostaną usunięte z tej przeglądarki.`)) return;
-    Postep.wyczysc(k.slug);
-    stronaKursu(k);
-  });
+    <h2>Program</h2><div class="program">${program}</div></div>`;
 }
