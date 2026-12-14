@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 const W = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'kursy-cert-'));
-for (const f of ['index.js', 'certyfikaty.js', 'admin.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
+for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore',
   env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), PUBLICZNE: path.join(FX, 'publiczne'), TRESC_WYJSCIE: TMP } });
 const { default: worker } = await import(path.join(TMP, 'index.js'));
