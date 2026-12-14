@@ -2,6 +2,7 @@
 
 Użycie:
   python3 -I tools/bunny_upload.py <kurs> [--tresc] [--biblioteka ID] [--tylko 01-01,03-02-w1] [--czekaj] [--proba]
+  python3 -I tools/bunny_upload.py <kurs> --nowe KATALOG [--tylko …] [--czekaj] [--proba]
 
 Skąd co:
   kurs           content/<kurs>/ (kurs otwarty) albo prywatne kursy-tresc/content/<kurs>/ (kurs zamknięty: płatny albo
@@ -17,6 +18,10 @@ Skąd co:
                  security add-generic-password -s bunny-stream -a kursy -w
 Wynik: wideo.json obok course.json kursu {"01-01": {"bunny": "<guid>"}, …}, zapisywany po każdym filmie.
 Ponowne uruchomienie pomija filmy już wgrane, a przerwane wgrywa od nowa do tego samego id.
+--nowe KATALOG: podmiana filmów nagranych od nowa. Pliki KATALOG/<id>.mp4 (albo inne rozszerzenie) idą do Bunny jako
+                NOWE filmy, a wideo.json dostaje ich guid; stary film zostaje w Bunny (skrypt wypisuje jego guid do
+                ręcznego skasowania). Film w wideo.json utworzony po dacie zmiany pliku uznaje za już podmieniony,
+                więc ponowne uruchomienie niczego nie dubluje. media/zrodla-<kurs>.json nie jest wtedy potrzebny.
 --czekaj: po wgraniu czeka, aż Bunny skończy kodowanie, i porównuje długość z course.json. --proba: tylko plan, bez API.
 """
 import http.client
@@ -27,6 +32,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TRESC = os.path.abspath(os.environ.get("TRESC") or os.path.join(os.path.dirname(ROOT), "kursy-tresc"))
@@ -160,6 +166,16 @@ def sciagnij_z_chmury(plik, rozmiar):
             pass
 
 
+def utworzony(v):
+    """Chwila utworzenia filmu w Bunny (dateUploaded, UTC) jako znacznik czasu, 0 gdy brak."""
+    d = (v or {}).get("dateUploaded") or ""
+    try:
+        t = datetime.fromisoformat(d.rstrip("Z")[:26])
+    except ValueError:
+        return 0
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
+
+
 def katalog_kursu(kurs, wymus_tresc):
     """content/<kurs> albo kursy-tresc/content/<kurs> — tam, gdzie jest course.json (jak w build.js: nie w obu)."""
     publiczny = os.path.join(ROOT, "content", kurs)
@@ -185,7 +201,15 @@ def main():
 
     katalog = katalog_kursu(kurs, "--tresc" in args)
     course = wczytaj(os.path.join(katalog, "course.json"))
-    zrodla = wczytaj(os.path.join(ROOT, "media", f"zrodla-{kurs}.json"))
+    nowe = opcja("--nowe")
+    if nowe:
+        if not os.path.isdir(nowe):
+            blad(f"--nowe: nie ma katalogu {nowe}")
+        pliki = {os.path.splitext(n)[0]: os.path.join(os.path.abspath(nowe), n) for n in sorted(os.listdir(nowe))
+                 if os.path.splitext(n)[1].lower() in (".mp4", ".mov", ".m4v", ".webm", ".mkv")}
+        zrodla = {k: {"plik": v} for k, v in pliki.items()}
+    else:
+        zrodla = wczytaj(os.path.join(ROOT, "media", f"zrodla-{kurs}.json"))
     plik_wideo = os.path.join(katalog, "wideo.json")
     wideo = wczytaj(plik_wideo, {})
     biblioteka = opcja("--biblioteka") or wczytaj(os.path.join(ROOT, "content", "site.json")).get("bunnyLibrary")
@@ -201,21 +225,21 @@ def main():
         lekcja = lekcje.get(id_) or lekcje.get(id_[:5])
         if not lekcja:
             blad(f"{id_}: nie ma takiej lekcji w course.json")
-        oryginal = os.path.join(ONEDRIVE, zrodla[id_]["onedrive"])
+        oryginal = zrodla[id_].get("plik") or os.path.join(ONEDRIVE, zrodla[id_]["onedrive"])
         if not os.path.exists(oryginal):
             blad(f"{id_}: brak pliku {oryginal}")
         rozmiar = os.stat(oryginal).st_size
         kopia = os.path.join(ROOT, "media", "pliki", kurs, id_ + os.path.splitext(oryginal)[1].lower())
-        plik = kopia if os.path.exists(kopia) and os.path.getsize(kopia) == rozmiar else oryginal
-        plan.append({"id": id_, "tytul": f"{kod} · {id_} · {lekcja['title']}", "plik": plik, "rozmiar": rozmiar,
+        plik = oryginal if nowe else (kopia if os.path.exists(kopia) and os.path.getsize(kopia) == rozmiar else oryginal)
+        plan.append({"nowy": bool(nowe), "mtime": os.stat(oryginal).st_mtime, "id": id_, "tytul": f"{kod} · {id_} · {lekcja['title']}", "plik": plik, "rozmiar": rozmiar,
                      "chmura": bool(getattr(os.stat(plik), "st_flags", 0) & SF_DATALESS), "dlugosc": lekcja.get("duration")})
     if tylko and tylko - {p["id"] for p in plan}:
         blad("nieznane id w --tylko: " + ", ".join(sorted(tylko - {p["id"] for p in plan})))
 
     print(f"{kurs} ({os.path.relpath(katalog, ROOT)}): liczba filmów {len(plan)}, {mb(sum(p['rozmiar'] for p in plan))}, biblioteka {biblioteka or '(brak)'}, kolekcja „{kod}”")
     for p in plan:
-        skad = "OneDrive, tylko w chmurze" if p["chmura"] else ("kopia lokalna" if p["plik"].startswith(ROOT) else "OneDrive")
-        stan = f"  [jest: {wideo[p['id']]['bunny']}]" if wideo.get(p["id"], {}).get("bunny") else ""
+        skad = "OneDrive, tylko w chmurze" if p["chmura"] else ("nowy plik" if p["nowy"] else ("kopia lokalna" if p["plik"].startswith(ROOT) else "OneDrive"))
+        stan = f"  [{'zastąpi' if p['nowy'] else 'jest'}: {wideo[p['id']]['bunny']}]" if wideo.get(p["id"], {}).get("bunny") else ""
         print(f"  {p['id']:9} {mb(p['rozmiar']):>7}  {skad:25} {p['tytul']}{stan}")
     if proba:
         return
@@ -224,6 +248,7 @@ def main():
 
     api = Bunny(biblioteka, klucz())
     kolekcja = api.kolekcja(kod)
+    zastapione = []
     for p in plan:
         id_ = p["id"]
         print(f"\n{id_}  {p['tytul']}")
@@ -231,7 +256,13 @@ def main():
         v = api.wideo(guid) if guid else None
         if guid and v is None:
             print(f"   {guid} nie ma już w Bunny, tworzę od nowa")
-        if v is None:
+        if p["nowy"] and v is not None and utworzony(v) < p["mtime"]:
+            # film starszy niż nowy plik: zostaje w Bunny, lekcja dostaje nowy
+            zastapione.append((id_, guid))
+            print(f"   stary film {guid} zostaje w Bunny, tworzę nowy")
+            v = api.wideo(api.utworz(p["tytul"], kolekcja))
+            print(f"   utworzony {v['guid']}")
+        if v is None and not p["nowy"]:
             # Film mógł powstać w przerwanym przebiegu, zanim id trafiło do wideo.json
             istniejace = api.szukaj(p["tytul"])
             v = max(istniejace, key=lambda x: x.get("status") in OK) if istniejace else None
@@ -260,6 +291,11 @@ def main():
                 if proba_nr == 3:
                     blad(f"{id_}: nie udało się wgrać; uruchom skrypt ponownie, dokończy od tego filmu")
                 time.sleep(10 * proba_nr)
+
+    if zastapione:
+        print("\nStare filmy (zostały w Bunny, do ręcznego skasowania po sprawdzeniu nowych):")
+        for id_, guid in zastapione:
+            print(f"  {id_:9} {guid}")
 
     if czekaj:
         print("\nCzekam na kodowanie w Bunny…")
