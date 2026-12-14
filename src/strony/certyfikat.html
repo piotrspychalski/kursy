@@ -90,35 +90,49 @@ footer a { color: var(--muted); }
   const $ = s => document.querySelector(s);
   const el = (tag, cls, tekst) => { const e = document.createElement(tag); if (cls) e.className = cls; if (tekst != null) e.textContent = tekst; return e; };
   const wynik = $('#wynik'), pole = $('#nrPole');
-  const data = s => new Date(s * 1000).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Warsaw' });
-  const godziny = m => !m ? '' : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min ` : ''}materiału wideo` : `${m} min materiału wideo`;
+  // Certyfikat w języku wersji kursu, którą kursant ukończył (c.lang z Workera: pl albo en); strona wyszukiwania zostaje po polsku
+  const T = {
+    pl: { data: 'pl-PL', wideo: 'materiału wideo', tytul: 'Certyfikat', prawdziwy: 'Certyfikat prawdziwy.', uniewazniony: 'Certyfikat unieważniony.',
+      wystawiony: (d, imie, t) => ` Wystawiony ${d} dla: ${imie}, kurs „${t}”.`, cofniety: ' Ten numer istniał, ale certyfikat cofnięto. W razie pytań: info@houseofebm.com.',
+      druk: 'Drukuj lub zapisz jako PDF', aria: 'Certyfikat ukończenia', nr: 'Nr ', kicker: 'Certyfikat ukończenia kursu', opis: 'ukończenie kursu online',
+      warunki: 'Wszystkie lekcje ukończone, każdy quiz zaliczony (co najmniej 70% poprawnych odpowiedzi).', sprawdz: 'Sprawdź autentyczność: ',
+      zastrzezenie: 'Zaświadczenie ukończenia kursu, nie dokument punktów edukacyjnych.' },
+    en: { data: 'en-GB', wideo: 'of video', tytul: 'Certificate', prawdziwy: 'Genuine certificate.', uniewazniony: 'Certificate revoked.',
+      wystawiony: (d, imie, t) => ` Issued on ${d} to ${imie} for the course “${t}”.`, cofniety: ' This number existed, but the certificate has been revoked. Questions: info@houseofebm.com.',
+      druk: 'Print or save as PDF', aria: 'Certificate of completion', nr: 'No. ', kicker: 'Certificate of completion', opis: 'has completed the online course',
+      warunki: 'All lessons completed, every quiz passed (at least 70% correct answers).', sprawdz: 'Verify: ',
+      zastrzezenie: 'Certificate of course completion; not a document of continuing education credits.' },
+  };
+  const data = (s, t = T.pl) => new Date(s * 1000).toLocaleDateString(t.data, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Warsaw' });
+  const godziny = (m, t = T.pl) => !m ? '' : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min ` : ''}${t.wideo}` : `${m} min ${t.wideo}`;
 
   function komunikat(klasa, mocno, reszta) { wynik.replaceChildren(); const p = el('p', 'status' + (klasa ? ' ' + klasa : '')); p.append(el('b', null, mocno), ' ' + reszta); wynik.append(p); }
 
   function certyfikat(c) {
-    document.title = `Certyfikat ${c.nr} · House of EBM`;
+    const t = T[c.lang] || T.pl;
+    document.title = `${t.tytul} ${c.nr} · House of EBM`;
     const adres = `https://houseofebm.com/certyfikat/?nr=${c.nr}`;
     wynik.replaceChildren();
     const st = el('p', 'status' + (c.wazny ? '' : ' zly'));
-    st.append(el('b', null, c.wazny ? 'Certyfikat prawdziwy.' : 'Certyfikat unieważniony.'),
-      c.wazny ? ` Wystawiony ${data(c.kiedy)} dla: ${c.imie}, kurs „${c.tytul}”.` : ' Ten numer istniał, ale certyfikat cofnięto. W razie pytań: info@houseofebm.com.');
+    st.lang = c.lang === 'en' ? 'en' : 'pl';
+    st.append(el('b', null, c.wazny ? t.prawdziwy : t.uniewazniony), c.wazny ? t.wystawiony(data(c.kiedy, t), c.imie, c.tytul) : t.cofniety);
     wynik.append(st);
     if (!c.wazny) return;
-    const akcje = el('p', 'akcje'), druk = el('button', 'btn', 'Drukuj lub zapisz jako PDF');
+    const akcje = el('p', 'akcje'), druk = el('button', 'btn', t.druk);
     druk.type = 'button'; druk.addEventListener('click', () => window.print());
     akcje.append(druk);
     wynik.append(akcje);
 
-    const a = el('article', 'arkusz'); a.setAttribute('aria-label', 'Certyfikat ukończenia');
+    const a = el('article', 'arkusz'); a.setAttribute('aria-label', t.aria); a.lang = st.lang;
     const gora = el('div', 'gora'), logo = document.querySelector('.top .brand img').cloneNode();
-    const nr = el('p', 'nr'); nr.append('Nr ', el('b', null, c.nr), document.createElement('br'), data(c.kiedy));
+    const nr = el('p', 'nr'); nr.append(t.nr, el('b', null, c.nr), document.createElement('br'), data(c.kiedy, t));
     gora.append(logo, nr);
     const srodek = el('div', 'srodek');
-    srodek.append(el('p', 'kicker', 'Certyfikat ukończenia kursu'), el('p', 'imie', c.imie),
-      el('p', 'opis', 'ukończenie kursu online'), el('p', 'kurs', c.tytul),
-      el('p', 'szczeg', ['Wszystkie lekcje ukończone, każdy quiz zaliczony (co najmniej 70% poprawnych odpowiedzi).', godziny(c.wideoMin)].filter(Boolean).join(' · ')));
+    srodek.append(el('p', 'kicker', t.kicker), el('p', 'imie', c.imie),
+      el('p', 'opis', t.opis), el('p', 'kurs', c.tytul),
+      el('p', 'szczeg', [t.warunki, godziny(c.wideoMin, t)].filter(Boolean).join(' · ')));
     const dol = el('div', 'dol'), lewa = el('p');
-    lewa.append('Sprawdź autentyczność: ', el('span', 'weryf', adres), document.createElement('br'), 'Zaświadczenie ukończenia kursu, nie dokument punktów edukacyjnych.');
+    lewa.append(t.sprawdz, el('span', 'weryf', adres), document.createElement('br'), t.zastrzezenie);
     const podpis = el('p', 'podpis'); podpis.append(el('b', null, 'Piotr Spychalski, MD, PhD'), 'House of EBM · houseofebm.com');
     dol.append(lewa, podpis);
     a.append(gora, srodek, dol);

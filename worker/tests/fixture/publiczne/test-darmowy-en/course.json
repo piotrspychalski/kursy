@@ -1,0 +1,20 @@
+{
+ "slug": "test-darmowy-en",
+ "title": "Free test course",
+ "lang": "en",
+ "summary": "For tests.",
+ "outcomes": [],
+ "chapters": [
+  {
+   "title": "Only",
+   "lessons": [
+    {
+     "id": "01-01",
+     "title": "Text",
+     "type": "text",
+     "html": "<p>Open</p>"
+    }
+   ]
+  }
+ ]
+}
