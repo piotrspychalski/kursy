@@ -15,7 +15,7 @@
 //   GET  /api/plik/<kurs>/img|pliki/<nazwa>?x=&p= → obrazek/załącznik płatnej lekcji (KV/R2, podpisany link)
 //   POST /api/stripe/webhook                    → checkout.session.completed, customer.subscription.*,
 //                                                 invoice.paid (e-mail o pobraniu opłaty), invoice.payment_failed (e-mail)
-//   GET|POST /api/postep/<kurs>, POST /api/certyfikat/<kurs>, GET /api/certyfikat/<numer> → src/certyfikaty.js
+//   GET|POST /api/postep/<kurs>, POST /api/quiz/<kurs>/<lekcja>, POST /api/certyfikat/<kurs>, GET /api/certyfikat/<numer> → src/certyfikaty.js
 //   /api/admin/* → src/admin.js (tylko e-maile z sekretu ADMINI)
 // Sesja: podpisany token (HMAC-SHA256, SEKRET) w nagłówku Authorization: Bearer; bez ciasteczek, więc działa też
 // między domenami (strona na GitHub Pages, Worker na workers.dev).
@@ -421,6 +421,8 @@ export async function trescKursu(env, slug, baza) {
       for (const n of nazwy) x.html = x.html.split(`src="img/${n}"`).join(`src="${await adresPliku(env, baza, `${slug}/img/${n}`, wygasa)}"`);
     }
     if (x.files) x.files = await Promise.all(x.files.map(async f => ({ ...f, url: await adresPliku(env, baza, `${slug}/pliki/${f.file}`, wygasa) })));
+    // Quiz bez kluczy i wyjaśnień: odpowiedzi ocenia POST /api/quiz (certyfikaty.js), wyjaśnienia wracają po zaliczeniu
+    if (x.quiz) x.quiz = x.quiz.map(({ why, choices, ...q }) => ({ ...q, choices: choices.map(({ ok, ...c }) => c) }));
     lekcje[id] = x;
   }
   return { slug, lekcje, media, wygasa };
@@ -670,6 +672,7 @@ async function obsluz(req, env) {
   const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje });
   if (adm) return adm;
   const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep,
+    wyjasnienia: (slug, id) => { const l = (TRESC[slug] || { lekcje: {} }).lekcje[id]; return l && l.quiz ? l.quiz.map(q => q.why || '') : null; },
     adresWeryfikacji: (e, nr) => `${e.ADRES_CERTYFIKATU || 'https://houseofebm.com/certyfikat/'}?nr=${nr}`,
     wyslij: async (e, do_, temat, tekst) => { const k = await kluczResend(e); if (!k) { console.log('certyfikat (brak klucza Resend):', temat); return; } await mail(e, k, do_, temat, tekst); } });
   if (cert) return cert;

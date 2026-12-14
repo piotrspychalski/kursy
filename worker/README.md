@@ -40,9 +40,10 @@ Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sand
 | `POST /api/konto/zgody` `{newsletter}` | zmiana zgody na newsletter |
 | `POST /api/konto/odstap` `{zakup, potwierdz: true}` | odstąpienie od umowy (konsultacje); e-mail do kupującego i na info@, zwrot ręcznie w Stripe |
 | `POST /api/konto/usun` `{potwierdz: true}` | usuwa konto; aktywny abonament anulowany od razu, sesje unieważnione |
-| `GET /api/tresc/<slug>` | zamknięte lekcje + podpisane filmy (tylko z dostępem) |
+| `GET /api/tresc/<slug>` | zamknięte lekcje + podpisane filmy (tylko z dostępem); quizy bez kluczy (`ok`) i wyjaśnień (`why`) |
 | `GET /api/plik/<slug>/img|pliki/<nazwa>?x=&p=` | obrazek lub załącznik (podpisany link) |
 | `GET /api/postep/<kurs>` · `POST /api/postep/<kurs>` `{ukonczone, quizy}` | postęp na koncie (dopisywany, nigdy cofany); quizy ocenia serwer z odpowiedzi |
+| `POST /api/quiz/<kurs>/<lekcja>` `{odp}` | ocena quizu na serwerze: `{dobrze, z, wyniki, zaliczony, najlepszy}`; klucz (`poprawne`) i wyjaśnienia (`why`) dopiero po zaliczeniu (≥ 70%); zalogowany z dostępem: zapis wyniku; kurs publiczny bez logowania: sama ocena |
 | `POST /api/certyfikat/<kurs>` `{imie}` | wystawia certyfikat ukończenia (raz; imię i nazwisko na stałe) i wysyła link e-mailem |
 | `GET /api/certyfikat/<numer>` | publiczna weryfikacja (strona `houseofebm.com/certyfikat/?nr=…`) |
 | `POST /api/stripe/webhook` | `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.*` |
