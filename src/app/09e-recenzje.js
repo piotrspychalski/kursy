@@ -10,14 +10,21 @@ const RECENZJE = (() => {
     za_dlugi_tekst: `Komentarz może mieć najwyżej ${TEKST_MAX} znaków.`, brak_dostepu: 'Kurs mogą ocenić osoby z dostępem do kursu.', za_duzo: 'Za dużo prób. Spróbuj za godzinę.',
     niezalogowany: 'Zaloguj się ponownie.', siec: 'Brak połączenia. Spróbuj ponownie.' };
   const gw = (n, kl = '') => { n = Math.min(5, Math.max(0, Math.round(Number(n) || 0))); return `<span class="r-gw${kl}" aria-hidden="true">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`; };
+  // Średnia jako gwiazdki z ułamkowym wypełnieniem i liczba „4,5”
+  const liczba = n => Number(n).toLocaleString('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  function odznaka(o) {
+    const sr = Math.min(5, Math.max(0, Number(o.srednia) || 0)), ile = Math.max(0, Math.round(Number(o.ile) || 0));
+    return `<span class="r-odz"><span class="r-pas" aria-hidden="true"><span style="width:${(sr / 5 * 100).toFixed(1)}%"></span></span>` +
+      `<b>${esc(liczba(sr))}</b><span class="sr"> na 5</span> <span class="r-ile">(${esc(ocenSlownie(ile))})</span></span>`;
+  }
   const ocenSlownie = n => `${n} ${n === 1 ? 'ocena' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'oceny' : 'ocen'}`;
   const data = t => new Date(t * 1000).toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' });
   const sesja = () => !!(KONTO.stan() && KONTO.stan().sesja);
 
   function recenzja(r) {
     const o = Math.min(5, Math.max(0, Math.round(Number(r.ocena) || 0)));
-    return `<li class="r-item"><p class="r-gora">${gw(o)}<span class="sr">Ocena ${o} na 5.</span> <b>${esc(r.podpis)}</b> <span class="r-data">${esc(data(r.kiedy))}</span></p>
-      ${r.tekst ? `<p class="r-tekst">${esc(r.tekst)}</p>` : ''}</li>`;
+    return `<li class="r-item"><p class="r-gora">${gw(o)}<span class="sr">Ocena ${o} na 5.</span> <b>${esc(r.podpis)}</b> <span class="r-data">${r.zrodlo === 'thinkific' ? 'opinia z Thinkific' : r.kiedy ? esc(data(r.kiedy)) : ''}</span></p>
+      ${r.tytul ? `<p class="r-tyt">${esc(r.tytul)}</p>` : ''}${r.tekst ? `<p class="r-tekst">${esc(r.tekst)}</p>` : ''}</li>`;
   }
   function wybor(ocena) {
     return `<fieldset class="r-wybor"><legend>Na ile przydatny był dla Ciebie ten kurs?</legend><span class="r-gwiazdy">${[1, 2, 3, 4, 5].map(n =>
@@ -26,7 +33,7 @@ const RECENZJE = (() => {
 
   function rysuj(sek, k, d) {
     const moja = d.moja, ile = d.ile || 0;
-    const naglowek = ile ? `<p class="r-srednia">${gw(d.srednia, ' duze')} <b>${esc(String(Number(d.srednia)).replace('.', ','))}</b> / 5 <span>· ${esc(ocenSlownie(ile))}</span></p>` : '<p class="r-brak">Ten kurs nie ma jeszcze opublikowanych recenzji.</p>';
+    const naglowek = ile ? `<p class="r-srednia">${odznaka(d)}</p>` : '<p class="r-brak">Ten kurs nie ma jeszcze opublikowanych recenzji.</p>';
     let forma = '';
     if (moja && !sek._edycja) {
       forma = `<div class="r-moja"><p><b>Twoja recenzja</b> (${esc(STAN[moja.stan] || moja.stan)}): ${gw(moja.ocena)} ${moja.tekst ? esc(moja.tekst.length > 140 ? moja.tekst.slice(0, 140) + '…' : moja.tekst) : ''}</p>
@@ -44,7 +51,7 @@ const RECENZJE = (() => {
     } else if (!sesja()) {
       forma = `<p class="r-zaloguj">Uczysz się w tym kursie? <button type="button" class="link" data-r="zaloguj">Zaloguj się</button>, żeby ocenić jego przydatność.</p>`;
     }
-    sek.innerHTML = `<h2 id="recenzjeTytul">Recenzje</h2>${naglowek}${forma}${ile ? `<ol class="r-lista">${d.lista.map(recenzja).join('')}</ol>` : ''}`;
+    sek.innerHTML = `<h2 id="recenzjeTytul">Recenzje</h2>${naglowek}${forma}${ile ? `<ol class="r-lista">${d.lista.map(recenzja).join('')}</ol>` : ''}${(d.lista || []).some(r => r.zrodlo === 'thinkific') ? '<p class="r-zrodlo">Recenzje oznaczone „opinia z Thinkific” wystawili kursanci na platformie Thinkific, na której kurs był dostępny do grudnia 2026. Przenieśliśmy je bez zmian w treści i ocenie; podpis skróciliśmy do imienia i inicjału.</p>' : ''}`;
     const f = $('form', sek);
     if (f) f.addEventListener('submit', e => wyslij(e, sek, k, d));
     $$('[data-r]', sek).forEach(b => b.addEventListener('click', async () => {
@@ -82,6 +89,13 @@ const RECENZJE = (() => {
     if (status !== 200) { sek.hidden = true; return; }
     sek.hidden = false;
     sek._dane = d;
+    const h1 = $('.strona h1', app);
+    let n = $('.r-tytul', app);
+    if (h1 && d.ile && !n) { n = document.createElement('p'); n.className = 'r-tytul'; h1.after(n); }
+    if (n) {
+      if (d.ile) { n.innerHTML = `<button type="button" class="r-do" title="Przejdź do recenzji">${odznaka(d)}</button>`; $('button', n).addEventListener('click', () => sek.scrollIntoView({ behavior: 'smooth' })); }
+      else n.parentNode.removeChild(n);
+    }
     rysuj(sek, k, d);
   }
 
@@ -101,13 +115,39 @@ const RECENZJE = (() => {
     wczytaj(sek, k);
   };
 
+  // Katalog: ocena przy każdym kursie (jedno zapytanie o oceny wszystkich kursów, zapamiętane na 5 minut)
+  let oceny = null, ocenyCzas = 0;
+  async function wszystkieOceny() {
+    if (oceny && Date.now() - ocenyCzas < 300000) return oceny;
+    const { status, d } = await KONTO.api('GET', '/api/recenzje');
+    if (status === 200 && d && d.oceny) { oceny = d.oceny; ocenyCzas = Date.now(); }
+    return oceny || {};
+  }
+  const katalogBez = katalog;
+  katalog = function () {
+    katalogBez();
+    const tu = location.hash;
+    wszystkieOceny().then(o => {
+      if (location.hash !== tu) return;
+      $$('.katalog li > a[href^="#/"]', app).forEach(a => {
+        const slug = a.getAttribute('href').slice(2), m = $('.meta', a);
+        if (!m || $('.r-odz', a)) return;
+        m.insertAdjacentHTML('afterbegin', o[slug] && o[slug].ile ? odznaka(o[slug]) + ' · ' : '<span class="r-odz r-bez">Jeszcze bez ocen</span> · ');
+      });
+    });
+  };
+
   const css = document.createElement('style');
   css.textContent = `.r-sekcja{margin-top:36px}.r-sekcja[hidden]{display:none}
   .r-gw{color:#C9A227;letter-spacing:1px;font-size:15px}.r-gw i{font-style:normal;color:var(--hair)}.r-gw.duze{font-size:22px}
-  .r-srednia{display:flex;align-items:baseline;gap:8px;margin:0 0 14px;font:400 15px var(--sans)}.r-srednia b{font:700 22px var(--display);color:var(--ink)}.r-srednia span{color:var(--muted)}
+  .r-srednia{margin:0 0 14px;font-size:17px}.r-srednia .r-pas{font-size:22px}.r-srednia b{font:700 22px var(--display)}
+  .r-odz{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.r-odz b{color:var(--ink);font-weight:700}.r-ile{color:var(--muted)}.r-bez{color:var(--muted)}
+  .r-pas{position:relative;display:inline-block;line-height:1;letter-spacing:1px;color:var(--hair)}.r-pas::before{content:"★★★★★"}
+  .r-pas span{position:absolute;left:0;top:0;overflow:hidden;white-space:nowrap;color:#C9A227}.r-pas span::before{content:"★★★★★"}
+  .r-tytul{margin:-4px 0 10px}.r-do{background:none;border:0;padding:0;font:400 15px var(--sans);color:inherit;cursor:pointer}.r-do:hover b{text-decoration:underline}
   .r-brak,.r-zaloguj{color:var(--muted);font-size:15px}
   .r-lista{list-style:none;padding:0;margin:18px 0 0}.r-item{border-top:1px solid var(--hair);padding:14px 0}.r-item p{margin:0}
-  .r-gora{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}.r-data{color:var(--muted);font-size:13px}.r-tekst{margin-top:6px!important;white-space:pre-line}
+  .r-gora{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}.r-data{color:var(--muted);font-size:13px}.r-tekst{margin-top:6px!important;white-space:pre-line}.r-tyt{margin-top:6px!important;font-weight:600;color:var(--ink)}.r-zrodlo{color:var(--muted);font-size:13px;margin:10px 0 0}
   .r-form,.r-moja{border:1px solid var(--hair);background:var(--sheet);padding:16px 20px;margin:8px 0 4px}.r-form h3{margin:0 0 8px}.r-moja p{margin:0 0 6px}.r-moja p:last-child{margin:0}
   .r-form label{display:block;font:600 14px var(--sans);margin:12px 0 4px}.r-form .wsk{font-weight:400;color:var(--muted);font-size:13px}
   .r-form textarea,.r-form input[type=text]{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--hair);background:#fff;color:var(--ink-2)}

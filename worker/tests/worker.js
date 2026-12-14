@@ -11,11 +11,11 @@ import os from 'node:os';
 const W = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Worker z przykładowym płatnym kursem (tests/fixture), niezależnie od prawdziwego cennika i prywatnego repo
 const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'kursy-worker-'));
-for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js', 'recenzje.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
+for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js', 'recenzje.js', 'recenzje-thinkific.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore', env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), TRESC_WYJSCIE: TMP } });
 const PRODUKTY = JSON.parse(fs.readFileSync(path.join(FX, 'produkty.json'), 'utf8'));
 const { default: worker, podpisz, sprawdzToken, sprawdzPodpisStripe, sprawdzGoogle, maDostep, produkt, doOdstapienia } = await import(path.join(TMP, 'index.js'));
-const { default: TRESC } = await import(path.join(TMP, 'tresc.gen.js'));
+const TRESC_GEN = await import(path.join(TMP, 'tresc.gen.js')), TRESC = TRESC_GEN.default;
 const PLIKI_R2 = fs.readFileSync(path.join(TMP, 'pliki.txt'), 'utf8').trim().split('\n').map(x => x.split('\t')[1]);
 const KURS = 'test-platny';
 
@@ -23,6 +23,19 @@ const log = console.log; console.log = (...a) => { if (!/^(link logowania|potwie
 let ok = 0;
 const testy = [];
 const test = (nazwa, f) => testy.push([nazwa, f]);
+
+test('wersja językowa: dostęp z kursu bazowego, bez własnego produktu; wersja bez treści pominięta', () => {
+  const W2 = 'test-platny-en', pusty = { kursy: {}, wszystkie: null, abonament: null };
+  assert.equal(TRESC_GEN.PRODUKTY.wersje[W2], KURS);
+  assert.ok(!('test-brak-en' in TRESC_GEN.PRODUKTY.wersje) && !TRESC_GEN.PRODUKTY.platne.includes('test-brak-en'));
+  assert.ok(TRESC_GEN.PRODUKTY.platne.includes(W2) && TRESC[W2]);
+  assert.ok(!maDostep(null, W2) && !maDostep(pusty, W2));
+  assert.ok(maDostep({ ...pusty, kursy: { [KURS]: { od: 1, zrodlo: 'cs_x' } } }, W2));
+  assert.ok(maDostep({ ...pusty, reczne: { [KURS]: { od: 1 } } }, W2));
+  assert.ok(maDostep({ ...pusty, wszystkie: { od: 1, do: null } }, W2));
+  assert.ok(maDostep({ ...pusty, abonament: { status: 'active', do: teraz() + 86400, kursy: [KURS] } }, W2));
+  assert.equal(produkt('kurs:' + W2), null);
+});
 const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const teraz = () => Math.floor(Date.now() / 1000);
@@ -187,7 +200,7 @@ test('po zakupie: dostęp, automatyczne logowanie, treść z podpisanymi filmami
   const { status, d } = await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_abc' }));
   assert.equal(status, 200);
   assert.equal(d.email, 'kursant@example.com');
-  assert.deepEqual(d.kursy.sort(), [KURS, 'test-logowanie'].sort());
+  assert.deepEqual(d.kursy.sort(), [KURS, 'test-logowanie', 'test-platny-en'].sort()); // zakup kursu bazowego otwiera też jego wersję językową
   const t = await zJson(await zapytanie(env, 'GET', '/api/tresc/test-platny', null, bearer(d.sesja)));
   assert.equal(t.status, 200);
   assert.deepEqual(Object.keys(t.d.lekcje).sort(), Object.keys(TRESC[KURS].lekcje).sort());
@@ -543,6 +556,9 @@ test('panel /admin/: tylko ADMINI; lista kont, ręczny dostęp do kursu (z termi
     assert.equal((await nadaj({ email: 'kursant@example.com', kurs: KURS, akcja: 'nadaj', do: zla })).status, 400, zla);
   assert.equal((await nadaj({ email: 'kursant@example.com', kurs: KURS, akcja: 'nadaj' })).status, 200);
   assert.equal(env.DOSTEP.m.get('u:kursant@example.com'), przed, 'panel nie pisze do u:');
+  // Nadanie wersji językowej zapisuje się na kursie bazowym (PL i EN to jeden produkt)
+  assert.equal((await nadaj({ email: 'wersja@example.com', kurs: 'test-platny-en', akcja: 'nadaj' })).status, 200);
+  { const g = JSON.parse(env.DOSTEP.m.get('g:wersja@example.com')); assert.ok(g.kursy[KURS] && !g.kursy['test-platny-en']); }
   assert.equal((await zapytanie(env, 'GET', '/api/tresc/' + KURS, null, bearer(kursant.sesja))).status, 200);
   ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(szef.sesja))));
   assert.equal(d.uczestnicy.find(x => x.email === 'kursant@example.com').dostep[KURS], 'admin');

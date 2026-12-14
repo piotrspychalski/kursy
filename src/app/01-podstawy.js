@@ -9,8 +9,10 @@ const TYP = { video: 'wideo', text: 'tekst', quiz: 'quiz' };
 // Dostęp do kursu z katalogu (build.js ← worker/produkty.json): '' otwarty, 'logowanie' bezpłatny po zalogowaniu, 'platny' po zakupie
 const dostepKursu = slug => { const x = KATALOG.kursy.find(k => k.slug === slug) || {}; return x.dostep || (x.platny ? 'platny' : ''); };
 const kwota = (gr, waluta) => `${(gr / 100).toLocaleString('pl-PL', { minimumFractionDigits: gr % 100 ? 2 : 0, maximumFractionDigits: 2 })} ${!waluta || waluta === 'pln' ? 'zł' : String(waluta).toUpperCase()}`;
+// Wersja językowa kursu (np. ebm-201-en) to ten sam produkt co kurs bazowy (ebm-201): ta sama cena i ten sam zakup
+const kursBazowy = slug => (KATALOG.wersje || {})[slug] || slug;
 function etykietaDostepu(slug) {
-  const d = dostepKursu(slug), p = (KATALOG.produkty || {})[slug];
+  const d = dostepKursu(slug), p = (KATALOG.produkty || {})[kursBazowy(slug)];
   return d === 'logowanie' ? 'bezpłatny po zalogowaniu' : d === 'platny' ? (p && p.cena ? kwota(p.cena, p.waluta) : 'płatny') : 'bezpłatny';
 }
 const rozmiar = b => b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;

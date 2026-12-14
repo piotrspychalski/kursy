@@ -102,7 +102,8 @@ const KONTO = (() => {
 
   // Oferta: kurs (bezterminowo), wszystkie kursy (pakiet, np. 12 miesięcy), ewentualnie abonament. Ceny z Workera,
   // cena kursu od razu z KATALOG. Przed kasą wymagane wyraźne żądanie dostępu przed upływem 14 dni (treść cyfrowa).
-  function oferta(el, slug) {
+  function oferta(el, kursSlug) {
+    const slug = kursBazowy(kursSlug); // wersja EN kupuje kurs bazowy
     const p = (KATALOG.produkty || {})[slug];
     const rysuj = c => {
       if (c && c.sprzedaz === false) { el.innerHTML = `<p class="k-meta">Sprzedaż kursów ruszy w ciągu kilku dni. Jeśli chcesz kupić wcześniej albo dostać wiadomość o starcie, napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>. Logowanie, darmowe kursy i lekcje z podglądem działają już teraz.</p>`; return; }

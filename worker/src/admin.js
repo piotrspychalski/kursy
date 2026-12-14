@@ -118,7 +118,8 @@ export async function obsluzAdmin(req, env, s, M, h) {
   }
 
   if (s === '/api/admin/dostep' && M === 'POST') {
-    const b = await h.cialo(req), email = normEmail(b.email), slug = String(b.kurs || '');
+    // Wersja językowa (np. ebm-201-en) to ten sam produkt: nadanie i odebranie zapisujemy na kursie bazowym (ebm-201)
+    const b = await h.cialo(req), email = normEmail(b.email), slug = h.kursBazowy(String(b.kurs || ''));
     if (!okEmail(email)) throw new h.Blad(400, 'zly_email');
     if (!h.platne().includes(slug)) throw new h.Blad(400, 'zly_kurs');
     const [rek, gStary] = await Promise.all([h.wczytaj(env, email), env.DOSTEP.get('g:' + email, 'json')]);

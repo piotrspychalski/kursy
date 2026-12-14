@@ -1,0 +1,26 @@
+{
+ "slug": "test-logowanie",
+ "title": "Kurs po zalogowaniu",
+ "lang": "pl",
+ "summary": "Do testów.",
+ "outcomes": [],
+ "chapters": [
+  {
+   "title": "Jedyny",
+   "lessons": [
+    {
+     "id": "01-01",
+     "title": "Podgląd",
+     "type": "text",
+     "html": "<p>Otwarte</p>"
+    },
+    {
+     "id": "01-02",
+     "title": "Po zalogowaniu",
+     "type": "text",
+     "html": "<p>Tylko dla zalogowanych</p>"
+    }
+   ]
+  }
+ ]
+}
