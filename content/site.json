@@ -7,10 +7,14 @@
   {"title": "SURGITOME – anatomia pooperacyjna 3D", "url": "https://piotrspychalski.pl/surgitome/?ref=houseofebm", "summary": "Interaktywny atlas 3D anatomii po operacjach: resekcje, zespolenia i rekonstrukcje po zabiegach na przewodzie pokarmowym, przepuklinach, gruczołach dokrewnych, piersi oraz po przeszczepieniach.", "meta": "atlas 3D · piotrspychalski.pl"},
   {"title": "Sports Academy – fizjologia sportów wytrzymałościowych", "url": "../sports-academy/", "summary": "Interaktywna rycina: paliwo, glikogen, progi, wysokość i upał. Każda liczba na ekranie ma podane źródło.", "meta": "rycina interaktywna · po angielsku"}
  ],
+ "terminyEN": {
+  "_opis": "Terminy kursów EN w zapowiedziach. Znacznik %TERMIN_<klucz>_PL% / _EN% w dom.html, courses.html, llms.txt i tytułach zapowiedzi.",
+  "101_FILMY": {"pl": "do połowy lutego 2027", "en": "by mid-February 2027"},
+  "201_FILMY": {"pl": "do połowy marca 2027", "en": "by mid-March 2027"},
+  "302": {"pl": "do połowy kwietnia 2027", "en": "by mid-April 2027"}
+ },
  "zapowiedzi": [
-  {"slug": "ebm-001-en", "title": "EBM 001 – Introduction (EN)"},
-  {"slug": "ebm-101-en", "title": "EBM 101 – Theory (EN)"},
-  {"slug": "ebm-201-en", "title": "EBM 201 – Practice (EN)"},
-  {"slug": "ebm-302-en", "title": "EBM 302 – Systematic Reviews (EN)"}
+  {"slug": "ebm-101-en", "title": "EBM 101 – Theory (EN): tekst wkrótce, filmy %TERMIN_101_FILMY_PL%"},
+  {"slug": "ebm-302-en", "title": "EBM 302 – Systematic Reviews (EN): kurs %TERMIN_302_PL%"}
  ]
 }
