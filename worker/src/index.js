@@ -92,11 +92,14 @@ async function wczytaj(env, email) {
   return { ...pusty(), ...(u || {}), reczne: (g && g.kursy) || {} };
 }
 // Metadane u:<email> (skrót dla listy w /admin/ bez czytania każdego rekordu): kursy kupione, pakiet, abonament, zakupy
+// Zakupy testowe Stripe (sesja cs_test_…) nie liczą się do sprzedaży; v: 2 = skrót bez nich (starszy skrót panel czyta z rekordu)
+const zakupTestowy = id => /^cs_test_/.test(id);
 function skrot(r) {
-  const z = Object.values(r.zakupy || {}), a = r.abonament;
+  const z = Object.entries(r.zakupy || {}).filter(([id]) => !zakupTestowy(id)).map(([, x]) => x), a = r.abonament;
   return { k: Object.keys(r.kursy || {}).filter(sl => r.kursy[sl].zrodlo !== 'admin'),
     w: r.wszystkie ? r.wszystkie.do || 0 : -1, a: a ? { s: a.status || null, d: a.do || null, k: kursyAbonamentu(a) } : null,
-    z: z.length, s: z.reduce((x, y) => x + (y.kwota || 0), 0), p: z.length ? Math.min(...z.map(y => y.kiedy || 0)) : null };
+    z: z.length, s: z.reduce((x, y) => x + (y.kwota || 0), 0), p: z.length ? Math.min(...z.map(y => y.kiedy || 0)) : null,
+    t: Object.keys(r.zakupy || {}).filter(zakupTestowy).length, v: 2 };
 }
 async function zapisz(env, email, rek) {
   const { reczne, ...r } = rek;

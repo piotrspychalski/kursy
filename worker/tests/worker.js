@@ -571,7 +571,9 @@ test('panel /admin/: tylko ADMINI; lista kont, ręczny dostęp do kursu (z termi
   ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(szef.sesja))));
   const nowy = d.uczestnicy.find(x => x.email === 'nowy@example.com');
   assert.equal(nowy.dostep[KURS], 'zakup');
-  assert.equal(nowy.zakupow, 1);
+  assert.equal(nowy.zakupow, 0, 'zakup testowy Stripe (cs_test_) poza sprzedażą');
+  assert.equal(nowy.testowych, 1);
+  assert.equal(nowy.wydano, 0);
   assert.equal((await nadaj({ email: 'nowy@example.com', kurs: KURS, akcja: 'nadaj' })).status, 409);
   assert.equal((await nadaj({ email: 'nowy@example.com', kurs: KURS, akcja: 'odbierz' })).status, 200); // ręczny znika, zakup zostaje
   const s2 = await zaloguj(env, 'nowy@example.com');

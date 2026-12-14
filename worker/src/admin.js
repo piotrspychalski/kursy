@@ -68,12 +68,14 @@ export async function obsluzAdmin(req, env, s, M, h) {
     for (const k of U.keys) {
       const e = k.name.slice(2), u = ja2(e);
       let rek;
-      if (k.metadata && k.metadata.k) rek = zeSkrotu(k.metadata, reczne[e] || {});
+      if (k.metadata && k.metadata.v === 2) rek = zeSkrotu(k.metadata, reczne[e] || {});
       else if (odczytow < LIMIT_ODCZYTOW) { odczytow++; rek = await h.wczytaj(env, e); }
       else { bezDanych++; continue; }
-      const m = k.metadata && k.metadata.k ? k.metadata : null, zakupy = m ? null : Object.values(rek.zakupy || {});
+      const m = k.metadata && k.metadata.v === 2 ? k.metadata : null;
+      const zakupy = m ? null : Object.entries(rek.zakupy || {}).filter(([id]) => !/^cs_test_/.test(id)).map(([, x]) => x);
       u.rek = rek;
       u.zakupow = m ? m.z : zakupy.length;
+      u.testowych = m ? m.t || 0 : Object.keys(rek.zakupy || {}).filter(id => /^cs_test_/.test(id)).length;
       u.wydano = m ? m.s : zakupy.reduce((a, z) => a + (z.kwota || 0), 0);
       const pierwszy = m ? m.p : (zakupy.length ? Math.min(...zakupy.map(z => z.kiedy || 0)) : null);
       u.utworzone = u.utworzone || (rek.konto && rek.konto.utworzone) || pierwszy || null;
@@ -83,7 +85,7 @@ export async function obsluzAdmin(req, env, s, M, h) {
       const rek = u.rek || { ...zeSkrotu({ w: -1 }, reczne[u.email] || {}) }, dostep = {};
       for (const sl of kursy) { const z = zrodloDostepu(rek, sl, h); if (z && z !== 'bezpłatny') dostep[sl] = z; }
       return { email: u.email, utworzone: u.utworzone || null, ostatnio: u.ostatnio || null, dostep, postep: zPostepem[u.email] || [],
-        zakupow: u.zakupow || 0, wydano: u.wydano || 0 };
+        zakupow: u.zakupow || 0, wydano: u.wydano || 0, testowych: u.testowych || 0 };
     });
     const wszystkie = [...new Set([...kursy, ...Object.keys(PROGRAM)])];
     return h.json({ kursy: wszystkie.map(sl => ({ slug: sl, tytul: (PROGRAM[sl] && PROGRAM[sl].tytul) || sl, platny: h.platne().includes(sl) })),
@@ -106,7 +108,7 @@ export async function obsluzAdmin(req, env, s, M, h) {
     const km = (k && k.metadata) || {};
     const konto = km.u || rek.konto ? { utworzone: km.u || (rek.konto && rek.konto.utworzone) || null, ostatnio: km.o || (rek.konto && rek.konto.ostatnio) || null } : null;
     return h.json({ email, istnieje: !!(k && k.value !== null) || !!u || !!g, konto, dostep, postep,
-      zakupy: Object.entries(rek.zakupy || {}).map(([id, z]) => ({ id, ...z })).sort((a, b) => b.kiedy - a.kiedy),
+      zakupy: Object.entries(rek.zakupy || {}).map(([id, z]) => ({ id, ...z, test: /^cs_test_/.test(id) })).sort((a, b) => b.kiedy - a.kiedy),
       wszystkie: rek.wszystkie, abonament: rek.abonament, konsultacje: rek.konsultacje, certyfikaty: rek.certyfikaty || {},
       zgody: rek.zgody || {}, zmiany: [...((g && g.zmiany) || []), ...(rek.zmiany || [])].sort((a, b) => b.kiedy - a.kiedy).slice(0, 50) });
   }
