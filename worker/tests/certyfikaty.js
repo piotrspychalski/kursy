@@ -13,7 +13,7 @@ for (const f of ['index.js', 'certyfikaty.js', 'admin.js']) fs.copyFileSync(path
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore',
   env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), PUBLICZNE: path.join(FX, 'publiczne'), TRESC_WYJSCIE: TMP } });
 const { default: worker } = await import(path.join(TMP, 'index.js'));
-const { ocenQuiz, numer, okImie, stanKursu, PROG, usunDaneKursanta } = await import(path.join(TMP, 'certyfikaty.js'));
+const { ocenQuiz, numer, okImie, stanKursu, PROG, usunDaneKursanta, czasWLekcji } = await import(path.join(TMP, 'certyfikaty.js'));
 const { PROGRAM } = await import(path.join(TMP, 'tresc.gen.js'));
 
 const log = console.log; console.log = (...a) => { if (!/^(link logowania|potwierdzenie zakupu|certyfikat)/.test(String(a[0]))) log(...a); };
@@ -53,12 +53,29 @@ async function kup(env, email, slug) {
 }
 const P = '/api/postep/test-platny', D = '/api/postep/test-darmowy';
 const DOBRZE_P = { '01-03': [[0]] }, DOBRZE_D = { '01-02': [[0], [1, 0], [1]] };
+// Zegar testów: czas w lekcji liczy serwer z Date.now(), testy go przesuwają
+let przesuniecie = 0;
+const zegarNode = Date.now;
+Date.now = () => zegarNode() + przesuniecie * 1000;
+const czekaj = s => { przesuniecie += s; };
+// Przejście lekcji jak w odtwarzaczu: wejście (start), czas w lekcji, ukończenie; potem quizy przez /api/quiz
+async function przejdz(env, h, kurs, ids, quizy = {}) {
+  for (const id of ids) {
+    await zapytanie(env, 'POST', `/api/postep/${kurs}`, { start: id }, h);
+    czekaj(600);
+    await zapytanie(env, 'POST', `/api/postep/${kurs}`, { ukonczone: [id] }, h);
+  }
+  for (const [id, odp] of Object.entries(quizy)) await zapytanie(env, 'POST', `/api/quiz/${kurs}/${id}`, { odp }, h);
+}
 
 test('program: lekcje i klucze quizów, także kursów publicznych i „po zalogowaniu”', () => {
   assert.deepEqual(PROGRAM['test-platny'].lekcje, ['01-01', '01-02', '01-03', '02-01']);
   assert.deepEqual(PROGRAM['test-platny'].quizy, { '01-03': [[0]] });
   assert.deepEqual(PROGRAM['test-darmowy'].quizy['01-02'], [[0], [0, 1], [1]]);
   assert.equal(PROGRAM['test-darmowy'].wideoMin, 2);
+  // Minimalny czas: film z Bunny — 40% długości; bez filmu i tekstu — 0,8 × 5 s; quiz — brak
+  assert.deepEqual(PROGRAM['test-platny'].min, { '01-01': 24, '01-02': 4, '02-01': 36 });
+  assert.deepEqual(PROGRAM['test-darmowy'].min, { '01-01': 4 });
   assert.ok(PROGRAM['test-logowanie']);
 });
 
@@ -97,6 +114,7 @@ test('postęp: bez logowania 401, kurs płatny bez zakupu 403, nieznany kurs 404
 test('postęp: dopisuje tylko lekcje z programu, nie cofa, nie zapisuje KV bez zmiany', async () => {
   const env = srodowisko(), h = await zaloguj(env, 'b@example.com');
   await kup(env, 'b@example.com', 'test-platny');
+  await przejdz(env, h, 'test-platny', ['01-01', '02-01']);
   let { d } = await zJson(await zapytanie(env, 'POST', P, { ukonczone: ['01-01', 'obca', '02-01'] }, h));
   assert.deepEqual(d.done.sort(), ['01-01', '02-01']);
   const zapisy = env.DOSTEP.zapisy;
@@ -107,19 +125,84 @@ test('postęp: dopisuje tylko lekcje z programu, nie cofa, nie zapisuje KV bez z
   assert.equal(d.ukonczonych, 2);
 });
 
-test('quiz ocenia serwer: wynik z przeglądarki się nie liczy, próg 70%, liczy się najlepszy', async () => {
-  const env = srodowisko(), h = await zaloguj(env, 'c@example.com');
-  let { d } = await zJson(await zapytanie(env, 'POST', D, { quizy: { '01-02': 3 } }, h));
-  assert.equal(d.blad, 'zle_odpowiedzi');
-  ({ d } = await zJson(await zapytanie(env, 'POST', D, { quizy: { '01-02': [[0], [0], [1]] }, ukonczone: ['01-01'] }, h)));
-  assert.equal(d.quiz['01-02'], 2);
-  assert.deepEqual(d.quizyDoZaliczenia, ['01-02'], '2/3 = 67% < 70%');
-  assert.equal(d.ukonczony, false);
+test('ukończenie lekcji potwierdza serwer: bez wejścia albo za wcześnie nie liczy się, czas sumuje się z wejść', async () => {
+  const env = srodowisko(), h = await zaloguj(env, 'czas@example.com');
+  await kup(env, 'czas@example.com', 'test-platny');
+  // Bez wejścia do lekcji: odrzucone, z brakującym czasem
+  let { d } = await zJson(await zapytanie(env, 'POST', P, { ukonczone: ['02-01', '01-02'] }, h));
+  assert.deepEqual([d.done, d.zaMalo], [[], { '02-01': 36, '01-02': 4 }]);
+  // Wejście, 20 s, „ukończona” — za wcześnie (film 90 s → 36 s)
+  ({ d } = await zJson(await zapytanie(env, 'POST', P, { start: '02-01' }, h)));
+  assert.deepEqual(d.lekcja, { id: '02-01', ukonczona: false, brakuje: 36 });
+  czekaj(20);
+  ({ d } = await zJson(await zapytanie(env, 'POST', P, { ukonczone: ['02-01'] }, h)));
+  assert.deepEqual([d.done, d.zaMalo['02-01']], [[], 16]);
+  // Przejście do innej lekcji zamyka czas w 02-01; czekanie w innej lekcji go nie dolicza
+  await zapytanie(env, 'POST', P, { start: '01-02' }, h);
+  czekaj(3600);
+  ({ d } = await zJson(await zapytanie(env, 'POST', P, { ukonczone: ['02-01', '01-02'] }, h)));
+  assert.deepEqual([d.done, d.zaMalo], [['01-02'], { '02-01': 16 }]);
+  // Powrót do 02-01: dolicza się do wcześniejszych 20 s
+  ({ d } = await zJson(await zapytanie(env, 'POST', P, { start: '02-01' }, h)));
+  assert.equal(d.lekcja.brakuje, 16);
+  czekaj(16);
+  ({ d } = await zJson(await zapytanie(env, 'POST', P, { ukonczone: ['02-01'] }, h)));
+  assert.deepEqual(d.done.sort(), ['01-02', '02-01']);
+  // Jedno wejście liczy się najwyżej 4 h
+  await zapytanie(env, 'POST', P, { start: '01-01' }, h);
+  czekaj(10 * 3600);
+  const p = JSON.parse(env.DOSTEP.m.get('p:czas@example.com:test-platny'));
+  assert.equal(czasWLekcji(p, '01-01', teraz()), 4 * 3600);
+});
+
+test('quiz na koncie: 3 próby do zaliczenia, potem blokada; próby po zaliczeniu się nie liczą; /api/postep nie przyjmuje wyników', async () => {
+  const env = srodowisko(), h = await zaloguj(env, 'c@example.com'), Q = '/api/quiz/test-darmowy/01-02';
+  let { d } = await zJson(await zapytanie(env, 'GET', Q, null, h));
+  assert.deepEqual([d.proby, d.limit, d.zostalo, d.zaliczony, d.zablokowany, d.z], [0, 3, 3, false, false, 3]);
+  // Stare pole „quizy” w /api/postep jest pomijane
   ({ d } = await zJson(await zapytanie(env, 'POST', D, { quizy: DOBRZE_D }, h)));
-  ({ d } = await zJson(await zapytanie(env, 'POST', D, { quizy: { '01-02': [[1], [2], [0]] } }, h)));
-  assert.equal(d.quiz['01-02'], 3, 'gorsza próba nie obniża wyniku');
-  assert.equal(d.ukonczony, true);
+  assert.deepEqual([d.quiz, d.quizyDoZaliczenia], [{}, ['01-02']]);
+  assert.equal((await zJson(await zapytanie(env, 'POST', Q, { odp: 3 }, h))).d.blad, 'zle_odpowiedzi', 'zły format nie zużywa próby');
+  ({ d } = await zJson(await zapytanie(env, 'POST', Q, { odp: [[0], [0], [1]] }, h)));
+  assert.deepEqual([d.dobrze, d.wyniki, d.zaliczony, d.proby, d.zostalo], [2, [true, false, true], false, 1, 2], '2/3 = 67% < 70%');
+  assert.ok(!('poprawne' in d) && !('why' in d));
+  ({ d } = await zJson(await zapytanie(env, 'POST', Q, { odp: [[1], [0], [1]] }, h)));
+  assert.deepEqual([d.proby, d.zostalo, d.najlepszy], [2, 1, 2], 'gorsza próba nie obniża wyniku');
+  ({ d } = await zJson(await zapytanie(env, 'POST', Q, { odp: [[1], [0], [0]] }, h)));
+  assert.deepEqual([d.proby, d.zostalo, d.zablokowany], [3, 0, true]);
+  let r = await zJson(await zapytanie(env, 'POST', Q, { odp: DOBRZE_D['01-02'] }, h));
+  assert.deepEqual([r.status, r.d.blad], [403, 'limit_prob'], 'czwarta próba odrzucona, nawet z dobrymi odpowiedziami');
+  ({ d } = await zJson(await zapytanie(env, 'GET', D, null, h)));
+  assert.deepEqual([d.quiz['01-02'], d.zablokowane, d.limitProb], [2, ['01-02'], 3]);
+  // Inny quiz: zaliczony w pierwszej próbie, kolejne próby nie zużywają limitu, klucz po zaliczeniu
+  const h2 = await zaloguj(env, 'c2@example.com');
+  ({ d } = await zJson(await zapytanie(env, 'POST', Q, { odp: DOBRZE_D['01-02'] }, h2)));
+  assert.deepEqual([d.dobrze, d.zaliczony, d.proby, d.zostalo, d.poprawne], [3, true, 1, null, [[0], [0, 1], [1]]]);
+  for (let i = 0; i < 4; i++) ({ d } = await zJson(await zapytanie(env, 'POST', Q, { odp: [[1], [0], [0]] }, h2)));
+  assert.deepEqual([d.zaliczony, d.zaliczonyKiedys, d.proby, d.najlepszy, !!d.poprawne], [false, true, 1, 3, true]);
   assert.deepEqual(stanKursu(PROGRAM['test-darmowy'], { done: {}, quiz: {} }).quizyDoZaliczenia, ['01-02']);
+});
+
+test('admin odblokowuje quiz: zeruje próby, wpis w historii; tylko admin, tylko zablokowany', async () => {
+  const env = srodowisko({ ADMINI: 'szef@example.com' }), email = 'blok@example.com', h = await zaloguj(env, email);
+  const szef = await zaloguj(env, 'szef@example.com'), Q = '/api/quiz/test-darmowy/01-02', zle = { odp: [[1], [0], [0]] };
+  const A = (cialo, kto = szef) => zapytanie(env, 'POST', '/api/admin/proby', cialo, kto);
+  assert.equal((await zJson(await A({ email, kurs: 'test-darmowy', quiz: '01-02' }))).d.blad, 'brak_prob');
+  for (let i = 0; i < 3; i++) await zapytanie(env, 'POST', Q, zle, h);
+  assert.equal((await zapytanie(env, 'POST', Q, zle, h)).status, 403);
+  let { d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnik?email=' + email, null, szef));
+  assert.deepEqual([d.postep['test-darmowy'].zablokowane, d.postep['test-darmowy'].proby], [['01-02'], { '01-02': 3 }]);
+  assert.equal((await A({ email, kurs: 'test-darmowy', quiz: '01-02' }, h)).status, 403, 'kursant nie odblokuje sam');
+  assert.equal((await zJson(await A({ email, kurs: 'test-darmowy', quiz: '01-01' }))).d.blad, 'zly_quiz');
+  assert.equal((await A({ email, kurs: 'test-darmowy', quiz: '01-02' })).status, 200);
+  ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnik?email=' + email, null, szef)));
+  assert.deepEqual([d.postep['test-darmowy'].zablokowane, d.zmiany.map(r => [r.akcja, r.kto, r.kurs, r.quiz, r.bylo])], [[], [['odblokuj_quiz', 'szef@example.com', 'test-darmowy', '01-02', 3]]]);
+  assert.deepEqual(d.postep['test-darmowy'].odblokowania, { '01-02': 1 });
+  assert.ok(!env.DOSTEP.m.has('u:' + email) || !JSON.stringify(JSON.parse(env.DOSTEP.m.get('u:' + email))).includes('odblokuj'), 'u:<email> (zakupy) nietknięte');
+  ({ d } = await zJson(await zapytanie(env, 'GET', Q, null, h)));
+  assert.deepEqual([d.proby, d.zostalo, d.najlepszy], [0, 3, 0], 'nowe 3 próby, najlepszy wynik zostaje');
+  ({ d } = await zJson(await zapytanie(env, 'POST', Q, { odp: DOBRZE_D['01-02'] }, h)));
+  assert.equal(d.zaliczony, true);
 });
 
 test('/api/tresc bez kluczy quizów i wyjaśnień: przeglądarka dostaje same pytania i odpowiedzi do wyboru', async () => {
@@ -147,17 +230,21 @@ test('POST /api/quiz: serwer ocenia odpowiedzi, klucz i wyjaśnienia dopiero po 
   assert.deepEqual([d.dobrze, d.zaliczony, d.poprawne, d.why], [1, true, [[0]], ['<p>Bo 2 + 2 = 4.</p>']]);
   ({ d } = await zJson(await zapytanie(env, 'POST', Q, { odp: [[1]] }, h)));
   assert.equal(d.najlepszy, 1, 'gorsza próba nie obniża wyniku');
-  // Odtwarzacz dosyła te same odpowiedzi przez /api/postep (hak Postep.quiz): bez 400, wynik na koncie się nie obniża
+  // Starsza strona dosyła odpowiedzi przez /api/postep: bez 400, pomijane, wynik na koncie się nie zmienia
   let r = await zJson(await zapytanie(env, 'POST', P, { quizy: { '01-03': [[1]] } }, h));
   assert.deepEqual([r.status, r.d.quiz['01-03']], [200, 1]);
   ({ d } = await zJson(await zapytanie(env, 'GET', P, null, h)));
   assert.equal(d.quiz['01-03'], 1);
   assert.ok(d.done.includes('01-03') && !d.quizyDoZaliczenia.length);
-  // Kurs publiczny: ocena bez logowania, bez zapisu; po zalogowaniu wynik idzie na konto
+  // Kurs otwarty bez logowania: sam wynik ogólny — bez wskazania pytań, kluczy i wyjaśnień, nawet po zaliczeniu; bez zapisu
   ({ d } = await zJson(await zapytanie(env, 'POST', '/api/quiz/test-darmowy/01-02', { odp: DOBRZE_D['01-02'] })));
-  assert.deepEqual([d.dobrze, d.zaliczony, d.zapisano, d.poprawne, d.why], [3, true, false, [[0], [0, 1], [1]], ['<p>Bo a.</p>', '', '']]);
-  ({ d } = await zJson(await zapytanie(env, 'POST', '/api/quiz/test-darmowy/01-02', { odp: [[1], [0], [0]] })));
-  assert.deepEqual([d.dobrze, d.zaliczony, 'poprawne' in d, 'why' in d], [0, false, false, false], 'kurs otwarty: klucz tylko po zaliczeniu');
+  assert.deepEqual(Object.keys(d).sort(), ['dobrze', 'id', 'kurs', 'prog', 'z', 'zaliczony', 'zapisano']);
+  assert.deepEqual([d.dobrze, d.zaliczony, d.zapisano], [3, true, false]);
+  assert.equal((await zapytanie(env, 'GET', '/api/quiz/test-darmowy/01-02')).status, 401, 'stan prób tylko na koncie');
+  // Limit zapytań bez logowania na IP (60/h)
+  const ip = { 'CF-Connecting-IP': '203.0.113.7' };
+  for (let i = 0; i < 60; i++) assert.equal((await zapytanie(env, 'POST', '/api/quiz/test-darmowy/01-02', { odp: DOBRZE_D['01-02'] }, ip)).status, 200);
+  assert.equal((await zapytanie(env, 'POST', '/api/quiz/test-darmowy/01-02', { odp: DOBRZE_D['01-02'] }, ip)).status, 429);
   ({ d } = await zJson(await zapytanie(env, 'POST', '/api/quiz/test-darmowy/01-02', { odp: [[0], [0], [1]] }, h)));
   assert.deepEqual([d.dobrze, d.wyniki, d.zapisano], [2, [true, false, true], true]);
   assert.equal((await zJson(await zapytanie(env, 'GET', D, null, h))).d.quiz['01-02'], 2);
@@ -168,7 +255,7 @@ test('certyfikat kursu płatnego: tylko po ukończeniu, imię raz, publiczna wer
   await kup(env, email, 'test-platny');
   const C = '/api/certyfikat/test-platny';
   assert.equal((await zJson(await zapytanie(env, 'POST', C, { imie: 'Jan Kowalski' }, h))).d.blad, 'kurs_nieukonczony');
-  await zapytanie(env, 'POST', P, { ukonczone: ['01-01', '01-02', '02-01'], quizy: DOBRZE_P }, h);
+  await przejdz(env, h, 'test-platny', ['01-01', '01-02', '02-01'], DOBRZE_P);
   assert.equal((await zJson(await zapytanie(env, 'GET', P, null, h))).d.ukonczony, true);
   assert.equal((await zJson(await zapytanie(env, 'POST', C, { imie: 'Jan' }, h))).d.blad, 'zle_imie');
   maile = [];
@@ -202,7 +289,7 @@ test('weryfikacja: nieznany numer 404, numer w złym formacie nie jest kursem', 
 test('certyfikat kursu bezpłatnego: tylko z płatnym dostępem (zakup albo pakiet), ważny po wygaśnięciu pakietu', async () => {
   const env = srodowisko(), email = 'e@example.com', h = await zaloguj(env, email);
   const C = '/api/certyfikat/test-darmowy';
-  await zapytanie(env, 'POST', D, { ukonczone: ['01-01'], quizy: DOBRZE_D }, h);
+  await przejdz(env, h, 'test-darmowy', ['01-01'], DOBRZE_D);
   let r = await zJson(await zapytanie(env, 'POST', C, { imie: 'Ewa Zielińska' }, h));
   assert.deepEqual([r.status, r.d.blad], [403, 'certyfikat_platny']);
   // Pakiet 12 miesięcy
@@ -221,8 +308,8 @@ test('certyfikat kursu bezpłatnego: tylko z płatnym dostępem (zakup albo paki
 test('usunięcie konta: postęp znika, certyfikat zostaje (albo znika na życzenie)', async () => {
   const env = srodowisko(), email = 'f@example.com', h = await zaloguj(env, email);
   await kup(env, email, 'test-platny');
-  await zapytanie(env, 'POST', P, { ukonczone: ['01-01', '01-02', '02-01'], quizy: DOBRZE_P }, h);
-  await zapytanie(env, 'POST', D, { ukonczone: ['01-01'] }, h);
+  await przejdz(env, h, 'test-platny', ['01-01', '01-02', '02-01'], DOBRZE_P);
+  await przejdz(env, h, 'test-darmowy', ['01-01']);
   const { d } = await zJson(await zapytanie(env, 'POST', '/api/certyfikat/test-platny', { imie: 'Filip Nowak' }, h));
   const rek = JSON.parse(env.DOSTEP.m.get('u:' + email));
   // Trasa usunięcia konta (index.js) woła usunDaneKursanta: postęp znika, certyfikat zostaje
@@ -237,7 +324,7 @@ test('usunięcie konta: postęp znika, certyfikat zostaje (albo znika na życzen
 test('certyfikat usunięty ręcznie z KV (sprzeciw): konto go nie pokazuje, można wystawić nowy', async () => {
   const env = srodowisko(), email = 'g@example.com', h = await zaloguj(env, email);
   await kup(env, email, 'test-platny');
-  await zapytanie(env, 'POST', P, { ukonczone: ['01-01', '01-02', '02-01'], quizy: DOBRZE_P }, h);
+  await przejdz(env, h, 'test-platny', ['01-01', '01-02', '02-01'], DOBRZE_P);
   const { d } = await zJson(await zapytanie(env, 'POST', '/api/certyfikat/test-platny', { imie: 'Gosia Nowak' }, h));
   env.DOSTEP.m.delete('cert:' + d.nr);
   assert.equal((await zJson(await zapytanie(env, 'GET', P, null, h))).d.certyfikat, null);

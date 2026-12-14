@@ -369,6 +369,13 @@ td.mail { font-weight: 600; word-break: break-all; }
     if (e.target.closest('[data-zamknij]')) { zamknij(); return; }
     var b = e.target.closest('[data-akcja]'); if (!b) return;
     var kurs = b.dataset.kurs, akcja = b.dataset.akcja, doDnia = null;
+    if (akcja === 'odblokuj') {
+      if (!confirm('Odblokować ' + WYBRANY + ' quiz w lekcji ' + b.dataset.quiz + ' („' + tytul(kurs) + '”)? Dostanie 3 nowe próby.')) return;
+      b.disabled = true;
+      api('/api/admin/proby', { email: WYBRANY, kurs: kurs, quiz: b.dataset.quiz }).then(function () { return zaladujUcz(); })
+        .catch(function (er) { alert(er.message); b.disabled = false; });
+      return;
+    }
     if (akcja === 'nadaj-do') { doDnia = $('do-' + kurs).value; if (!doDnia) { $('do-' + kurs).focus(); return; } akcja = 'nadaj'; }
     if (akcja === 'odbierz' && !confirm('Odebrać ' + WYBRANY + ' ręcznie nadany dostęp do „' + tytul(kurs) + '”?')) return;
     b.disabled = true;
@@ -397,7 +404,15 @@ td.mail { font-weight: 600; word-break: break-all; }
       return '<div class="kursrow"><div>' + esc(p.tytul) + '</div><div class="small num">' + p.ukonczonych + ' / ' + p.lekcji + ' lekcji</div>' +
         '<div class="op" style="display:block"><div class="bar"><i style="width:' + proc + '%"></i></div><div class="muted">' +
         (p.ukonczony ? 'ukończony' + (d.certyfikaty[sl] ? ' · certyfikat ' + esc(d.certyfikaty[sl]) : '') : (p.quizyDoZaliczenia.length ? 'quizy do zaliczenia: ' + p.quizyDoZaliczenia.length : 'w trakcie')) +
-        ' · ostatnio ' + esc(kiedy(p.ostatnio)) + '</div></div></div>';
+        ' · ostatnio ' + esc(kiedy(p.ostatnio)) + '</div></div></div>' +
+        // Quiz po 3 nieudanych próbach: odblokowuje tylko admin (zeruje próby)
+        // Pierwsze odblokowanie przysługuje zawsze (Regulamin § 8), kolejne według uznania: licznik z historii zmian
+        (p.zablokowane || []).map(function (q) {
+          var ile = (p.odblokowania || {})[q] || 0;
+          return '<div class="kursrow dost"><div class="small">Quiz w lekcji ' + esc(q) + '</div><div class="small"><b>zablokowany</b> po ' + esc(String(p.proby[q])) + ' nieudanych próbach · ' +
+            (ile ? 'odblokowany wcześniej ' + esc(String(ile)) + '× (kolejne według uznania)' : 'jeszcze nieodblokowany (pierwsze odblokowanie przysługuje zawsze)') + '</div>' +
+            '<div class="op"><button class="btn small" type="button" data-akcja="odblokuj" data-kurs="' + esc(sl) + '" data-quiz="' + esc(q) + '">Odblokuj (3 nowe próby)</button></div></div>';
+        }).join('');
     }).join('') : '<p class="muted small">Brak zapisanego postępu (zapisuje się po zalogowaniu, od zalogowania w kursie).</p>') + '</section>';
     if (d.zakupy.length) html += '<section><h3>Zakupy</h3><ul class="log">' + d.zakupy.map(function (z) {
       return '<li>' + esc(data(z.kiedy)) + ' — ' + esc(z.nazwa || z.produkt) + ', ' + esc(zl(z.kwota || 0)) + (z.do ? ' (do ' + esc(data(z.do)) + ')' : '') + (z.test ? ' <span class="muted">(testowy, poza sprzedażą)</span>' : '') + '</li>';
@@ -407,6 +422,7 @@ td.mail { font-weight: 600; word-break: break-all; }
     var zg = d.zgody || {};
     html += '<section><h3>Zgody</h3><p class="small">newsletter: ' + (zg.newsletter && zg.newsletter.tak ? 'tak' : 'nie') + ' · informacje handlowe: ' + (zg.marketing && zg.marketing.tak ? 'tak' : 'nie') + '</p></section>';
     if (d.zmiany.length) html += '<section><h3>Zmiany w panelu</h3><ul class="log">' + d.zmiany.map(function (z) {
+      if (z.akcja === 'odblokuj_quiz') return '<li>' + esc(data(z.kiedy)) + ' — odblokowano quiz w lekcji ' + esc(z.quiz) + ' „' + esc(tytul(z.kurs)) + '” (było ' + esc(String(z.bylo)) + ' prób) <span class="muted">(' + esc(z.kto) + ')</span></li>';
       return '<li>' + esc(data(z.kiedy)) + ' — ' + (z.akcja === 'nadaj' ? 'nadano' : 'odebrano') + ' „' + esc(tytul(z.kurs)) + '”' + (z.do ? ' do ' + esc(dataDo(z.do)) : '') + ' <span class="muted">(' + esc(z.kto) + ')</span></li>';
     }).join('') + '</ul></section>';
     $('side').innerHTML = html;
