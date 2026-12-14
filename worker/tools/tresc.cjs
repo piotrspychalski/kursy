@@ -11,6 +11,16 @@ const PROD = JSON.parse(fs.readFileSync(process.env.PRODUKTY ? path.resolve(proc
 const PUBLICZNE = process.env.PUBLICZNE ? path.resolve(process.env.PUBLICZNE) : path.resolve(W, '..', 'content');
 const WYJSCIE = process.env.TRESC_WYJSCIE ? path.resolve(process.env.TRESC_WYJSCIE) : path.join(W, 'src');
 
+// Wersje językowe (wersje: slug wersji → slug bazowy): zamknięte jak kurs bazowy; bez treści w kursy-tresc — pomijamy
+{
+  const zw = {};
+  for (const [w, b] of Object.entries(PROD.wersje || {})) {
+    if (!fs.existsSync(path.join(ZRODLO, w, 'course.json'))) { console.log(`tresc: wersja ${w} (→ ${b}) pominięta — brak treści`); continue; }
+    zw[w] = b;
+    if ((PROD.logowanie || []).includes(b)) PROD.logowanie = [...PROD.logowanie, w]; else PROD.platne = [...(PROD.platne || []), w];
+  }
+  PROD.wersje = zw;
+}
 const tresc = {}, pliki = [];
 // Kursy płatne i darmowe po zalogowaniu: lekcje spoza podglądu wydaje tylko Worker
 for (const slug of [...(PROD.platne || []), ...(PROD.logowanie || [])]) {

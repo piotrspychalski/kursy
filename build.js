@@ -46,6 +46,15 @@ for (const [baza, prywatny] of [[path.join(R, 'content'), false], [path.join(TRE
   }
 }
 const slugs = Object.keys(zrodlo).sort();
+// Wersje językowe (produkty.json → wersje: slug wersji → slug kursu bazowego): zamknięte tak jak kurs bazowy, bez własnej ceny.
+// Wersję bez treści w kursy-tresc pomijamy (wpis może trafić do cennika przed scaleniem treści).
+const wersje = {};
+for (const [w, b] of Object.entries(PROD.wersje || {})) {
+  if (!platne.has(b)) stop(`produkty.json — wersja ${w} wskazuje ${b}, którego nie ma w "platne" ani "logowanie"`);
+  if (platne.has(w)) stop(`produkty.json — ${w} jest i w "wersje", i w "platne"/"logowanie"`);
+  if (!slugs.includes(w)) { console.log(`build: wersja ${w} (→ ${b}) pominięta — brak jej treści`); continue; }
+  wersje[w] = b; platne.add(w); if (logowanie.has(b)) logowanie.add(w);
+}
 for (const sl of slugs) {
   if (zrodlo[sl].prywatny && !platne.has(sl)) stop(`${sl} jest w prywatnym kursy-tresc, ale nie ma go w produkty.json → platne ani logowanie (jego treść trafiłaby na publiczną stronę)`);
   if (!zrodlo[sl].prywatny && platne.has(sl)) stop(`${sl} jest zamknięty (platne/logowanie), a jego treść leży w publicznym repo (content/${sl}); przenieś ją do kursy-tresc`);
@@ -54,7 +63,7 @@ for (const sl of slugs) {
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(path.join(OUT, 'k'), { recursive: true });
 
-for (const sl of [...platne, ...Object.keys(podglad)]) if (!slugs.includes(sl)) stop(`produkty.json — nieznany kurs „${sl}” (brak w content/ i w kursy-tresc)` + (fs.existsSync(TRESC) ? '' : ` — nie ma katalogu ${TRESC}: sklonuj prywatne kursy-tresc (w CI: sekret KURSY_TRESC_TOKEN)`));
+for (const sl of [...platne, ...Object.keys(podglad).filter(sl => !(sl in (PROD.wersje || {})) || sl in wersje)]) if (!slugs.includes(sl)) stop(`produkty.json — nieznany kurs „${sl}” (brak w content/ i w kursy-tresc)` + (fs.existsSync(TRESC) ? '' : ` — nie ma katalogu ${TRESC}: sklonuj prywatne kursy-tresc (w CI: sekret KURSY_TRESC_TOKEN)`));
 // Tylko pola publiczne: nazwa i cena do pokazania w katalogu (identyfikatory Stripe i sekrety zostają w workerze)
 const produkty = {};
 for (const [sl, v] of Object.entries(PROD.produkty || {})) produkty[sl] = { nazwa: v.nazwa, cena: v.cena, waluta: v.waluta };
@@ -173,7 +182,7 @@ const app = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js'
   .map(f => `// ── src/app/${f}\n` + read(`src/app/${f}`)).join('\n');
 let html = read('src/shell.html');
 html = must(html, '/*APP*/', () => app, '/*APP*/');
-html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, zapowiedzi: (site.zapowiedzi || []).filter(z => !catalog.some(k => k.slug === z.slug)), bunnyLibrary: site.bunnyLibrary || null, api: site.api || null, uwagi: site.uwagiKlucz || null, produkty }), '%KATALOG%');
+html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, wersje, zapowiedzi: (site.zapowiedzi || []).filter(z => !catalog.some(k => k.slug === z.slug)), bunnyLibrary: site.bunnyLibrary || null, api: site.api || null, uwagi: site.uwagiKlucz || null, produkty }), '%KATALOG%');
 html = must(html, '%LOGO%', () => b64('assets/logo.svg'), '%LOGO%');
 html = must(html, '%FAVICON%', () => b64('assets/favicon.svg'), '%FAVICON%');
 html = must(html, '%VERSION%', () => require('./package.json').version, '%VERSION%');

@@ -11,11 +11,11 @@ import os from 'node:os';
 const W = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Worker z przykładowym płatnym kursem (tests/fixture), niezależnie od prawdziwego cennika i prywatnego repo
 const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'kursy-worker-'));
-for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js', 'recenzje.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
+for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js', 'recenzje.js', 'recenzje-thinkific.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore', env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), TRESC_WYJSCIE: TMP } });
 const PRODUKTY = JSON.parse(fs.readFileSync(path.join(FX, 'produkty.json'), 'utf8'));
 const { default: worker, podpisz, sprawdzToken, sprawdzPodpisStripe, sprawdzGoogle, maDostep, produkt, doOdstapienia } = await import(path.join(TMP, 'index.js'));
-const { default: TRESC } = await import(path.join(TMP, 'tresc.gen.js'));
+const TRESC_GEN = await import(path.join(TMP, 'tresc.gen.js')), TRESC = TRESC_GEN.default;
 const PLIKI_R2 = fs.readFileSync(path.join(TMP, 'pliki.txt'), 'utf8').trim().split('\n').map(x => x.split('\t')[1]);
 const KURS = 'test-platny';
 
@@ -23,6 +23,19 @@ const log = console.log; console.log = (...a) => { if (!/^(link logowania|potwie
 let ok = 0;
 const testy = [];
 const test = (nazwa, f) => testy.push([nazwa, f]);
+
+test('wersja językowa: dostęp z kursu bazowego, bez własnego produktu; wersja bez treści pominięta', () => {
+  const W2 = 'test-platny-en', pusty = { kursy: {}, wszystkie: null, abonament: null };
+  assert.equal(TRESC_GEN.PRODUKTY.wersje[W2], KURS);
+  assert.ok(!('test-brak-en' in TRESC_GEN.PRODUKTY.wersje) && !TRESC_GEN.PRODUKTY.platne.includes('test-brak-en'));
+  assert.ok(TRESC_GEN.PRODUKTY.platne.includes(W2) && TRESC[W2]);
+  assert.ok(!maDostep(null, W2) && !maDostep(pusty, W2));
+  assert.ok(maDostep({ ...pusty, kursy: { [KURS]: { od: 1, zrodlo: 'cs_x' } } }, W2));
+  assert.ok(maDostep({ ...pusty, reczne: { [KURS]: { od: 1 } } }, W2));
+  assert.ok(maDostep({ ...pusty, wszystkie: { od: 1, do: null } }, W2));
+  assert.ok(maDostep({ ...pusty, abonament: { status: 'active', do: teraz() + 86400, kursy: [KURS] } }, W2));
+  assert.equal(produkt('kurs:' + W2), null);
+});
 const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const teraz = () => Math.floor(Date.now() / 1000);
@@ -187,7 +200,7 @@ test('po zakupie: dostęp, automatyczne logowanie, treść z podpisanymi filmami
   const { status, d } = await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_abc' }));
   assert.equal(status, 200);
   assert.equal(d.email, 'kursant@example.com');
-  assert.deepEqual(d.kursy.sort(), [KURS, 'test-logowanie'].sort());
+  assert.deepEqual(d.kursy.sort(), [KURS, 'test-logowanie', 'test-platny-en'].sort()); // zakup kursu bazowego otwiera też jego wersję językową
   const t = await zJson(await zapytanie(env, 'GET', '/api/tresc/test-platny', null, bearer(d.sesja)));
   assert.equal(t.status, 200);
   assert.deepEqual(Object.keys(t.d.lekcje).sort(), Object.keys(TRESC[KURS].lekcje).sort());
@@ -543,6 +556,9 @@ test('panel /admin/: tylko ADMINI; lista kont, ręczny dostęp do kursu (z termi
     assert.equal((await nadaj({ email: 'kursant@example.com', kurs: KURS, akcja: 'nadaj', do: zla })).status, 400, zla);
   assert.equal((await nadaj({ email: 'kursant@example.com', kurs: KURS, akcja: 'nadaj' })).status, 200);
   assert.equal(env.DOSTEP.m.get('u:kursant@example.com'), przed, 'panel nie pisze do u:');
+  // Nadanie wersji językowej zapisuje się na kursie bazowym (PL i EN to jeden produkt)
+  assert.equal((await nadaj({ email: 'wersja@example.com', kurs: 'test-platny-en', akcja: 'nadaj' })).status, 200);
+  { const g = JSON.parse(env.DOSTEP.m.get('g:wersja@example.com')); assert.ok(g.kursy[KURS] && !g.kursy['test-platny-en']); }
   assert.equal((await zapytanie(env, 'GET', '/api/tresc/' + KURS, null, bearer(kursant.sesja))).status, 200);
   ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(szef.sesja))));
   assert.equal(d.uczestnicy.find(x => x.email === 'kursant@example.com').dostep[KURS], 'admin');
@@ -864,6 +880,83 @@ test('zwrot: pełny zwrot zdejmuje kurs i konsultacje z tego zakupu, częściowy
   const { keys } = await env.DOSTEP.list({ prefix: 'u:z@example.com' });
   assert.equal(keys[0].metadata.z, 0, 'skrót dla panelu: zwrócone zakupy nie liczą się do sprzedaży');
   assert.equal(keys[0].metadata.s, 0);
+});
+
+test('kody rabatowe: edycja w panelu — zakres produktów bez nowego kuponu, inne warunki z nowym, licznik zostaje, wyłączony wraca', async () => {
+  const env = srodowisko({ ADMINI: 'szef@example.com' });
+  const szef = await zaloguj(env, 'szef@example.com'), kursant = await zaloguj(env, 'kursant@example.com');
+  let kupony = 0;
+  stripeOdp['coupons'] = () => ({ id: 'kup_' + (++kupony) });
+  for (let i = 1; i <= 5; i++) stripeOdp['coupons/kup_' + i] = { id: 'kup_' + i, deleted: true };
+  const adm = async (sciezka, b, kto = szef) => zJson(await zapytanie(env, 'POST', '/api/admin/rabaty' + sciezka, b, bearer(kto.sesja)));
+  await adm('', { kod: 'LATO', typ: 'procent', wartosc: 10, produkty: ['kurs:test-platny'], limit: 5 });
+  await env.DOSTEP.put('r:LATO', JSON.stringify({ ...(await env.DOSTEP.get('r:LATO', 'json')), uzyte: 2 }));
+  // Tylko admin; nieznany kod
+  assert.equal((await adm('/edytuj', { kod: 'LATO', typ: 'procent', wartosc: 15 }, kursant)).status, 403);
+  assert.equal((await adm('/edytuj', { kod: 'NIEMA', typ: 'procent', wartosc: 15 })).status, 404);
+  // Sam zakres produktów: ten sam kupon, nic w Stripe
+  zadania = [];
+  let e = await adm('/edytuj', { kod: 'lato', typ: 'procent', wartosc: 10, produkty: ['kurs:test-platny', 'pakiet:rok'], limit: 5 });
+  assert.equal(e.status, 200, JSON.stringify(e.d)); assert.equal(e.d.nowyKupon, false);
+  assert.equal(zadania.filter(x => x.u.includes('api.stripe.com')).length, 0);
+  let r = await env.DOSTEP.get('r:LATO', 'json');
+  assert.deepEqual(r.produkty, ['kurs:test-platny', 'pakiet:rok']); assert.equal(r.kupon, 'kup_1'); assert.equal(r.uzyte, 2);
+  // Wyższy rabat i limit: nowy kupon z pozostałymi użyciami, stary usunięty, licznik i historia zostają
+  zadania = [];
+  e = await adm('/edytuj', { kod: 'LATO', typ: 'procent', wartosc: 25, produkty: ['kurs:test-platny'], limit: 10 });
+  assert.equal(e.d.nowyKupon, true);
+  const f = new URLSearchParams(zadania.find(x => x.u.endsWith('/coupons')).o.body);
+  assert.equal(f.get('percent_off'), '25'); assert.equal(f.get('max_redemptions'), '8', 'limit 10 minus 2 użycia');
+  assert.equal(zadania.find(x => x.u.endsWith('/coupons/kup_1')).o.method, 'DELETE');
+  r = await env.DOSTEP.get('r:LATO', 'json');
+  assert.equal(r.kupon, 'kup_2'); assert.equal(r.uzyte, 2); assert.equal(r.historia.length, 2); assert.equal(r.historia[1].przed.wartosc, 10);
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'LATO', produkt: 'kurs:test-platny' }))).d.cena, Math.round(PRODUKTY.produkty[KURS].cena * 0.75));
+  // Limit nie może spaść do liczby użyć
+  assert.equal((await adm('/edytuj', { kod: 'LATO', typ: 'procent', wartosc: 25, limit: 2 })).d.blad, 'limit_ponizej_uzyc');
+  // Wyłączony kod po edycji działa znowu (nowy kupon)
+  await adm('/wylacz', { kod: 'LATO' });
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'LATO', produkt: 'kurs:test-platny' }))).d.blad, 'kod_nieznany');
+  e = await adm('/edytuj', { kod: 'LATO', typ: 'kwota', wartosc: 20, produkty: [] });
+  assert.equal(e.d.nowyKupon, true); assert.equal(e.d.kod.aktywny, true); assert.equal(e.d.kod.wylaczono, undefined);
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'LATO', produkt: 'pakiet:rok' }))).d.cena, PRODUKTY.pakiety.rok.cena - 2000);
+});
+
+test('kody rabatowe: −100% na kurs albo pakiet daje dostęp bez kasy Stripe (zalogowany, raz na konto i produkt, limit); abonament przez kasę', async () => {
+  const env = srodowisko({ ADMINI: 'szef@example.com', RESEND_KEY: 're_test' });
+  const szef = await zaloguj(env, 'szef@example.com'), anna = await zaloguj(env, 'anna@example.com'), jan = await zaloguj(env, 'jan@example.com');
+  stripeOdp['coupons'] = { id: 'kup_stn' };
+  stripeOdp['checkout/sessions'] = { id: 'cs_x', url: 'https://checkout.stripe.com/c/pay/cs_x' };
+  await zapytanie(env, 'POST', '/api/admin/rabaty', { kod: 'STN_UM_ZARZAD', typ: 'procent', wartosc: 100, limit: 2 }, bearer(szef.sesja));
+  await zapytanie(env, 'POST', '/api/admin/rabaty', { kod: 'STN_UM', typ: 'procent', wartosc: 100, produkty: ['abonament:miesiac'] }, bearer(szef.sesja));
+  // Podgląd: 0 zł; konsultacji kodem −100% nie ma
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'STN_UM_ZARZAD', produkt: 'kurs:test-platny' }))).d.cena, 0);
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'STN_UM_ZARZAD', produkt: 'usluga:konsultacja' }))).d.blad, 'kod_ponizej_minimum');
+  // Bez logowania — nie
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'STN_UM_ZARZAD' }))).d.blad, 'kod_wymaga_logowania');
+  // Zalogowana: dostęp od razu, bez Checkout; zakup 0 zł z kodem; e-mail bez „zapłacono” i bez zdania o fakturze
+  zadania = [];
+  let k = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'stn_um_zarzad' }, bearer(anna.sesja)));
+  assert.equal(k.status, 200, JSON.stringify(k.d)); assert.equal(k.d.przyznano, true); assert.ok(k.d.kursy.includes(KURS));
+  assert.equal(zadania.filter(x => x.u.includes('checkout/sessions')).length, 0, 'bez kasy Stripe');
+  const u = await env.DOSTEP.get('u:anna@example.com', 'json'), z = Object.values(u.zakupy)[0];
+  assert.equal(z.kwota, 0); assert.equal(z.rabat, 'STN_UM_ZARZAD'); assert.ok(z.zgoda14);
+  const mail = JSON.parse(zadania.find(x => x.u === 'https://api.resend.com/emails').o.body).text;
+  assert.match(mail, new RegExp('0,00 zł \\(cena regularna ' + (PRODUKTY.produkty[KURS].cena / 100).toFixed(2).replace('.', ',') + ' zł, kod rabatowy STN_UM_ZARZAD, bez płatności\\)')); assert.doesNotMatch(mail, /zapłacono|Fakturę/);
+  assert.equal((await zJson(await zapytanie(env, 'GET', '/api/tresc/test-platny', null, bearer(anna.sesja)))).status, 200);
+  // Drugi raz ten sam produkt na tym samym koncie — nie; inny produkt — tak (pakiet)
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'STN_UM_ZARZAD' }, bearer(anna.sesja)))).d.blad, 'kod_uzyty');
+  k = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'pakiet:wszystkie', wroc: SITE + '/kursy/', zgoda14: true, kod: 'STN_UM_ZARZAD' }, bearer(anna.sesja)));
+  assert.equal(k.d.przyznano, true);
+  assert.equal((await env.DOSTEP.get('r:STN_UM_ZARZAD', 'json')).uzyte, 2);
+  // Limit 2 wyczerpany — kolejna osoba już nie
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'STN_UM_ZARZAD' }, bearer(jan.sesja)))).d.blad, 'kod_wyczerpany');
+  // Bez pola 14 dni i Regulaminu też nie (te same wymogi co przy zakupie)
+  assert.equal((await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', kod: 'STN_UM' }, bearer(jan.sesja))).status, 400);
+  // Abonament −100% (pierwsza opłata): zwykła kasa Stripe z kuponem
+  zadania = [];
+  k = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'abonament:miesiac', wroc: SITE + '/kursy/', zgoda14: true, kod: 'STN_UM' }, bearer(jan.sesja)));
+  assert.equal(k.d.url, 'https://checkout.stripe.com/c/pay/cs_x');
+  assert.equal(new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body).get('discounts[0][coupon]'), 'kup_stn');
 });
 
 for (const [nazwa, f] of testy) {

@@ -3,6 +3,7 @@
 //   POST /api/rabat {kod, produkt}               → podgląd ceny po rabacie (publiczne, limit na IP)
 //   GET  /api/admin/rabaty                       → lista kodów
 //   POST /api/admin/rabaty {kod, typ, wartosc, produkty, do?, limit?, czas, miesiace?} → nowy kod (+ kupon w Stripe)
+//   POST /api/admin/rabaty/edytuj {kod, …jak wyżej} → zmiana warunków; licznik użyć zostaje (wyłączony kod włącza się ponownie)
 //   POST /api/admin/rabaty/wylacz {kod}          → kod przestaje działać (kupon w Stripe usunięty)
 // KV: r:<KOD> = {kod, typ: "procent"|"kwota", wartosc (procent 1–100 albo grosze), produkty: [id] ([] = wszystkie),
 //     do (unix, koniec dnia) | null, limit | null, uzyte, aktywny, czas: "once"|"repeating"|"forever", miesiace, kupon, utworzono, przez}
@@ -37,15 +38,16 @@ export async function sprawdzKod(env, kod, p, Blad) {
   if (r.limit && r.uzyte >= r.limit) throw new Blad(400, 'kod_wyczerpany');
   if (r.produkty.length && !r.produkty.includes(p.id)) throw new Blad(400, 'kod_nie_dotyczy');
   const cena = cenaPoRabacie(r, p.cena);
-  // Zakup jednorazowy musi kosztować co najmniej 2 zł (darmowy dostęp nadaje się w /admin/ → „Nadaj dostęp”);
-  // abonament może mieć pierwszą opłatę 0 zł (Stripe zbiera kartę na kolejne miesiące).
-  if (cena < MIN_PLATNOSC && !(cena === 0 && p.rodzaj === 'abonament')) throw new Blad(400, 'kod_ponizej_minimum');
+  // Płatność w Stripe to co najmniej 2 zł. Cena 0 zł: kurs i pakiet — dostęp bez kasy (index.js, /api/kup, tylko zalogowany);
+  // abonament — pierwsza opłata 0 zł, kartę klient podaje w Stripe. Konsultacji za 0 zł kodem nie ma.
+  if ((cena > 0 && cena < MIN_PLATNOSC) || (cena === 0 && p.rodzaj === 'usluga')) throw new Blad(400, 'kod_ponizej_minimum');
   return { r, cena };
 }
 
 // Checkout: kupon zamiast pola „Kod promocyjny” Stripe (kody zakłada się tylko w /admin/)
 export async function rabatWKasie(env, kod, p, dane, Blad) {
-  const { r } = await sprawdzKod(env, kod, p, Blad);
+  const { r, cena } = await sprawdzKod(env, kod, p, Blad);
+  if (cena === 0 && p.rodzaj !== 'abonament') throw new Blad(400, 'kod_bez_kasy'); // obsługuje /api/kup przed kasą
   dane.discounts = { 0: { coupon: r.kupon } };
   dane.metadata = { ...dane.metadata, rabat: r.kod };
   if (p.rodzaj === 'abonament') dane.subscription_data = { ...dane.subscription_data, metadata: { ...((dane.subscription_data || {}).metadata || {}), rabat: r.kod } };
@@ -82,6 +84,17 @@ function nowyKod(b, produktyOk, Blad) {
   return { kod, typ, wartosc, produkty, do: doKiedy, limit, uzyte: 0, aktywny: true, czas, miesiace };
 }
 
+// Kupon w Stripe dla kodu r. Kuponu w Stripe nie da się zmienić (oprócz nazwy), więc edycja zakłada nowy.
+// max_redemptions = ile użyć jeszcze zostało (nowy kupon liczy od zera, licznik kodu prowadzi Worker).
+function kuponStripe(h, env, r) {
+  return h.stripe(env, 'POST', 'coupons', {
+    name: r.kod, duration: r.czas, ...(r.czas === 'repeating' ? { duration_in_months: r.miesiace } : {}),
+    ...(r.typ === 'procent' ? { percent_off: r.wartosc } : { amount_off: r.wartosc, currency: 'pln' }),
+    ...(r.limit ? { max_redemptions: r.limit - (r.uzyte || 0) } : {}), ...(r.do ? { redeem_by: r.do } : {}),
+    metadata: { kod: r.kod, zrodlo: 'admin' } });
+}
+const WARUNKI = ['typ', 'wartosc', 'do', 'limit', 'czas', 'miesiace'];
+
 // h: {Blad, json, cialo, zalogowany, produkt, stripe, limitIP, admini}
 export async function obsluzRabaty(req, env, s, M, h) {
   if (s === '/api/rabat' && M === 'POST') {
@@ -109,14 +122,27 @@ export async function obsluzRabaty(req, env, s, M, h) {
   if (s === '/api/admin/rabaty' && M === 'POST') {
     const r = nowyKod(await h.cialo(req), id => !!h.produkt(id), h.Blad);
     if (await env.DOSTEP.get('r:' + r.kod)) throw new h.Blad(409, 'kod_istnieje');
-    const kupon = await h.stripe(env, 'POST', 'coupons', {
-      name: r.kod, duration: r.czas, ...(r.czas === 'repeating' ? { duration_in_months: r.miesiace } : {}),
-      ...(r.typ === 'procent' ? { percent_off: r.wartosc } : { amount_off: r.wartosc, currency: 'pln' }),
-      ...(r.limit ? { max_redemptions: r.limit } : {}), ...(r.do ? { redeem_by: r.do } : {}),
-      metadata: { kod: r.kod, zrodlo: 'admin' } });
+    const kupon = await kuponStripe(h, env, r);
     const zapis = { ...r, kupon: kupon.id, utworzono: teraz(), przez: ja };
     await env.DOSTEP.put('r:' + r.kod, JSON.stringify(zapis));
     return h.json({ ok: true, kod: { ...zapis, opis: opisRabatu(zapis) } });
+  }
+  if (s === '/api/admin/rabaty/edytuj' && M === 'POST') {
+    const b = await h.cialo(req), k = 'r:' + normKod(b.kod), stary = await env.DOSTEP.get(k, 'json');
+    if (!stary) throw new h.Blad(404, 'kod_nieznany');
+    const n = nowyKod({ ...b, kod: stary.kod }, id => !!h.produkt(id), h.Blad);
+    if (n.limit !== null && n.limit <= (stary.uzyte || 0)) throw new h.Blad(400, 'limit_ponizej_uzyc');
+    const zapis = { ...stary, ...n, uzyte: stary.uzyte || 0, aktywny: true, zmieniono: teraz(), zmienil: ja };
+    delete zapis.wylaczono; delete zapis.wylaczyl;
+    // Sam zakres produktów sprawdza Worker, więc kupon zostaje; inne warunki (albo ponowne włączenie) = nowy kupon
+    const nowyKupon = !stary.aktywny || WARUNKI.some(p => (stary[p] ?? null) !== (n[p] ?? null));
+    if (nowyKupon) zapis.kupon = (await kuponStripe(h, env, zapis)).id;
+    zapis.historia = [...(stary.historia || []), { kiedy: zapis.zmieniono, kto: ja,
+      przed: Object.fromEntries([...WARUNKI, 'produkty', 'aktywny', 'kupon'].map(p => [p, stary[p] ?? null])) }].slice(-20);
+    await env.DOSTEP.put(k, JSON.stringify(zapis));
+    // Stary kupon usuwamy dopiero po zapisie nowego: nowe zakupy idą na nowy, abonamenty ze starym rabatem go zachowują
+    if (nowyKupon && stary.aktywny && stary.kupon) { try { await h.stripe(env, 'DELETE', 'coupons/' + encodeURIComponent(stary.kupon)); } catch (e) { /* już usunięty */ } }
+    return h.json({ ok: true, nowyKupon, kod: { ...zapis, opis: opisRabatu(zapis) } });
   }
   if (s === '/api/admin/rabaty/wylacz' && M === 'POST') {
     const k = 'r:' + normKod((await h.cialo(req)).kod), r = await env.DOSTEP.get(k, 'json');
