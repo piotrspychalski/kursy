@@ -113,12 +113,13 @@ const KONTO = (() => {
       const abo = lista.filter(x => x.rodzaj === 'abonament' && obejmuje(x)).sort((a, b) => a.cena - b.cena);
       const ile = x => x.kursy ? `${x.kursy.length} ${x.kursy.length < 5 ? 'kursy' : 'kursów'}` : 'wszystkie kursy';
       const opcja = (x, glowna, nazwa, cena, opis) => `<button type="button" class="k-opcja" aria-pressed="${glowna}" data-kup="${esc(x.id)}"><span class="k-op-nazwa">${nazwa}</span><span class="k-op-cena">${cena}</span><span class="k-op-opis">${opis}</span></button>`;
-      el.innerHTML = `<p class="k-meta">Dostęp dostajesz od razu po zapłacie. Dlatego zakup wymaga zaznaczenia poniższego pola: po rozpoczęciu dostępu nie możesz odstąpić od umowy (art. 38 ust. 1 pkt 13 ustawy o prawach konsumenta).</p><label class="k-zgoda"><input type="checkbox" name="zgoda14"><span>Żądam rozpoczęcia dostarczania treści cyfrowych przed upływem 14 dni na odstąpienie od umowy i przyjmuję do wiadomości, że z chwilą rozpoczęcia dostępu tracę prawo odstąpienia od umowy.</span></label>${poleRegulaminu()}<div class="k-opcje">` +
+      // Kolejność: wybór opcji (cennik), potem zgody, potem kod rabatowy i przycisk płatności
+      el.innerHTML = `<div class="k-opcje">` +
         (kurs ? opcja(kurs, true, 'Kurs', zl(kurs.cena, kurs.waluta), 'jednorazowo · dostęp bez limitu czasu') : '') +
         pakiety.map(pakiet => opcja(pakiet, false, esc(pakiet.nazwa), zl(pakiet.cena, pakiet.waluta), `jednorazowo · ${ile(pakiet)} ${pakiet.dni
           ? `na ${pakiet.dni >= 360 ? `${Math.round(pakiet.dni / 365) * 12} miesięcy` : `${pakiet.dni} dni`}, bez odnawiania` : 'bez limitu czasu'}${pakiet.konsultacje ? ` · w Pakiecie bezpłatnie dodajemy ${pakiet.konsultacje} h konsultacji` : ''}`)).join('') +
         abo.map(a => opcja(a, false, esc(a.nazwa), `${zl(a.cena, a.waluta)} / ${OKRES[a.interwal] || a.interwal}`, `${ile(a)} · odnawia się automatycznie, anulujesz w każdej chwili · płatność kartą`)).join('') +
-        `</div>${dalej('Zaznacz oba pola powyżej, żeby przejść do płatności.')}`;
+        `</div><p class="k-meta">Dostęp dostajesz od razu po zapłacie. Dlatego zakup wymaga zaznaczenia poniższego pola: po rozpoczęciu dostępu nie możesz odstąpić od umowy (art. 38 ust. 1 pkt 13 ustawy o prawach konsumenta).</p><label class="k-zgoda"><input type="checkbox" name="zgoda14"><span>Żądam rozpoczęcia dostarczania treści cyfrowych przed upływem 14 dni na odstąpienie od umowy i przyjmuję do wiadomości, że z chwilą rozpoczęcia dostępu tracę prawo odstąpienia od umowy.</span></label>${poleRegulaminu()}${dalej('Zaznacz oba pola powyżej, żeby przejść do płatności.')}`;
       // Pola „dostęp od razu” i „Akceptuję Regulamin” wymagane: bez nich przycisk płatności jest nieaktywny
       wyborOpcji(el, [$('[name=zgoda14]', el), $('[name=regulamin]', el)], (id, b, kod) => kup(id, b, $('[name=zgoda14]', el), null, $('[name=regulamin]', el), kod));
     };
