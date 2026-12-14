@@ -120,8 +120,28 @@ h3 { font: 700 18px/1.3 var(--display); color: var(--ink); margin: 0 0 6px; }
 
 /* Doradztwo: usługi w dwóch kolumnach, oddzielone kreską */
 .uslugi { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; margin: 30px 0 26px; padding: 0; list-style: none; }
-.uslugi li { border-top: 1px solid var(--hair); padding: 18px 0 20px; }
+.uslugi { counter-reset: usl; }
+.uslugi li { border-top: 1px solid var(--hair); padding: 18px 0 20px; counter-increment: usl; }
+.uslugi li::before { content: counter(usl, decimal-leading-zero); display: block; font: 600 12px/1 var(--mono); color: var(--muted); letter-spacing: .06em; margin-bottom: 10px; }
 .uslugi p { margin: 0; }
+.uslugi h3 a { text-decoration: none; }
+.uslugi h3 a:hover { text-decoration: underline; }
+#doradztwo .uslugi li.szeroki { grid-column: 1 / -1; border-top: 2px solid var(--ink); padding-bottom: 22px; }
+#doradztwo .uslugi li.szeroki::before { color: var(--pink); }
+#doradztwo .uslugi li.szeroki p { max-width: 70ch; }
+.uslugi .wiecej { margin-top: 8px; font: 600 14px var(--sans); }
+.uslugi .wiecej a { text-decoration: none; }
+.uslugi .wiecej a:hover { text-decoration: underline; }
+
+/* Konsultacje: oferta z ceną i przyciskiem zakupu */
+.konsultacje { display: grid; grid-template-columns: 1fr 260px; gap: 18px 40px; align-items: start; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--hair); padding: 20px 0 22px; margin: 0 0 26px; }
+.konsultacje p { margin: 0; }
+.konsultacje .ceny { list-style: none; margin: 0; padding: 0; }
+.konsultacje .ceny li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--hair); }
+.konsultacje .ceny b { font: 600 15px var(--mono); color: var(--ink); white-space: nowrap; }
+.konsultacje .ceny li.kup { border: 0; padding-top: 14px; }
+.konsultacje .ceny .btn { width: 100%; justify-content: center; }
+@media (max-width: 760px) { .konsultacje { grid-template-columns: 1fr; } }
 
 /* Granty: częste pytania */
 .faq { max-width: 70ch; margin: 10px auto 24px; }
@@ -225,7 +245,7 @@ footer span.v { font-family: var(--mono); }
         <span class="etyk">Courses · EN</span>
         <div>
           <h3><a href="courses/"><span lang="pl">Kursy po angielsku</span><span lang="en">Courses in English</span></a></h3>
-          <p class="wkrotce"><span lang="pl">Wkrótce:</span><span lang="en">Coming soon:</span> EBM 001 – Introduction, EBM 101 – Theoretical Concepts, EBM 201 – Practical Concepts.</p>
+          <p class="wkrotce"><span lang="pl">Angielskie wersje kursów EBM 001, 101 i 201 są w przygotowaniu. Po polsku wszystkie są dostępne już teraz.</span><span lang="en">English editions of EBM 001, 101 and 201 are in preparation. All of them are available in Polish now.</span></p>
         </div>
       </li>
       <li>
@@ -251,12 +271,24 @@ footer span.v { font-family: var(--mono); }
         <p><span lang="pl">Dobór metod i analiza zebranych danych, ryciny i plakaty, a także akapit o metodach statystycznych do manuskryptu.</span><span lang="en">Choice of methods and analysis of your data, figures and posters, plus the statistical methods paragraph for your manuscript.</span></p></li>
       <li><h3><span lang="pl">Przygotowanie i redakcja manuskryptów</span><span lang="en">Manuscript preparation and editing</span></h3>
         <p><span lang="pl">Opis badania, redakcja gotowych tekstów, tłumaczenie na angielski, bibliografia i dostosowanie do wymogów wybranego czasopisma.</span><span lang="en">Writing up the study, editing drafts, translation into English, references and formatting for the target journal.</span></p></li>
-      <li><h3><a href="#granty"><span lang="pl">Wnioski grantowe: Horizon Europe i ABM</span><span lang="en">Grant proposals: Horizon Europe and ABM</span></a></h3>
-        <p><span lang="pl">Przygotowanie i złożenie wniosku o finansowanie badań do programu Horizon Europe i Agencji Badań Medycznych. Szczegóły niżej.</span><span lang="en">Preparing and submitting research funding proposals to Horizon Europe and the Polish Medical Research Agency (ABM). Details below.</span></p></li>
       <li><h3><span lang="pl">Szkolenia dla zespołów</span><span lang="en">Training for teams</span></h3>
         <p><span lang="pl">Szkolenia zdalne lub stacjonarne z planowania i prowadzenia badań dla zespołów klinicznych i naukowych.</span><span lang="en">Remote or on-site training in planning and running research for clinical and research teams.</span></p></li>
+      <li class="szeroki"><h3><a href="#granty"><span lang="pl">Wnioski grantowe: Horizon Europe i ABM</span><span lang="en">Grant proposals: Horizon Europe and ABM</span></a></h3>
+        <p><span lang="pl">Przygotowanie i złożenie wniosku o finansowanie badań do programu Horizon Europe i Agencji Badań Medycznych.</span><span lang="en">Preparing and submitting research funding proposals to Horizon Europe and the Polish Medical Research Agency (ABM).</span></p>
+        <p class="wiecej"><a href="#granty"><span lang="pl">Zakres pomocy i doświadczenie</span><span lang="en">Scope and track record</span> →</a></p></li>
     </ul>
-    <p class="lead"><span lang="pl">Opisz krótko swoje badanie i potrzeby. Odpowiadamy zwykle w ciągu jednego dnia, z proponowaną wyceną.</span><span lang="en">Briefly describe your study and what you need. We usually reply within one day with a quote.</span></p>
+    <div class="konsultacje" id="konsultacje">
+      <div>
+        <h3><span lang="pl">Konsultacje 1:1 on-line</span><span lang="en">One-to-one online consultations</span></h3>
+        <p><span lang="pl">Spotkania po 60 minut nad Twoim badaniem: pytanie badawcze i PICO, strategia wyszukiwania, analiza danych, wyniki, ocena artykułu. Zakup kursu nie jest potrzebny, a terminy ustalamy e-mailem.</span><span lang="en">60-minute sessions on your own study: research question and PICO, search strategy, data analysis, results, critical appraisal. No course purchase needed; we agree the dates by e-mail. Checkout is in Polish.</span></p>
+      </div>
+      <ul class="ceny">
+        <li><span><span lang="pl">Konsultacja 1 h</span><span lang="en">1-hour consultation</span></span><b>399 zł</b></li>
+        <li><span><span lang="pl">Pakiet 5 × 1 h</span><span lang="en">Package of 5 × 1 h</span></span><b>1499 zł</b></li>
+        <li class="kup"><a class="btn pelny" href="kursy/?konsultacje"><span lang="pl">Kup konsultację</span><span lang="en">Book a consultation</span></a></li>
+      </ul>
+    </div>
+    <p class="lead"><span lang="pl">Większy projekt? Opisz krótko swoje badanie i potrzeby. Odpowiadamy zwykle w ciągu jednego dnia, z proponowaną wyceną.</span><span lang="en">A larger project? Briefly describe your study and what you need. We usually reply within one day with a quote.</span></p>
     <p class="srodek"><a class="btn" href="mailto:info@houseofebm.com"><span lang="pl">Napisz do nas</span><span lang="en">Write to us</span></a></p>
   </section>
 
