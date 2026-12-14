@@ -154,6 +154,14 @@ tr.wyl td { color: var(--muted); }
 td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .note { font-size: 13px; color: var(--ink2); margin: 6px 0 10px; }
 @media (max-width: 600px) { :root { font-size: 14px; } .tile .big { font-size: 26px; } .panel { padding: 12px; } }
+.licz { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--crit); color: #fff; font-size: 12px; font-weight: 600; text-align: center; line-height: 18px; }
+.licz[hidden] { display: none; }
+.rec { padding: 14px 16px; margin-bottom: 10px; }
+.rec header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.rec .gw { color: #C9A227; letter-spacing: 1px; font-size: 16px; } .rec .gw i { font-style: normal; color: var(--axis); }
+.rec .tekst { margin: 8px 0; white-space: pre-line; }
+.rec .akcje { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.rec.oczekuje { border-left: 3px solid var(--warn-ink); }
 </style>
 </head>
 <body>
@@ -182,6 +190,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     <button type="button" role="tab" data-tab="ucz" aria-selected="true">Uczestnicy</button>
     <button type="button" role="tab" data-tab="ruch" aria-selected="false">Ruch na stronie</button>
     <button type="button" role="tab" data-tab="rab" aria-selected="false">Kody rabatowe</button>
+    <button type="button" role="tab" data-tab="rec" aria-selected="false">Recenzje <span class="licz" id="recLicz" hidden></span></button>
   </nav>
 
   <section id="tab-ucz" role="tabpanel">
@@ -255,6 +264,16 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
         <tbody id="rabLista"></tbody>
       </table></div>
     </article>
+  </section>
+
+  <section id="tab-rec" role="tabpanel" hidden>
+    <div class="filters">
+      <div class="seg" id="recFiltr" role="group" aria-label="Stan recenzji">
+        <button type="button" data-v="oczekuje">Do zatwierdzenia</button><button type="button" data-v="opublikowana">Opublikowane</button><button type="button" data-v="odrzucona">Odrzucone</button><button type="button" data-v="wszystkie">Wszystkie</button>
+      </div>
+    </div>
+    <p class="note">Recenzja jest publiczna dopiero po zatwierdzeniu. Na stronie kursu widać ocenę, komentarz i podpis, bez e-maila. Poprawiona przez kursanta recenzja wraca tutaj do zatwierdzenia.</p>
+    <div id="recLista"></div>
   </section>
 </div>
 
@@ -335,12 +354,13 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     b.addEventListener('click', function () {
       TAB = b.dataset.tab;
       document.querySelectorAll('.tabs button').forEach(function (x) { x.setAttribute('aria-selected', String(x === b)); });
-      $('tab-ucz').hidden = TAB !== 'ucz'; $('tab-ruch').hidden = TAB !== 'ruch'; $('tab-rab').hidden = TAB !== 'rab';
+      $('tab-ucz').hidden = TAB !== 'ucz'; $('tab-ruch').hidden = TAB !== 'ruch'; $('tab-rab').hidden = TAB !== 'rab'; $('tab-rec').hidden = TAB !== 'rec';
       if (TAB === 'ruch') zaladujRuch(false);
       if (TAB === 'rab') zaladujRab();
+      if (TAB === 'rec') zaladujRec();
     });
   });
-  $('odswiez').addEventListener('click', function () { TAB === 'ruch' ? zaladujRuch(true) : TAB === 'rab' ? zaladujRab() : zaladujUcz(); });
+  $('odswiez').addEventListener('click', function () { TAB === 'ruch' ? zaladujRuch(true) : TAB === 'rab' ? zaladujRab() : TAB === 'rec' ? zaladujRec() : zaladujUcz(); });
   function seg(host, wartosc, fn) {
     host.querySelectorAll('button').forEach(function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.v === wartosc));
@@ -645,10 +665,47 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     api('/api/admin/rabaty/wylacz', { kod: b.dataset.wylacz }).then(zaladujRab).catch(blad);
   });
 
+  /* ---------- recenzje (worker/src/recenzje.js) ---------- */
+  var REC = [], REC_FILTR = 'oczekuje';
+  var STAN_REC = { oczekuje: 'czeka', opublikowana: 'opublikowana', odrzucona: 'odrzucona' };
+  var gwiazdki = function (n) { return '<span class="gw" aria-label="' + n + ' na 5">' + new Array(n + 1).join('★') + '<i>' + new Array(6 - n).join('★') + '</i></span>'; };
+  var tytulKursu = function (slug) { var p = (PRODUKTY || []).filter(function (x) { return x.id === 'kurs:' + slug; })[0]; return p ? p.nazwa : slug; };
+  function licznikRec(n) { $('recLicz').hidden = !n; $('recLicz').textContent = n || ''; }
+  function rysujRec() {
+    var l = REC.filter(function (r) { return REC_FILTR === 'wszystkie' || r.stan === REC_FILTR; });
+    $('recLista').innerHTML = l.length ? l.map(function (r) {
+      var i = REC.indexOf(r);
+      return '<article class="card rec ' + esc(r.stan) + '"><header>' + gwiazdki(r.ocena) + '<b>' + esc(r.podpis) + '</b><span class="chip">' + esc(tytulKursu(r.kurs)) + '</span>' +
+        '<span class="small muted">' + esc(r.email) + ' · ' + esc(kiedy(r.zmieniono)) + ' · ' + esc(STAN_REC[r.stan] || r.stan) + '</span></header>' +
+        '<p class="tekst">' + (r.tekst ? esc(r.tekst) : '<span class="muted">(bez komentarza)</span>') + '</p><div class="akcje">' +
+        (r.stan !== 'opublikowana' ? '<button type="button" class="btn small" data-rec="zatwierdz" data-i="' + i + '">Zatwierdź</button>' : '') +
+        (r.stan !== 'odrzucona' ? '<button type="button" class="btn small ghost" data-rec="odrzuc" data-i="' + i + '">' + (r.stan === 'opublikowana' ? 'Zdejmij' : 'Odrzuć') + '</button>' : '') +
+        '<button type="button" class="btn small danger" data-rec="usun" data-i="' + i + '">Usuń</button></div></article>';
+    }).join('') : '<p class="note">' + (REC_FILTR === 'oczekuje' ? 'Nie ma recenzji do zatwierdzenia.' : 'Brak recenzji.') + '</p>';
+  }
+  function zaladujRec() {
+    return produktyRab().catch(function () { return []; }).then(function () { return api('/api/admin/recenzje'); }).then(function (d) {
+      REC = d.recenzje || []; licznikRec(d.oczekuje); rysujRec();
+    }).catch(blad);
+  }
+  seg($('recFiltr'), REC_FILTR, function (v) { REC_FILTR = v; rysujRec(); });
+  $('recLista').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-rec]');
+    if (!b) return;
+    var r = REC[+b.dataset.i], a = b.dataset.rec;
+    if (!r || (a === 'usun' && !confirm('Usunąć na stałe recenzję od ' + r.podpis + ' (' + r.email + ')?'))) return;
+    b.disabled = true;
+    api('/api/admin/recenzje', { kurs: r.kurs, email: r.email, akcja: a, zmieniono: r.zmieniono }).then(zaladujRec, function (er) {
+      if (er.kod === 'recenzja_zmieniona') { alert('Kursant właśnie poprawił tę recenzję. Lista zostanie odświeżona, przeczytaj nową wersję.'); return zaladujRec(); }
+      blad(er);
+    });
+  });
+
   /* ---------- start ---------- */
   function start() {
     $('login').hidden = true; $('app').hidden = false;
     zaladujUcz();
+    api('/api/admin/recenzje').then(function (d) { licznikRec(d.oczekuje); }, function () { /* licznik nieobowiązkowy */ });
   }
   var q = new URLSearchParams(location.search), t = q.get('zaloguj');
   if (t) {
