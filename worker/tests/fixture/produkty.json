@@ -3,6 +3,10 @@
  "platne": [
   "test-platny"
  ],
+ "wersje": {
+  "test-platny-en": "test-platny",
+  "test-brak-en": "test-platny"
+ },
  "podglad": {
   "test-platny": [
    "01-01"
