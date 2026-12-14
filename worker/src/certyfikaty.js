@@ -122,7 +122,7 @@ export async function obsluzCertyfikaty(req, env, s, M, h) {
         `Certyfikat nr ${nr} (wystawiony dla: ${imie}) możesz pobrać i zapisać jako PDF pod adresem:`, adres, '',
         'Pod tym samym adresem każdy, komu podasz numer, sprawdzi, że certyfikat jest prawdziwy.', '',
         'House of EBM · info@houseofebm.com'].join('\n'));
-    } catch (e) { console.error('certyfikat e-mail', email, e.message); }
+    } catch (e) { console.error('certyfikat e-mail', e.message); }
     return h.json({ nr, adres });
   }
   throw new h.Blad(404, 'brak');

@@ -3,12 +3,12 @@
 Cloudflare Worker bez zależności. Strona kursów zostaje statyczna (GitHub Pages), a ten Worker:
 
 - **logowanie bez haseł**: link na e-mail (Resend) albo „Zaloguj przez Google”; sesja to podpisany token w `localStorage` (nagłówek `Authorization`, bez ciasteczek, więc działa między domenami);
-- **dostęp do kursów**: kurs publiczny (EBM 001), kurs **po zalogowaniu** (lista `logowanie`, np. EBM 101/201, darmowy dla każdego zalogowanego) albo kurs **płatny** (lista `platne`);
-- **płatności**: Stripe Checkout (BLIK, karta, Apple Pay). Do kupienia jest pojedynczy kurs (bezterminowo) albo pakiet wszystkich kursów płatnych na 12 miesięcy (`pakiety.rok`, `dni: 365`, jednorazowo, bez odnawiania; kolejny zakup przedłuża od końca obecnego). Kod obsługuje też abonamenty, ale w cenniku ich nie ma. Cennik jest w `produkty.json` (wspólny z `build.js`), więc w Stripe nie trzeba zakładać produktów;
-- **wymogi konsumenckie**: przed kasą obowiązkowe pole „Żądam rozpoczęcia dostępu… przed upływem 14 dni… tracę prawo odstąpienia” (`zgoda14`, zapis w metadanych Stripe i w KV); po zapłacie e-mail z potwierdzeniem umowy (`trescPotwierdzenia`, sprzedawca ze zmiennej `SPRZEDAWCA`). Zgody na newsletter i informacje handlowe to osobne, niezaznaczone pola przy logowaniu, zapisywane z datą i źródłem, do zmiany w oknie konta;
+- **dostęp do kursów**: kurs publiczny (EBM 001, kursy AI bez ceny), kurs **płatny** (lista `platne`: dziś EBM 101, 201 i 302) albo, opcjonalnie, kurs **po zalogowaniu** (lista `logowanie`, dziś pusta);
+- **płatności**: Stripe Checkout (BLIK, karta, Apple Pay; abonament tylko kartą). Cennik jest w `produkty.json` (wspólny z `build.js`), więc w Stripe nie trzeba zakładać produktów. Oferta: sekcja „Oferta” niżej. Na produkcyjnym Workerze kasa działa tylko przy `SPRZEDAZ = "wlaczona"` (wrangler.toml) i kluczu `sk_live`; testowa kasa wyłącznie w trybie DEV (`wrangler dev`);
+- **wymogi konsumenckie**: przed kasą obowiązkowe pole „Żądam rozpoczęcia dostępu… przed upływem 14 dni… tracę prawo odstąpienia” (`zgoda14`, zapis w metadanych Stripe i w KV); po zapłacie e-mail z potwierdzeniem umowy (`trescPotwierdzenia`, sprzedawca ze zmiennej `SPRZEDAWCA`). Przy logowaniu i zakupie wymagane „Akceptuję Regulamin” (wersja `REGULAMIN_WERSJA`, zapis wersji, daty i źródła). Jedna dobrowolna zgoda na newsletter (z wersją tekstu), do zmiany w oknie konta. W Koncie: odstąpienie od umowy dla konsultacji (do 14 dni, bez odbytych spotkań) i usunięcie konta. E-mail potwierdzenia ma w załącznikach PDF Regulaminu i formularza odstąpienia (`REGULAMIN_PDF`, `FORMULARZ_PDF`);
 - **zamknięta treść**: teksty, quizy i załączniki lekcji spoza podglądu wydaje tylko uprawnionym. Obrazki i załączniki idą przez podpisane linki (6 h), a filmy Bunny przez token authentication.
 
-Treść kursów zamkniętych (po zalogowaniu i płatnych) jest w **prywatnym** repo `piotrspychalski/kursy-tresc` (`content/<slug>/…`), nie w tym publicznym. Kurs wolno dopisać do `platne` albo `logowanie` dopiero, gdy jego treść jest w kursy-tresc, a CI ma sekret `KURSY_TRESC_TOKEN` (inaczej budowa strony się zatrzyma).
+Treść kursów zamkniętych (po zalogowaniu i płatnych) jest w **prywatnym** repo `piotrspychalski/kursy-tresc` (`content/<slug>/…`), nie w tym publicznym. Kurs wolno dopisać do `platne` (albo `logowanie`) dopiero, gdy jego treść jest w kursy-tresc, a CI ma sekret `KURSY_TRESC_TOKEN` (inaczej budowa strony się zatrzyma).
 
 Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sandbox, KV `DOSTEP` 45aa480dab344273b7d091324359fed9).
 
@@ -29,15 +29,17 @@ Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sand
 
 | | |
 |---|---|
-| `GET /api/produkty` | cennik i id klienta Google |
-| `POST /api/zaloguj` `{email, wroc, hash, zgody}` | wysyła link `…/kursy/?zaloguj=<token>#/kurs` (20 min, max 5/h) |
-| `POST /api/zaloguj/link` `{t}` · `POST /api/zaloguj/google` `{credential, zgody}` | sesja (60 dni); zapisuje wyrażone zgody |
+| `GET /api/produkty` | cennik, id klienta Google, wersja Regulaminu, `sprzedaz` (czy kasa otwarta) |
+| `POST /api/zaloguj` `{email, wroc, hash, zgody, regulamin}` | wysyła jednorazowy link `…/kursy/?zaloguj=<token>#/kurs` (20 min, max 5/h na adres, 30/h na IP) |
+| `POST /api/zaloguj/link` `{t}` · `POST /api/zaloguj/google` `{credential, zgody, regulamin}` | sesja (60 dni, z wersją sesji); zapisuje zgody i akceptację Regulaminu |
+| `POST /api/wyloguj` | wylogowanie na wszystkich urządzeniach (podbija wersję sesji `sv:<email>`) |
 | `GET /api/ja` | e-mail i dostęp |
-| `POST /api/kup` `{produkt, wroc, hash, zgoda14: true}` | adres Stripe Checkout (`kurs:<slug>`, `pakiet:rok`); bez `zgoda14` błąd `brak_zgody_14` |
-| `POST /api/kupiono` `{s}` | powrót z Checkout (`?kupiono=cs_…`): przyznaje dostęp i loguje |
+| `POST /api/kup` `{produkt, wroc, hash, zgoda14, zgodaUsluga, regulamin}` | adres Stripe Checkout (`kurs:<slug>`, `pakiet:<klucz>`, `abonament:<klucz>`, `usluga:<klucz>`); produkt cyfrowy bez `zgoda14`: `brak_zgody_14`; kasa zamknięta: 503 `sprzedaz_wkrotce`; 30/h na IP |
+| `POST /api/kupiono` `{s}` | powrót z Checkout (`?kupiono=cs_…`): przyznaje dostęp; sesja tylko dla zalogowanego kupującego (to samo konto w `metadata.konto`), w innym razie link logowania na adres z płatności |
 | `POST /api/konto/portal` | Stripe Customer Portal (faktury, płatności) |
-| `POST /api/konto/zgody` `{newsletter, marketing}` | zmiana zgód |
-| `POST /api/konto/usun` `{potwierdz: true}` | usuwa konto; aktywny abonament anulowany od razu |
+| `POST /api/konto/zgody` `{newsletter}` | zmiana zgody na newsletter |
+| `POST /api/konto/odstap` `{zakup, potwierdz: true}` | odstąpienie od umowy (konsultacje); e-mail do kupującego i na info@, zwrot ręcznie w Stripe |
+| `POST /api/konto/usun` `{potwierdz: true}` | usuwa konto; aktywny abonament anulowany od razu, sesje unieważnione |
 | `GET /api/tresc/<slug>` | zamknięte lekcje + podpisane filmy (tylko z dostępem) |
 | `GET /api/plik/<slug>/img|pliki/<nazwa>?x=&p=` | obrazek lub załącznik (podpisany link) |
 | `GET /api/postep/<kurs>` · `POST /api/postep/<kurs>` `{ukonczone, quizy}` | postęp na koncie (dopisywany, nigdy cofany); quizy ocenia serwer z odpowiedzi |
@@ -45,9 +47,15 @@ Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sand
 | `GET /api/certyfikat/<numer>` | publiczna weryfikacja (strona `houseofebm.com/certyfikat/?nr=…`) |
 | `POST /api/stripe/webhook` | `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.*` |
 
-## Oferta od 2026-12-13 (ceny robocze)
+## Oferta (z `produkty.json`, stan 14.12.2026)
 
-EBM 101 i 201 po 99 zł, EBM 302 249 zł (certyfikat w cenie kursu). „Ścieżka EBM” (101 + 201 + 302): jednorazowo 299 zł bezterminowo (`pakiety.sciezka`, pole `kursy`) albo abonament 29 zł/mies. (`abonamenty.sciezka-miesiac`) — tylko kartą, odnawiany automatycznie, anulowanie w Customer Portal (Konto → „Zarządzaj abonamentem”) ze skutkiem na koniec opłaconego okresu. Wymogi z regulaminu (§ 7 ust. 2–3, § 10), które spełnia kod: e-mail przy każdym pobraniu opłaty (`invoice.paid`, `subscription_cycle`) i przy nieudanej płatności (`invoice.payment_failed`); przy statusie `past_due` dostęp do 14 dni po terminie; usunięcie konta (`/api/konto/usun`) anuluje abonament od razu; po końcu abonamentu zostają kursy kupione osobno.
+- Kursy: EBM 101 i 201 po 99 zł, EBM 302 249 zł (certyfikat w cenie). EBM 001 i kursy AI bez ceny (publiczne).
+- „Ścieżka EBM” (101 + 201 + 302): jednorazowo 299 zł, bezterminowo (`pakiety.sciezka`, pole `kursy`).
+- Pakiet roczny: wszystkie kursy płatne przez 365 dni, 499 zł jednorazowo, bez odnawiania, z bezpłatną konsultacją 1 h (`pakiety.rok`, `dni: 365`, `konsultacje: 1`; kolejny zakup przedłuża od końca obecnego).
+- Abonament „wszystkie kursy (EBM i AI)”: 39 zł/mies. (`abonamenty.wszystko`), tylko kartą, odnawiany automatycznie, anulowanie w Customer Portal (Konto → „Zarządzaj abonamentem”) ze skutkiem na koniec opłaconego okresu.
+- Konsultacje: 1 h 399 zł, pakiet 5 × 1 h 1499 zł (`uslugi`); własne, dobrowolne pole 14 dni (`zgodaUsluga`); zużycie odnotowuje właściciel (`tools/konsultacje.cjs`).
+
+Ceny ustalają sesje PRICING i NADZÓR; ten plik tylko je opisuje. Wymogi z regulaminu, które spełnia kod: e-mail przy każdym pobraniu opłaty (`invoice.paid`) i przy nieudanej płatności (`invoice.payment_failed`); przy statusie `past_due` dostęp do 14 dni po terminie; usunięcie konta anuluje abonament od razu; po końcu abonamentu zostają kursy kupione osobno. Stripe nie wystawia faktur (sprzedawca zwolniony z VAT); e-mail mówi o fakturze na żądanie.
 
 W Stripe (Dashboard, raz, przy starcie):
 - **Webhook** na `https://<worker>/api/stripe/webhook`: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed` → sekret `STRIPE_WHSEC`.
@@ -59,7 +67,8 @@ W Stripe (Dashboard, raz, przy starcie):
 
 ```bash
 cp .dev.vars.wzor .dev.vars      # STRIPE_KEY=sk_test_…, SEKRET=dowolny długi tekst, DEV=1 (link logowania wraca w odpowiedzi)
-npm run dev                      # Worker na http://localhost:8787 (strona na localhost sama go znajdzie)
+npm run dev                      # Worker na http://localhost:8787; w trybie DEV localhost jest dozwolonym adresem i kasa testowa działa
+                                 # (strona szuka Workera pod "api" z content/site.json; do testów lokalnych zbuduj ją bez "api")
 node ../tools/serve.js 8751      # strona: http://localhost:8751/kursy/
 node tests/worker.js
 ```
@@ -88,3 +97,13 @@ npx wrangler@4 kv key get --binding DOSTEP --remote "cert:HOEBM-302-26-XXXXXX"  
 npx wrangler@4 kv key put --binding DOSTEP --remote "cert:HOEBM-302-26-XXXXXX" '{…,"wazny":false}'   # unieważnienie: strona pokazuje „Certyfikat unieważniony”
 npx wrangler@4 kv key delete --binding DOSTEP --remote "cert:HOEBM-302-26-XXXXXX"   # usunięcie (sprzeciw): strona pokazuje „Nie ma takiego certyfikatu”
 ```
+
+## Bezpieczeństwo (audyt 14.12.2026)
+
+- Adresy powrotu i CORS tylko z `SITE` (houseofebm.com, www); localhost wyłącznie w trybie DEV. `DEV` jest tylko w `.dev.vars`; na produkcji `npx wrangler secret list` nie może go pokazać.
+- Sesja po zakupie tylko dla zalogowanego kupującego (`metadata.konto`); e-mail wpisany w Stripe niczego nie dowodzi.
+- Link logowania jednorazowy (`ul:<podpis>`), z losowym składnikiem. Wersja sesji `sv:<email>`: wylogowanie wszędzie i usunięcie konta unieważniają wydane sesje.
+- Limit zapytań na IP (`ip:<trasa>:<skrót>`, 1 h): `/api/zaloguj`, `/api/zaloguj/google`, `/api/kup` po 30. W KV tylko skrót adresu.
+- Logi bez adresów e-mail.
+- Nagłówki każdej odpowiedzi: HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`.
+- CI: `KURSY_TRESC_TOKEN` tylko w kroku checkout kursy-tresc; job widzi jedynie `MA_TRESC` (true/false).

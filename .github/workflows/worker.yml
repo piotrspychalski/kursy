@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      TRESC_TOKEN: ${{ secrets.KURSY_TRESC_TOKEN }}
+      MA_TRESC: ${{ secrets.KURSY_TRESC_TOKEN != '' }}   # tylko informacja, czy sekret jest; sam token wyłącznie w kroku checkout
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,11 +24,11 @@ jobs:
       - name: Testy Workera
         run: for f in worker/tests/*.js; do echo "── $f"; node "$f" || exit 1; done
       - name: Treść płatna (prywatne repo kursy-tresc)
-        if: github.event_name != 'pull_request' && env.CF_TOKEN != '' && env.TRESC_TOKEN != ''
+        if: github.event_name != 'pull_request' && env.CF_TOKEN != '' && env.MA_TRESC == 'true'
         uses: actions/checkout@v4
         with: { repository: piotrspychalski/kursy-tresc, token: '${{ secrets.KURSY_TRESC_TOKEN }}', path: kursy-tresc }
       - name: Wdrożenie i pliki płatnych lekcji (KV)
-        if: github.event_name != 'pull_request' && env.CF_TOKEN != '' && env.TRESC_TOKEN != ''
+        if: github.event_name != 'pull_request' && env.CF_TOKEN != '' && env.MA_TRESC == 'true'
         working-directory: worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -3,16 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- CSP: skrypty tylko własne i wbudowane w stronę; GoatCounter (skrypt z naszej domeny albo gc.zgo.at, zliczanie do *.goatcounter.com),
+     Worker kursy-dostep na przyszłość; Stripe otwiera się dopiero w /kursy/. frame-ancestors nie działa w meta, więc go nie ma. -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://gc.zgo.at; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://piotrspychalski.pl https://*.goatcounter.com; connect-src 'self' https://gc.zgo.at https://*.goatcounter.com https://kursy-dostep.kursy-dostep.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self' mailto:">
 <title>House of EBM · Kursy EBM, doradztwo naukowe i granty Horizon Europe i ABM</title>
 <meta name="description" content="House of EBM: kursy on-line z medycyny opartej na faktach (EBM) i metodologii badań, doradztwo naukowe oraz pozyskiwanie grantów badawczych: przygotowanie i złożenie wniosków do Horizon Europe i Agencji Badań Medycznych (ABM). Online EBM courses, research consultancy and grant writing support. Piotr Spychalski, MD, PhD.">
 <link rel="canonical" href="https://houseofebm.com/">
-<link rel="alternate" hreflang="pl" href="https://houseofebm.com/kursy/">
-<link rel="alternate" hreflang="en" href="https://houseofebm.com/courses/">
+<!-- Jedna strona w dwóch językach (przełącznik PL/EN), więc obie wersje i x-default wskazują na ten sam adres -->
+<link rel="alternate" hreflang="pl" href="https://houseofebm.com/">
+<link rel="alternate" hreflang="en" href="https://houseofebm.com/">
+<link rel="alternate" hreflang="x-default" href="https://houseofebm.com/">
 <link rel="icon" type="image/svg+xml" href="%FAVICON%">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://houseofebm.com/">
-<meta property="og:title" content="House of EBM · Science made clear">
+<meta property="og:site_name" content="House of EBM">
+<meta property="og:locale" content="pl_PL">
+<meta property="og:locale:alternate" content="en_GB">
+<meta property="og:title" content="House of EBM · Kursy EBM, doradztwo naukowe i granty Horizon Europe i ABM">
 <meta property="og:description" content="Kursy on-line z pracy naukowej, doradztwo naukowe i wnioski grantowe (Horizon Europe, ABM). Online courses, research consultancy and grant writing support.">
+<meta property="og:image" content="https://houseofebm.com/og-dom.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="House of EBM: kursy EBM, doradztwo naukowe i granty">
+<meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[
  {"@type":["EducationalOrganization","ProfessionalService"],"@id":"https://houseofebm.com/#org","name":"House of EBM","slogan":"Science made clear","url":"https://houseofebm.com/","email":"info@houseofebm.com","telephone":"+48 667 843 555","foundingDate":"2020",
@@ -68,6 +82,8 @@ html[lang="pl"] [lang="en"]:not(html), html[lang="en"] [lang="pl"]:not(html) { d
 .top nav a { color: var(--ink-2); text-decoration: none; white-space: nowrap; }
 .top nav a:hover { color: var(--ink); text-decoration: underline; }
 .jezyk { display: flex; border: 1px solid var(--ink); }
+.menu-btn { display: none; border: 1px solid var(--ink); background: transparent; color: var(--ink); font: 400 18px/1 var(--sans); width: 36px; height: 30px; cursor: pointer; }
+.menu-btn[aria-expanded="true"] { background: var(--ink); color: #fff; }
 .jezyk button { font: 600 12px var(--mono); border: 0; background: transparent; color: var(--ink); padding: 4px 8px; cursor: pointer; }
 html[lang="pl"] .jezyk [data-l="pl"], html[lang="en"] .jezyk [data-l="en"] { background: var(--ink); color: #fff; }
 .soc { display: flex; gap: 10px; }
@@ -172,7 +188,13 @@ footer span.v { font-family: var(--mono); }
   :root { --top: 56px; }
   .top { gap: 12px; padding: 0 14px; }
   .top .brand img { height: 30px; }
-  .top nav .sekcje, .top .soc { display: none; }
+  .top .soc { display: none; }
+  .menu-btn { display: block; order: 2; }
+  .top nav .sekcje { display: none; position: absolute; top: var(--top); left: 0; right: 0; flex-direction: column; background: var(--paper);
+    border-bottom: 2px solid var(--ink); padding: 6px 14px 12px; }
+  .top nav .sekcje.otwarte { display: flex; }
+  .top nav .sekcje a { padding: 11px 0; border-bottom: 1px solid var(--hair); font-size: 16px; }
+  .top nav .sekcje a:last-child { border-bottom: 0; }
   h1 { font-size: 27px; } h2 { font-size: 24px; }
   section { padding-top: 40px; }
   .pytania li { grid-template-columns: 48px 1fr; font-size: 15.5px; gap: 12px; }
@@ -194,7 +216,8 @@ footer span.v { font-family: var(--mono); }
 <header class="top">
   <a class="brand" href="./"><img src="%LOGO%" alt="House of EBM — Science made clear"></a>
   <nav aria-label="Menu">
-    <span class="sekcje">
+    <button type="button" class="menu-btn" aria-expanded="false" aria-controls="menuSekcje" aria-label="Menu"><span aria-hidden="true">☰</span></button>
+    <span class="sekcje" id="menuSekcje">
       <a href="kursy/"><span lang="pl">Kursy on-line</span><span lang="en">Online courses</span></a>
       <a href="#doradztwo"><span lang="pl">Doradztwo</span><span lang="en">Consultancy</span></a>
       <a href="#granty"><span lang="pl">Granty</span><span lang="en">Grants</span></a>
@@ -375,10 +398,17 @@ footer span.v { font-family: var(--mono); }
 </main>
 
 <footer>
-  <span>© 2020–2026 House of EBM · Piotr Spychalski, MD, PhD</span>
+  <span>© 2020–2026 House of EBM · Piotr Spychalski, MD, PhD<br><span class="firma">Praktyka Lekarska lek. Piotr Spychalski · ul. Toruńska 20/12, 80-747 Gdańsk · NIP 5891940048 · REGON 384260841</span></span>
   <span><a href="kursy/">Kursy</a> · <a href="courses/">Courses</a> · <a href="https://piotrspychalski.pl/">piotrspychalski.pl</a> · <a href="prywatnosc/"><span lang="pl">Prywatność</span><span lang="en">Privacy (PL)</span></a> · <a href="regulamin/"><span lang="pl">Regulamin</span><span lang="en">Terms (PL)</span></a> · <span class="v">v%VERSION%</span></span>
 </footer>
 <script>
+(function () {
+  var btn = document.querySelector('.menu-btn'), menu = document.getElementById('menuSekcje');
+  function ustaw(o) { menu.classList.toggle('otwarte', o); btn.setAttribute('aria-expanded', o ? 'true' : 'false'); }
+  btn.addEventListener('click', function () { ustaw(!menu.classList.contains('otwarte')); });
+  menu.addEventListener('click', function (e) { if (e.target.closest('a')) ustaw(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') ustaw(false); });
+})();
 document.querySelectorAll('.jezyk button').forEach(function (b) {
   b.addEventListener('click', function () {
     document.documentElement.lang = b.dataset.l;

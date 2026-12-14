@@ -723,6 +723,48 @@ test('potwierdzenie zakupu z kluczem idempotencji Resend (webhook i powrót z Ch
   assert.equal(m[0].o.headers['Idempotency-Key'], 'potwierdzenie/cs_test_idem');
 });
 
+test('sesje: link logowania działa raz; wylogowanie wszędzie i usunięcie konta unieważniają wydane sesje', async () => {
+  const env = srodowisko();
+  const { d } = await zJson(await zapytanie(env, 'POST', '/api/zaloguj', { email: 'sv@example.com', wroc: SITE + '/kursy/' }));
+  const t = new URL(d.link).searchParams.get('zaloguj');
+  const s1 = (await zJson(await zapytanie(env, 'POST', '/api/zaloguj/link', { t }))).d;
+  assert.ok(s1.sesja);
+  const drugi = await zJson(await zapytanie(env, 'POST', '/api/zaloguj/link', { t }));
+  assert.equal(drugi.status, 401); assert.equal(drugi.d.blad, 'link_niewazny', 'link drugi raz nie działa');
+  const s2 = await zaloguj(env, 'sv@example.com');
+  assert.equal((await zapytanie(env, 'GET', '/api/ja', null, bearer(s1.sesja))).status, 200);
+  assert.equal((await zapytanie(env, 'POST', '/api/wyloguj', {}, bearer(s2.sesja))).status, 200);
+  for (const x of [s1, s2]) assert.equal((await zapytanie(env, 'GET', '/api/ja', null, bearer(x.sesja))).status, 401, 'po wylogowaniu wszędzie');
+  const s3 = await zaloguj(env, 'sv@example.com');
+  assert.equal((await zapytanie(env, 'GET', '/api/ja', null, bearer(s3.sesja))).status, 200, 'nowe logowanie działa');
+  assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(s3.sesja))).status, 200);
+  assert.equal((await zapytanie(env, 'GET', '/api/ja', null, bearer(s3.sesja))).status, 401, 'po usunięciu konta sesja nie działa');
+});
+
+test('limit zapytań na IP: logowanie, Google i kasa (skrót adresu w KV, okno 1 h)', async () => {
+  const env = srodowisko();
+  const ip = { 'CF-Connecting-IP': '203.0.113.7' };
+  for (let i = 0; i < 30; i++) await zapytanie(env, 'POST', '/api/zaloguj', { email: `ip${i}@example.com`, wroc: SITE + '/kursy/' }, ip);
+  const r = await zJson(await zapytanie(env, 'POST', '/api/zaloguj', { email: 'ip99@example.com', wroc: SITE + '/kursy/' }, ip));
+  assert.equal(r.status, 429); assert.equal(r.d.blad, 'za_duzo');
+  assert.equal((await zapytanie(env, 'POST', '/api/zaloguj', { email: 'ip99@example.com', wroc: SITE + '/kursy/' }, { 'CF-Connecting-IP': '203.0.113.8' })).status, 200, 'inny adres bez limitu');
+  assert.ok(![...env.DOSTEP.m.keys()].some(k => k.includes('203.0.113.7')), 'w KV nie ma adresu IP');
+  for (let i = 0; i < 30; i++) await zapytanie(env, 'POST', '/api/kup', { produkt: 'nie:ma', wroc: SITE + '/kursy/', zgoda14: true }, ip);
+  assert.equal((await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true }, ip)).status, 429);
+});
+
+test('nagłówki bezpieczeństwa w każdej odpowiedzi (także błędach i OPTIONS)', async () => {
+  const env = srodowisko();
+  for (const r of [await zapytanie(env, 'GET', '/api/produkty'), await zapytanie(env, 'GET', '/api/ja'), await worker.fetch(new Request('https://kursy-dostep.test/api/kup', { method: 'OPTIONS', headers: { Origin: SITE } }), env)]) {
+    assert.match(r.headers.get('Strict-Transport-Security') || '', /max-age=31536000/);
+    assert.equal(r.headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.equal(r.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
+  }
+  const j = await zapytanie(env, 'GET', '/api/produkty');
+  assert.equal(j.headers.get('Content-Security-Policy'), "default-src 'none'; frame-ancestors 'none'");
+  assert.equal(j.headers.get('Access-Control-Allow-Origin'), SITE, 'CORS bez zmian');
+});
+
 for (const [nazwa, f] of testy) {
   try { await f(); ok++; console.log('  ✓', nazwa); }
   catch (e) { console.error('  ✗', nazwa, '\n   ', e.message); process.exitCode = 1; }

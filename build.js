@@ -142,6 +142,30 @@ const licznik = h => {
   return h.replace('</head>', js + '\n</head>');
 };
 
+// CSP odtwarzacza (GitHub Pages nie ustawia nagłówków, więc <meta>). Skrypty wpisane w stronę dopuszczone skrótem sha256
+// liczonym tu, po wstawieniu katalogu; żadnego 'unsafe-inline' dla skryptów, więc HTML lekcji z Workera nie uruchomi
+// onclick= ani <script>. Dozwolone: Worker (api), Bunny (iframe), logowanie Google (skrypt ładowany po kliknięciu),
+// licznik GoatCountera (wysyłka do <kod>.goatcounter.com), Web3Forms („Zgłoś uwagę”), Google Fonts.
+// Obrazki z każdego https: (podpisane adresy płatnych treści). frame-ancestors nie działa w <meta>.
+const csp = h => {
+  const hasze = [...h.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map(m => `'sha256-${require('crypto').createHash('sha256').update(m[1], 'utf8').digest('base64')}'`);
+  const api = site.api ? new URL(site.api).origin : 'http://localhost:8787';
+  const gc = site.goatcounter ? ` https://${site.goatcounter}.goatcounter.com` : '';
+  const zasady = [
+    "default-src 'self'",
+    `script-src 'self' ${hasze.join(' ')} https://accounts.google.com`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https:",
+    `connect-src 'self' ${api} https://api.web3forms.com https://accounts.google.com${gc}`,
+    'frame-src https://iframe.mediadelivery.net https://accounts.google.com',
+    "object-src 'none'", "base-uri 'self'", "form-action 'self'",
+  ].join('; ');
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${zasady}">\n<meta name="referrer" content="strict-origin-when-cross-origin">`;
+  return must(h, '<meta charset="utf-8">', `<meta charset="utf-8">\n${meta}`, 'meta charset (CSP)');
+};
+
 const app = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js')).sort()
   .map(f => `// ── src/app/${f}\n` + read(`src/app/${f}`)).join('\n');
 let html = read('src/shell.html');
@@ -151,6 +175,7 @@ html = must(html, '%LOGO%', () => b64('assets/logo.svg'), '%LOGO%');
 html = must(html, '%FAVICON%', () => b64('assets/favicon.svg'), '%FAVICON%');
 html = must(html, '%VERSION%', () => require('./package.json').version, '%VERSION%');
 html = licznik(html);
+html = csp(html);
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
 
 // Strony wokół kursów: strona domowa, kursy po angielsku, 404. Wspólne znaczniki: logo, favicon, wersja, lista kursów.

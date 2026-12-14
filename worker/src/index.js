@@ -72,7 +72,8 @@ function cors(env, req) {
     ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' }
     : {};
 }
-const json = (dane, status = 200, nagl = {}) => new Response(JSON.stringify(dane), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...nagl } });
+// JSON API: bez ładowania czegokolwiek i bez osadzania w ramce (CORS i przekierowania Stripe idą osobnymi nagłówkami / w treści)
+const json = (dane, status = 200, nagl = {}) => new Response(JSON.stringify(dane), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", ...nagl } });
 class Blad extends Error { constructor(status, kod) { super(kod); this.status = status; this.kod = kod; } }
 
 // Adres powrotu: tylko na dozwolone strony (np. https://houseofebm.com/kursy/)
@@ -226,7 +227,7 @@ async function przyznaj(env, sesja) {
   // Konsultacja dołączona do pakietu treści to bezpłatny dodatek (nie część ceny), więc bez pola 14 dni dla usługi
   if (p.rodzaj !== 'usluga') rek.zakupy[sesja.id].gratis = !!p.konsultacje;
   await zapisz(env, email, rek);
-  try { await potwierdzenieZakupu(env, email, rek.zakupy[sesja.id], sesja.id); } catch (e) { console.error('potwierdzenie', email, e.message); }
+  try { await potwierdzenieZakupu(env, email, rek.zakupy[sesja.id], sesja.id); } catch (e) { console.error('potwierdzenie', e.message); }
   return { email, przyznano: true, nowy: true };
 }
 
@@ -288,7 +289,7 @@ export function trescOdstapienia(env, z) {
 }
 async function potwierdzenieOdstapienia(env, email, id, z) {
   const m = trescOdstapienia(env, z), klucz = await kluczResend(env);
-  if (!klucz) { console.log('odstąpienie (brak klucza Resend):', email, id); return; }
+  if (!klucz) { console.log('odstąpienie (brak klucza Resend):', id); return; }
   await mail(env, klucz, email, m.subject, m.text);
   await mail(env, klucz, 'info@houseofebm.com', `Odstąpienie od umowy: ${email}`,
     `${email} odstąpił(a) od umowy: ${z.nazwa}, ${zlote(z.kwota, z.waluta)}.\nZakup w Stripe: ${id}\nZwróć pieniądze w Stripe (Płatności → ta płatność → Zwrot) najpóźniej w ciągu 14 dni.`);
@@ -296,7 +297,7 @@ async function potwierdzenieOdstapienia(env, email, id, z) {
 async function potwierdzenieZakupu(env, email, z, id) {
   const m = trescPotwierdzenia(env, z);
   const klucz = await kluczResend(env);
-  if (!klucz) { console.log('potwierdzenie zakupu (brak klucza Resend):', email, m.subject); return; }
+  if (!klucz) { console.log('potwierdzenie zakupu (brak klucza Resend):', m.subject); return; }
   await mail(env, klucz, email, m.subject, m.text, null, m.zalaczniki, id ? `potwierdzenie/${id}` : null);
 }
 // Klucz Resend: sekret Workera RESEND_KEY (tekst, też .dev.vars) albo powiązanie RESEND z Cloudflare Secrets Store (.get())
@@ -350,7 +351,7 @@ async function zdarzenieFaktury(env, typ, inv) {
   const rek = await wczytaj(env, email);
   const nazwa = (rek.abonament && produkt(rek.abonament.produkt) || {}).nazwa || 'House of EBM';
   const m = trescFaktury(env, typ, inv, nazwa), klucz = await kluczResend(env);
-  if (!klucz) console.log('e-mail abonamentu (brak klucza Resend):', email, m.subject);
+  if (!klucz) console.log('e-mail abonamentu (brak klucza Resend):', m.subject);
   else await mail(env, klucz, email, m.subject, m.text);
   await env.DOSTEP.put(znacznik, '1', { expirationTtl: 90 * DZIEN });
 }
@@ -394,7 +395,7 @@ export async function sprawdzGoogle(env, jwt, pobierzKlucz = kluczGoogle) {
 // ── e-mail z linkiem (Resend)
 async function wyslijLink(env, email, link) {
   const klucz = await kluczResend(env);
-  if (!klucz) { console.log('link logowania (brak klucza Resend):', email, link); return; }
+  if (!klucz) { console.log('link logowania (brak klucza Resend)'); return; }
   await mail(env, klucz, email, 'Logowanie do kursów House of EBM',
     `Kliknij, żeby się zalogować do kursów House of EBM:\n\n${link}\n\nLink działa przez 20 minut. Jeśli to nie Ty prosisz o logowanie, zignoruj tę wiadomość.\n\nHouse of EBM · info@houseofebm.com`,
     `<p>Kliknij, żeby się zalogować do kursów House of EBM:</p><p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#1B5996;color:#fff;text-decoration:none;border-radius:4px">Zaloguj się</a></p><p style="color:#666;font-size:13px">Link działa przez 20 minut. Jeśli to nie Ty prosisz o logowanie, zignoruj tę wiadomość.</p><p style="color:#666;font-size:13px">House of EBM · info@houseofebm.com</p>`);
@@ -439,11 +440,24 @@ async function wydajPlik(env, klucz, url) {
   return new Response(cialo, { headers: nagl });
 }
 
+// Wersja sesji (sv:<email>, osobny klucz, zostaje po usunięciu konta): token niesie wersję z chwili logowania;
+// wylogowanie wszędzie i usunięcie konta podbijają wersję, więc wszystkie wcześniej wydane sesje przestają działać.
+const wersjaSesji = async (env, email) => +(await env.DOSTEP.get('sv:' + email)) || 0;
+async function uniewaznijSesje(env, email) { await env.DOSTEP.put('sv:' + email, String((await wersjaSesji(env, email)) + 1)); }
 async function zalogowany(env, req) {
   const m = /^Bearer (.+)$/.exec(req.headers.get('Authorization') || '');
   const d = m && await sprawdzToken(env, m[1], 'sesja');
-  if (!d) throw new Blad(401, 'niezalogowany');
+  if (!d || (d.v || 0) !== await wersjaSesji(env, d.e)) throw new Blad(401, 'niezalogowany');
   return d.e;
+}
+// Limit zapytań na adres IP (CF-Connecting-IP; w KV tylko skrót adresu, okno 1 h). Bez nagłówka (testy, wrangler dev) bez limitu.
+async function limitIP(env, req, nazwa, max) {
+  const ip = req.headers.get('CF-Connecting-IP');
+  if (!ip) return;
+  const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode((env.SEKRET || '') + ip)))].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
+  const k = `ip:${nazwa}:${h}`, ile = +(await env.DOSTEP.get(k)) || 0;
+  if (ile >= max) throw new Blad(429, 'za_duzo');
+  await env.DOSTEP.put(k, String(ile + 1), { expirationTtl: 3600 });
 }
 // Każde logowanie zapisuje k:<email> (metadane: u = założone, o = ostatnie logowanie), żeby konto było widać w /admin/.
 // Osobny klucz, nie u:<email> — logowanie nie może nadpisać zakupu zapisanego chwilę wcześniej. Błąd zapisu nie blokuje logowania.
@@ -453,7 +467,7 @@ async function sesja(env, email) {
     const k = await env.DOSTEP.getWithMetadata('k:' + email);
     await env.DOSTEP.put('k:' + email, '', { metadata: { u: (k.metadata && k.metadata.u) || (rek.konto && rek.konto.utworzone) || t, o: t } });
   } catch (e) { console.error('konto', e && e.message); }
-  return { sesja: await podpisz(env, { t: 'sesja', e: email, x: teraz() + SESJA_S }), ...podsumowanie(email, rek) };
+  return { sesja: await podpisz(env, { t: 'sesja', e: email, x: teraz() + SESJA_S, v: await wersjaSesji(env, email) }), ...podsumowanie(email, rek) };
 }
 const cialo = async req => { try { return await req.json(); } catch (e) { throw new Blad(400, 'zly_json'); } };
 
@@ -501,24 +515,30 @@ async function obsluz(req, env) {
   }
 
   if (s === '/api/zaloguj' && M === 'POST') {
+    await limitIP(env, req, 'zaloguj', 30);
     const b = await cialo(req), email = normEmail(b.email), wroc = adresPowrotu(env, b.wroc);
     if (!okEmail(email)) throw new Blad(400, 'zly_email');
     wymagajRegulaminu(env, b);
     const lim = 'lim:' + email, ile = +(await env.DOSTEP.get(lim)) || 0;
     if (ile >= LINKOW_NA_GODZ) throw new Blad(429, 'za_duzo');
     await env.DOSTEP.put(lim, String(ile + 1), { expirationTtl: 3600 });
-    const t = await podpisz(env, { t: 'link', e: email, x: teraz() + LINK_S, z: zgodyZ(b.zgody), r: b.regulamin });
+    const t = await podpisz(env, { t: 'link', e: email, x: teraz() + LINK_S, n: crypto.randomUUID().slice(0, 8), z: zgodyZ(b.zgody), r: b.regulamin });
     const link = `${wroc}?zaloguj=${encodeURIComponent(t)}${b.hash && /^#\/[\w\-/]*$/.test(b.hash) ? b.hash : ''}`;
     await wyslijLink(env, email, link);
     return json(env.DEV === '1' ? { ok: true, link } : { ok: true });
   }
   if (s === '/api/zaloguj/link' && M === 'POST') {
-    const d = await sprawdzToken(env, (await cialo(req)).t, 'link');
+    const t = String((await cialo(req)).t || ''), d = await sprawdzToken(env, t, 'link');
     if (!d) throw new Blad(401, 'link_niewazny');
+    // Link działa raz: zapamiętujemy podpis do końca ważności linku
+    const uzyty = 'ul:' + t.split('.').pop();
+    if (await env.DOSTEP.get(uzyty)) throw new Blad(401, 'link_niewazny');
+    await env.DOSTEP.put(uzyty, '1', { expirationTtl: LINK_S + 120 });
     await zapiszZgody(env, d.e, d.z, 'link', d.r);
     return json(await sesja(env, d.e));
   }
   if (s === '/api/zaloguj/google' && M === 'POST') {
+    await limitIP(env, req, 'google', 30);
     const b = await cialo(req);
     wymagajRegulaminu(env, b);
     const email = await sprawdzGoogle(env, b.credential);
@@ -540,6 +560,7 @@ async function obsluz(req, env) {
   }
 
   if (s === '/api/kup' && M === 'POST') {
+    await limitIP(env, req, 'kup', 30);
     const b = await cialo(req), p = produkt(b.produkt), wroc = adresPowrotu(env, b.wroc);
     if (kasaZamknieta) throw new Blad(503, 'sprzedaz_wkrotce');
     if (!p) throw new Blad(400, 'zly_produkt');
@@ -594,8 +615,8 @@ async function obsluz(req, env) {
       let wroc = null;
       try { const u = new URL(ses.success_url || ''); wroc = adresPowrotu(env, u.origin + u.pathname); } catch (e) { wroc = null; }
       if (wroc) {
-        const t = await podpisz(env, { t: 'link', e: email, x: teraz() + LINK_S, r: md.regulamin || undefined });
-        try { await wyslijLink(env, email, `${wroc}?zaloguj=${encodeURIComponent(t)}`); } catch (e) { console.error('link po zakupie', email, e.message); }
+        const t = await podpisz(env, { t: 'link', e: email, x: teraz() + LINK_S, n: crypto.randomUUID().slice(0, 8), r: md.regulamin || undefined });
+        try { await wyslijLink(env, email, `${wroc}?zaloguj=${encodeURIComponent(t)}`); } catch (e) { console.error('link po zakupie', e.message); }
       }
     }
     return json({ ok: true, zaloguj: true });
@@ -619,8 +640,13 @@ async function obsluz(req, env) {
     z.odstapiono = teraz();
     rek.konsultacje.kupione -= z.konsultacje;
     await zapisz(env, email, rek);
-    try { await potwierdzenieOdstapienia(env, email, id, z); } catch (e) { console.error('odstąpienie', email, e.message); }
+    try { await potwierdzenieOdstapienia(env, email, id, z); } catch (e) { console.error('odstąpienie', e.message); }
     return json(podsumowanie(email, rek));
+  }
+  if (s === '/api/wyloguj' && M === 'POST') {
+    // Wylogowanie na wszystkich urządzeniach: podbicie wersji sesji
+    await uniewaznijSesje(env, await zalogowany(env, req));
+    return json({ ok: true });
   }
   if (s === '/api/konto/usun' && M === 'POST') {
     // Usunięcie konta: najpierw anulowanie abonamentu w Stripe (bez dalszych opłat), potem dane dostępu
@@ -631,6 +657,7 @@ async function obsluz(req, env) {
     if (a && a.id) await env.DOSTEP.delete('sub:' + a.id);
     await usunDaneKursanta(env, email, rek); // postęp nauki; wydane certyfikaty zostają (Polityka 3.4)
     for (const k of ['u:', 'k:', 'g:']) await env.DOSTEP.delete(k + email);
+    await uniewaznijSesje(env, email);
     return json({ ok: true });
   }
 
@@ -644,20 +671,24 @@ async function obsluz(req, env) {
   if (adm) return adm;
   const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep,
     adresWeryfikacji: (e, nr) => `${e.ADRES_CERTYFIKATU || 'https://houseofebm.com/certyfikat/'}?nr=${nr}`,
-    wyslij: async (e, do_, temat, tekst) => { const k = await kluczResend(e); if (!k) { console.log('certyfikat (brak klucza Resend):', do_, temat); return; } await mail(e, k, do_, temat, tekst); } });
+    wyslij: async (e, do_, temat, tekst) => { const k = await kluczResend(e); if (!k) { console.log('certyfikat (brak klucza Resend):', temat); return; } await mail(e, k, do_, temat, tekst); } });
   if (cert) return cert;
   const mp = /^\/api\/plik\/([a-z0-9-]+\/(?:img|pliki)\/[^/]+)$/.exec(s);
   if (mp && M === 'GET') return wydajPlik(env, decodeURIComponent(mp[1]), url);
   throw new Blad(404, 'brak');
 }
 
+// Nagłówki bezpieczeństwa każdej odpowiedzi (HTTPS na stałe, bez zgadywania typu, bez adresu strony w Referer)
+const BEZPIECZNE = { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' };
+
 export default {
   async fetch(req, env) {
-    const c = cors(env, req);
+    const c = { ...cors(env, req), ...BEZPIECZNE };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: c });
     try {
-      const r = await obsluz(req, env);
-      for (const [k, v] of Object.entries(c)) r.headers.set(k, v);
+      let r = await obsluz(req, env);
+      try { for (const [k, v] of Object.entries(c)) r.headers.set(k, v); }
+      catch (e) { r = new Response(r.body, r); for (const [k, v] of Object.entries(c)) r.headers.set(k, v); } // odpowiedź z niezmiennymi nagłówkami
       return r;
     } catch (e) {
       if (!(e instanceof Blad)) console.error(e);
