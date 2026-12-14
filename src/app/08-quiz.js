@@ -8,7 +8,8 @@ function quiz(k, l, el) {
   const naSerwerze = !pytania.every(q => q.choices.every(c => 'ok' in c));
   const zalogowany = () => typeof KONTO !== 'undefined' && KONTO.stan && KONTO.stan() && KONTO.stan().sesja;
   const adres = () => `/api/quiz/${encodeURIComponent(k.slug)}/${encodeURIComponent(l.id)}`;
-  const ODBLOKUJ = 'Możesz poprosić o odblokowanie (3 nowe próby): napisz na info@houseofebm.com. Pierwsze odblokowanie przysługuje zawsze (<a href="../regulamin/#certyfikat">Regulamin, § 8</a>).';
+  const ODBLOKUJ = t('Możesz poprosić o odblokowanie (3 nowe próby): napisz na info@houseofebm.com. Pierwsze odblokowanie przysługuje zawsze (<a href="../regulamin/#certyfikat">Regulamin, § 8</a>).',
+    'You can ask for it to be unlocked (3 new attempts): write to info@houseofebm.com. The first unlock is always granted (<a href="../regulamin/#certyfikat">Terms, § 8</a>).');
   // Licznik prób: d = {proby, limit, zostalo, zaliczony, zablokowany} z GET/POST /api/quiz
   const pokazProby = d => {
     const p = $('#proby', el), s = $('#sprawdz', el);
@@ -18,39 +19,41 @@ function quiz(k, l, el) {
       // Kurs otwarty (EBM 001, AI 001): certyfikat tylko przy płatnym dostępie, więc bez obietnicy certyfikatu za samo konto
       const otwarty = !(KATALOG.kursy.find(x => x.slug === k.slug) || {}).dostep;
       p.innerHTML = otwarty
-        ? 'Bez logowania wynik pokazuje tylko liczbę poprawnych odpowiedzi i zostaje w tej przeglądarce. <button type="button" class="link">Zaloguj się</button>, żeby zdawać na konto: zobaczysz, które odpowiedzi są błędne, a wynik zapisze się na każdym urządzeniu.'
-        : 'Wynik bez logowania nie liczy się do certyfikatu i pokazuje tylko liczbę poprawnych odpowiedzi. <button type="button" class="link">Zaloguj się</button>, żeby zdawać na konto: zobaczysz, które odpowiedzi są błędne, a do zaliczenia masz 3 próby.';
+        ? t('Bez logowania wynik pokazuje tylko liczbę poprawnych odpowiedzi i zostaje w tej przeglądarce. <button type="button" class="link">Zaloguj się</button>, żeby zdawać na konto: zobaczysz, które odpowiedzi są błędne, a wynik zapisze się na każdym urządzeniu.',
+          'Without signing in, the result only shows the number of correct answers and stays in this browser. <button type="button" class="link">Sign in</button> to take the quiz on your account: you will see which answers are wrong, and the result is saved on every device.')
+        : t('Wynik bez logowania nie liczy się do certyfikatu i pokazuje tylko liczbę poprawnych odpowiedzi. <button type="button" class="link">Zaloguj się</button>, żeby zdawać na konto: zobaczysz, które odpowiedzi są błędne, a do zaliczenia masz 3 próby.',
+          'Without signing in, the result does not count towards the certificate and only shows the number of correct answers. <button type="button" class="link">Sign in</button> to take the quiz on your account: you will see which answers are wrong, and you have 3 attempts to pass.');
       const z = $('button', p);
-      if (typeof KONTO !== 'undefined' && KONTO.otworz) z.addEventListener('click', () => KONTO.otworz()); else z.replaceWith('Zaloguj się');
+      if (typeof KONTO !== 'undefined' && KONTO.otworz) z.addEventListener('click', () => KONTO.otworz()); else z.replaceWith(t('Zaloguj się', 'Sign in'));
     } else if (!d) { p.textContent = ''; return; }
-    else if (d.zaliczony) p.textContent = 'Quiz zaliczony. Kolejne próby nie zmniejszają limitu i nie obniżą wyniku.';
+    else if (d.zaliczony) p.textContent = t('Quiz zaliczony. Kolejne próby nie zmniejszają limitu i nie obniżą wyniku.', 'Quiz passed. Further attempts do not use up the limit and will not lower your result.');
     else if (d.zablokowany) {
-      p.innerHTML = `Wykorzystane ${Number(d.proby)} z ${Number(d.limit)} prób. Quiz jest zablokowany. ${ODBLOKUJ}`;
+      p.innerHTML = t(`Wykorzystane ${Number(d.proby)} z ${Number(d.limit)} prób. Quiz jest zablokowany. ${ODBLOKUJ}`, `${Number(d.proby)} of ${Number(d.limit)} attempts used. The quiz is locked. ${ODBLOKUJ}`);
       p.classList.add('brakuje');
-      if (s) { s.disabled = true; s.textContent = 'Quiz zablokowany'; }
+      if (s) { s.disabled = true; s.textContent = t('Quiz zablokowany', 'Quiz locked'); }
       $$('input', el).forEach(x => { x.disabled = true; });
     } else if (d.zostalo === 1) {
-      p.textContent = `Została ostatnia próba z ${d.limit}. Sprawdź odpowiedzi przed wysłaniem: po nieudanej próbie quiz się zablokuje i odblokować go może tylko House of EBM.`;
+      p.textContent = t(`Została ostatnia próba z ${d.limit}. Sprawdź odpowiedzi przed wysłaniem: po nieudanej próbie quiz się zablokuje i odblokować go może tylko House of EBM.`, `This is your last attempt of ${d.limit}. Check your answers before submitting: if it fails, the quiz will be locked and only House of EBM can unlock it.`);
       p.classList.add('brakuje');
-      if (s && !s.classList.contains('jasny')) s.textContent = 'Sprawdź odpowiedzi (ostatnia próba)';
-    } else p.textContent = `Do zaliczenia quizu masz ${d.limit} próby na koncie. Zostały: ${d.zostalo}.`;
+      if (s && !s.classList.contains('jasny')) s.textContent = t('Sprawdź odpowiedzi (ostatnia próba)', 'Check answers (last attempt)');
+    } else p.textContent = t(`Do zaliczenia quizu masz ${d.limit} próby na koncie. Zostały: ${d.zostalo}.`, `You have ${d.limit} attempts on your account to pass the quiz. Remaining: ${d.zostalo}.`);
     p.hidden = !p.textContent;
     // Na koncie liczy się wynik z serwera, nie z przeglądarki (np. z ćwiczenia bez logowania)
     const nb = $('#najlepszy', el);
-    if (nb && d) { nb.textContent = d.najlepszy != null ? `Twój najlepszy wynik na koncie: ${d.najlepszy} z ${pytania.length}` : ''; nb.hidden = !nb.textContent; }
+    if (nb && d) { nb.textContent = d.najlepszy != null ? t(`Twój najlepszy wynik na koncie: ${d.najlepszy} z ${pytania.length}`, `Your best result on your account: ${d.najlepszy} of ${pytania.length}`) : ''; nb.hidden = !nb.textContent; }
   };
   const rysuj = () => {
     const nb = najlepszy();
-    el.innerHTML = `<p class="meta" id="najlepszy"${nb != null && !(naSerwerze && zalogowany()) ? '' : ' hidden'}>${nb != null ? `Twój najlepszy wynik: ${nb} z ${pytania.length}` : ''}</p>` +
+    el.innerHTML = `<p class="meta" id="najlepszy"${nb != null && !(naSerwerze && zalogowany()) ? '' : ' hidden'}>${nb != null ? t(`Twój najlepszy wynik: ${nb} z ${pytania.length}`, `Your best result: ${nb} of ${pytania.length}`) : ''}</p>` +
       (naSerwerze ? '<p class="meta proby" id="proby" role="status" hidden></p>' : '') +
       pytania.map((q, qi) => `<fieldset class="pyt" id="pyt${qi}">
-      <legend class="sr">Pytanie ${qi + 1}</legend>
+      <legend class="sr">${t('Pytanie', 'Question')} ${qi + 1}</legend>
       <div class="tr">${/^<p>/.test(q.prompt) ? q.prompt.replace(/^<p>/, `<p>${qi + 1}. `) : `${qi + 1}. ${q.prompt}`}</div>
-      <p class="wsk">${q.multi ? 'Zaznacz wszystkie poprawne odpowiedzi.' : 'Zaznacz jedną odpowiedź.'}</p>
+      <p class="wsk">${q.multi ? t('Zaznacz wszystkie poprawne odpowiedzi.', 'Select all correct answers.') : t('Zaznacz jedną odpowiedź.', 'Select one answer.')}</p>
       ${q.choices.map((c, ci) => `<label class="odp"><input type="${q.multi ? 'checkbox' : 'radio'}" name="q${qi}" value="${ci}"><span>${c.text}</span><span class="ozn"></span></label>`).join('')}
       <div class="dlaczego" hidden>${q.why || ''}</div>
     </fieldset>`).join('') +
-      `<p class="wynik" id="wynik" hidden></p><p class="brakuje" id="brakuje" role="alert" hidden></p><button class="btn" id="sprawdz" type="button">Sprawdź odpowiedzi</button>`;
+      `<p class="wynik" id="wynik" hidden></p><p class="brakuje" id="brakuje" role="alert" hidden></p><button class="btn" id="sprawdz" type="button">${t('Sprawdź odpowiedzi', 'Check answers')}</button>`;
     $('#sprawdz', el).addEventListener('click', sprawdz);
     if (!naSerwerze || typeof KONTO === 'undefined' || !KONTO.api) return;
     if (!zalogowany()) return pokazProby(null);
@@ -63,7 +66,7 @@ function quiz(k, l, el) {
     $$('.pyt', el).forEach((f, qi) => f.classList.toggle('pusta', puste.includes(qi)));
     const b = $('#brakuje', el);
     if (puste.length) {
-      b.textContent = `Odpowiedz na wszystkie pytania. Bez odpowiedzi: ${puste.map(i => i + 1).join(', ')}.`;
+      b.textContent = t(`Odpowiedz na wszystkie pytania. Bez odpowiedzi: ${puste.map(i => i + 1).join(', ')}.`, `Answer all questions. Unanswered: ${puste.map(i => i + 1).join(', ')}.`);
       b.hidden = false;
       $(`#pyt${puste[0]} input`, el).focus();
       return;
@@ -89,8 +92,8 @@ function quiz(k, l, el) {
       const wiersz = p.closest('.odp'), poprawna = poprawne[ci];
       p.disabled = true;
       if (poprawna !== p.checked) ok = false;
-      if (poprawna) { wiersz.classList.add('dobrze'); $('.ozn', wiersz).textContent = p.checked ? '✓ poprawna' : 'poprawna'; }
-      else if (p.checked) { wiersz.classList.add('zle'); $('.ozn', wiersz).textContent = '✗ błędna'; }
+      if (poprawna) { wiersz.classList.add('dobrze'); $('.ozn', wiersz).textContent = p.checked ? t('✓ poprawna', '✓ correct') : t('poprawna', 'correct'); }
+      else if (p.checked) { wiersz.classList.add('zle'); $('.ozn', wiersz).textContent = t('✗ błędna', '✗ wrong'); }
     });
     return ok;
   };
@@ -98,16 +101,16 @@ function quiz(k, l, el) {
   // odpowiedzi i wyjaśnienia dopiero po zaliczeniu; wynik zapisuje serwer. Bez logowania: tylko wynik ogólny.
   const sprawdzNaSerwerze = async odp => {
     const s = $('#sprawdz', el), b = $('#brakuje', el), wejscia = $$('input', el);
-    if (typeof KONTO === 'undefined' || !KONTO.api) { b.textContent = 'Zaloguj się, żeby sprawdzić odpowiedzi.'; b.hidden = false; return; }
-    s.disabled = true; s.textContent = 'Sprawdzam…'; wejscia.forEach(p => { p.disabled = true; });
+    if (typeof KONTO === 'undefined' || !KONTO.api) { b.textContent = t('Zaloguj się, żeby sprawdzić odpowiedzi.', 'Sign in to check your answers.'); b.hidden = false; return; }
+    s.disabled = true; s.textContent = t('Sprawdzam…', 'Checking…'); wejscia.forEach(p => { p.disabled = true; });
     const { status, d } = await KONTO.api('POST', adres(), { odp });
     if (status !== 200) {
-      s.disabled = false; s.textContent = 'Sprawdź odpowiedzi'; wejscia.forEach(p => { p.disabled = false; });
-      b.textContent = status === 401 ? 'Sesja wygasła. Zaloguj się ponownie, żeby sprawdzić odpowiedzi.'
-        : status === 400 ? 'Quiz się zmienił. Odśwież stronę i odpowiedz jeszcze raz.'
-        : status === 429 ? 'Za dużo prób bez logowania. Zaloguj się albo spróbuj za godzinę.'
-        : d && d.blad === 'limit_prob' ? 'Wykorzystane wszystkie próby. Quiz jest zablokowany.'
-        : 'Nie udało się sprawdzić odpowiedzi. Spróbuj ponownie za chwilę.';
+      s.disabled = false; s.textContent = t('Sprawdź odpowiedzi', 'Check answers'); wejscia.forEach(p => { p.disabled = false; });
+      b.textContent = status === 401 ? t('Sesja wygasła. Zaloguj się ponownie, żeby sprawdzić odpowiedzi.', 'Your session has expired. Sign in again to check your answers.')
+        : status === 400 ? t('Quiz się zmienił. Odśwież stronę i odpowiedz jeszcze raz.', 'The quiz has changed. Reload the page and answer again.')
+        : status === 429 ? t('Za dużo prób bez logowania. Zaloguj się albo spróbuj za godzinę.', 'Too many attempts without signing in. Sign in or try again in an hour.')
+        : d && d.blad === 'limit_prob' ? t('Wykorzystane wszystkie próby. Quiz jest zablokowany.', 'All attempts used. The quiz is locked.')
+        : t('Nie udało się sprawdzić odpowiedzi. Spróbuj ponownie za chwilę.', 'Could not check your answers. Try again in a moment.');
       b.hidden = false;
       if (d && d.blad === 'limit_prob') pokazProby({ proby: 3, limit: 3, zablokowany: true });
       return;
@@ -118,24 +121,24 @@ function quiz(k, l, el) {
       const f = $(`#pyt${qi}`, el);
       if (d.poprawne) oznacz(qi, q.choices.map((c, ci) => d.poprawne[qi].includes(ci)));
       else if (!d.wyniki) return; // bez logowania: tylko wynik ogólny
-      else if (d.wyniki[qi]) $$(`input[name="q${qi}"]`, el).forEach(p => { if (p.checked) { p.closest('.odp').classList.add('dobrze'); $('.ozn', p.closest('.odp')).textContent = '✓ poprawna'; } });
-      else { f.classList.add('pusta'); $('.wsk', f).textContent = 'Błędna odpowiedź. Poprawne odpowiedzi i wyjaśnienia zobaczysz po zaliczeniu quizu.'; }
+      else if (d.wyniki[qi]) $$(`input[name="q${qi}"]`, el).forEach(p => { if (p.checked) { p.closest('.odp').classList.add('dobrze'); $('.ozn', p.closest('.odp')).textContent = t('✓ poprawna', '✓ correct'); } });
+      else { f.classList.add('pusta'); $('.wsk', f).textContent = t('Błędna odpowiedź. Poprawne odpowiedzi i wyjaśnienia zobaczysz po zaliczeniu quizu.', 'Wrong answer. You will see the correct answers and explanations after passing the quiz.'); }
       const why = (d.why && d.why[qi]) || q.why;
       if (d.poprawne && why) { const w = $('.dlaczego', f); w.innerHTML = why; w.hidden = false; }
     });
     Postep.quiz(k.slug, l.id, d.dobrze, odp);
-    koniec(d.dobrze, przed, d.zaliczony ? '' : ` · do zaliczenia: co najmniej ${Math.ceil(d.prog * d.z - 1e-9)} z ${d.z}`);
+    koniec(d.dobrze, przed, d.zaliczony ? '' : t(` · do zaliczenia: co najmniej ${Math.ceil(d.prog * d.z - 1e-9)} z ${d.z}`, ` · to pass: at least ${Math.ceil(d.prog * d.z - 1e-9)} of ${d.z}`));
     if (d.zapisano) pokazProby(d);
-    else if (d.zaliczony) $('#wynik', el).textContent += ' · zaloguj się, żeby zaliczyć quiz na koncie';
+    else if (d.zaliczony) $('#wynik', el).textContent += t(' · zaloguj się, żeby zaliczyć quiz na koncie', ' · sign in to pass the quiz on your account');
   };
   const koniec = (dobrze, przed, dopisek = '') => {
     Postep.ukoncz(k.slug, l.id);
     odswiezZnaki(k, l);
     const wynik = $('#wynik', el);
     wynik.hidden = false;
-    wynik.textContent = `Wynik: ${dobrze} z ${pytania.length}` + (przed != null && przed > dobrze ? ` · najlepszy: ${przed} z ${pytania.length}` : '') + dopisek;
+    wynik.textContent = t(`Wynik: ${dobrze} z ${pytania.length}`, `Score: ${dobrze} of ${pytania.length}`) + (przed != null && przed > dobrze ? t(` · najlepszy: ${przed} z ${pytania.length}`, ` · best: ${przed} of ${pytania.length}`) : '') + dopisek;
     const s = $('#sprawdz', el);
-    s.textContent = 'Spróbuj jeszcze raz';
+    s.textContent = t('Spróbuj jeszcze raz', 'Try again');
     s.classList.add('jasny');
     s.removeEventListener('click', sprawdz);
     s.addEventListener('click', () => { rysuj(); el.scrollIntoView({ block: 'start' }); });

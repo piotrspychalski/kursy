@@ -5,7 +5,13 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const dwa = n => String(n).padStart(2, '0');
 const czas = s => { s = Math.floor(s || 0); if (!s) return ''; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${dwa(m)}:${dwa(x)}` : `${m}:${dwa(x)}`; };
 const czasSlownie = min => min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
-const TYP = { video: 'wideo', text: 'tekst', quiz: 'quiz' };
+// Język interfejsu: kurs z "lang": "en" (course.json) dostaje angielskie napisy odtwarzacza. t('po polsku', 'in English').
+// Konto, zakup, certyfikat, uwagi i recenzje są na razie tylko po polsku.
+let JEZYK = 'pl';
+const t = (pl, en) => (JEZYK === 'en' && en != null ? en : pl);
+function ustawJezyk(lang) { JEZYK = lang === 'en' ? 'en' : 'pl'; document.documentElement.lang = JEZYK; }
+const TYP = { video: ['wideo', 'video'], text: ['tekst', 'text'], quiz: ['quiz', 'quiz'] };
+const typLekcji = typ => (TYP[typ] ? t(...TYP[typ]) : typ);
 // Dostęp do kursu z katalogu (build.js ← worker/produkty.json): '' otwarty, 'logowanie' bezpłatny po zalogowaniu, 'platny' po zakupie
 const dostepKursu = slug => { const x = KATALOG.kursy.find(k => k.slug === slug) || {}; return x.dostep || (x.platny ? 'platny' : ''); };
 const kwota = (gr, waluta) => `${(gr / 100).toLocaleString('pl-PL', { minimumFractionDigits: gr % 100 ? 2 : 0, maximumFractionDigits: 2 })} ${!waluta || waluta === 'pln' ? 'zł' : String(waluta).toUpperCase()}`;
@@ -13,11 +19,11 @@ const kwota = (gr, waluta) => `${(gr / 100).toLocaleString('pl-PL', { minimumFra
 const kursBazowy = slug => (KATALOG.wersje || {})[slug] || slug;
 function etykietaDostepu(slug) {
   const d = dostepKursu(slug), p = (KATALOG.produkty || {})[kursBazowy(slug)];
-  return d === 'logowanie' ? 'bezpłatny po zalogowaniu' : d === 'platny' ? (p && p.cena ? kwota(p.cena, p.waluta) : 'płatny') : 'bezpłatny';
+  return d === 'logowanie' ? t('bezpłatny po zalogowaniu', 'free with an account') : d === 'platny' ? (p && p.cena ? kwota(p.cena, p.waluta) : t('płatny', 'paid')) : t('bezpłatny', 'free');
 }
 const rozmiar = b => b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
-const lekcjiSlownie = n => `${n} ${n === 1 ? 'lekcja' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'lekcje' : 'lekcji'}`;
-const rozdzialowSlownie = n => `${n} ${n === 1 ? 'rozdział' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'rozdziały' : 'rozdziałów'}`;
+const lekcjiSlownie = n => JEZYK === 'en' ? `${n} lesson${n === 1 ? '' : 's'}` : `${n} ${n === 1 ? 'lekcja' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'lekcje' : 'lekcji'}`;
+const rozdzialowSlownie = n => JEZYK === 'en' ? `${n} chapter${n === 1 ? '' : 's'}` : `${n} ${n === 1 ? 'rozdział' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'rozdziały' : 'rozdziałów'}`;
 
 // Zapis kursu: { done: [id…], last: id, quiz: {id: najlepszy wynik}, pos: {id: sekunda filmu} }
 const Postep = {

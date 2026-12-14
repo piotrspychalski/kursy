@@ -17,27 +17,28 @@ function arkusz() {
 }
 let zamknijArkusz = () => document.body.classList.remove('arkusz');
 
-const SKROTY = [
-  ['Shift + N', 'następna lekcja (zalicza bieżącą, jeśli jest tekstowa)'],
-  ['Shift + P', 'poprzednia lekcja'],
-  ['→ / ←', 'w lekcji z filmem: 5 s do przodu / do tyłu; w pozostałych: następna / poprzednia lekcja'],
-  ['L / J', '10 s do przodu / do tyłu'],
-  ['Spacja lub K', 'odtwarzanie / pauza'],
-  ['> / <', 'szybciej / wolniej (0,75–2×, zapamiętywane)'],
-  ['F', 'pełny ekran'],
-  ['M', 'wyciszenie'],
-  ['?', 'ta lista'],
+const SKROTY = () => [
+  ['Shift + N', t('następna lekcja (zalicza bieżącą, jeśli jest tekstowa)', 'next lesson (completes the current one if it is a text lesson)')],
+  ['Shift + P', t('poprzednia lekcja', 'previous lesson')],
+  ['→ / ←', t('w lekcji z filmem: 5 s do przodu / do tyłu; w pozostałych: następna / poprzednia lekcja', 'in a video lesson: 5 s forward / back; elsewhere: next / previous lesson')],
+  ['L / J', t('10 s do przodu / do tyłu', '10 s forward / back')],
+  [t('Spacja lub K', 'Space or K'), t('odtwarzanie / pauza', 'play / pause')],
+  ['> / <', t('szybciej / wolniej (0,75–2×, zapamiętywane)', 'faster / slower (0.75–2×, remembered)')],
+  ['F', t('pełny ekran', 'full screen')],
+  ['M', t('wyciszenie', 'mute')],
+  ['?', t('ta lista', 'this list')],
 ];
 
 function pokazSkroty() {
   let d = $('#skroty');
+  if (d && d.dataset.jezyk !== JEZYK) { d.remove(); d = null; } // okno z innego kursu (inny język): zbuduj od nowa
   if (!d) {
     d = document.createElement('dialog');
-    d.id = 'skroty'; d.className = 'skroty'; d.setAttribute('aria-labelledby', 'skrotyTytul');
-    d.innerHTML = `<h2 id="skrotyTytul">Skróty klawiszowe</h2>
-      <dl>${SKROTY.map(([k, o]) => `<dt>${esc(k)}</dt><dd>${esc(o)}</dd>`).join('')}</dl>
-      <p class="wsk">Gdy kursor jest w odtwarzaczu Bunny, działają jego własne skróty.</p>
-      <form method="dialog"><button class="btn jasny">Zamknij</button></form>`;
+    d.id = 'skroty'; d.className = 'skroty'; d.dataset.jezyk = JEZYK; d.setAttribute('aria-labelledby', 'skrotyTytul');
+    d.innerHTML = `<h2 id="skrotyTytul">${t('Skróty klawiszowe', 'Keyboard shortcuts')}</h2>
+      <dl>${SKROTY().map(([k, o]) => `<dt>${esc(k)}</dt><dd>${esc(o)}</dd>`).join('')}</dl>
+      <p class="wsk">${t('Gdy kursor jest w odtwarzaczu Bunny, działają jego własne skróty.', 'When the cursor is in the Bunny player, its own shortcuts apply.')}</p>
+      <form method="dialog"><button class="btn jasny">${t('Zamknij', 'Close')}</button></form>`;
     d.addEventListener('click', e => { if (e.target === d) d.close(); }); // klik w tło zamyka
     document.body.appendChild(d);
   }

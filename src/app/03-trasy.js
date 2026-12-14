@@ -11,7 +11,7 @@ function pasekGorny(k) {
   const zrobione = Postep.wczytaj(k.slug).done.filter(id => k.lekcje.some(l => l.id === id)).length;
   $('#topLicz').textContent = `${zrobione}/${k.lekcje.length}`;
   $('#topBar').style.width = `${Math.round(100 * zrobione / k.lekcje.length)}%`;
-  p.title = `Ukończone lekcje: ${zrobione} z ${k.lekcje.length}`;
+  p.title = t(`Ukończone lekcje: ${zrobione} z ${k.lekcje.length}`, `Completed lessons: ${zrobione} of ${k.lekcje.length}`);
 }
 
 function trasa() {
@@ -20,9 +20,12 @@ function trasa() {
   const czesci = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   const [slug, id] = czesci;
   document.body.classList.remove('arkusz', 'tryb-lekcji');
+  ustawJezyk(slug && /-en$/.test(slug) ? 'en' : 'pl'); // do czasu wczytania kursu (też zapowiedź kursu EN)
   przyciskWstecz(slug, id);
   if (!slug) { pasekGorny(null); katalog(); return pokazStrone(); }
   KURSY.wez(slug).then(k => {
+    ustawJezyk(k.lang);
+    przyciskWstecz(slug, id);
     if (!id) stronaKursu(k);
     else { const l = k.lekcje.find(x => x.id === id); l ? lekcja(k, l) : stronaKursu(k); }
     pokazStrone();
@@ -34,9 +37,9 @@ function przyciskWstecz(slug, id) {
   const w = $('#topWstecz');
   w.hidden = !slug;
   if (!slug) return;
-  const tekst = id ? 'Kurs' : 'Wszystkie kursy';
+  const tekst = id ? t('Kurs', 'Course') : t('Wszystkie kursy', 'All courses');
   w.href = id ? `#/${encodeURIComponent(slug)}` : '#/';
-  w.title = id ? 'Wróć do strony kursu' : 'Wróć do listy kursów';
+  w.title = id ? t('Wróć do strony kursu', 'Back to the course page') : t('Wróć do listy kursów', 'Back to all courses');
   w.setAttribute('aria-label', w.title);
   $('.wstecz-tekst', w).textContent = tekst;
 }
@@ -52,11 +55,11 @@ function pokazStrone() {
 
 function brakKursu(slug) {
   const z = KATALOG.zapowiedzi.find(x => x.slug === slug);
-  document.title = 'Kursy · House of EBM';
-  app.innerHTML = `<div class="strona"><p class="kicker">Kursy House of EBM</p>
-    <h1>${z ? esc(z.title) : 'Nie ma takiego kursu'}</h1>
-    <p class="lead">${z ? 'Ten kurs przenosimy na nową stronę. Będzie dostępny wkrótce.' : 'Sprawdź adres albo wróć do listy kursów.'}</p>
-    <a class="btn jasny" href="#/">Wszystkie kursy</a></div>`;
+  document.title = t('Kursy · House of EBM', 'Courses · House of EBM');
+  app.innerHTML = `<div class="strona"><p class="kicker">${t('Kursy House of EBM', 'House of EBM courses')}</p>
+    <h1>${z ? esc(z.title) : t('Nie ma takiego kursu', 'Course not found')}</h1>
+    <p class="lead">${z ? t('Ten kurs przenosimy na nową stronę. Będzie dostępny wkrótce.', 'This course is moving to the new site. It will be available soon.') : t('Sprawdź adres albo wróć do listy kursów.', 'Check the address or go back to the list of courses.')}</p>
+    <a class="btn jasny" href="#/">${t('Wszystkie kursy', 'All courses')}</a></div>`;
 }
 
 window.addEventListener('hashchange', trasa);
