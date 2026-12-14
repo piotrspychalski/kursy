@@ -14,7 +14,7 @@ MAIL_OD = "House of EBM <kursy@houseofebm.com>"
 # Załączniki e-maila potwierdzenia zakupu (PDF z houseofebm.com/umowa/, generuje tools/pdf_umowy.sh)
 REGULAMIN_WERSJA = "2026-12-15"
 # Sprzedaż na houseofebm.com: "wlaczona" dopiero po akceptacji prawnika i zdjęciu banera PROJEKT (i przy kluczu sk_live)
-SPRZEDAZ = "wstrzymana"
+SPRZEDAZ = "wlaczona"
 REGULAMIN_PDF = "https://houseofebm.com/umowa/regulamin-2026-12-15.pdf"
 FORMULARZ_PDF = "https://houseofebm.com/umowa/formularz-odstapienia.pdf"
 GOOGLE_CLIENT_ID = "676689650959-jd8k48km5s3mhfskrrhhraqstrgnhg0t.apps.googleusercontent.com"
