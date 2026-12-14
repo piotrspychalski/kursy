@@ -142,12 +142,14 @@ const KONTO = (() => {
         start.disabled = true;
         google(() => {
         start.hidden = true;
-        window.google.accounts.id.initialize({ client_id: c.google, ux_mode: 'popup', callback: async r => {
+        window.google.accounts.id.initialize({ client_id: c.google, ux_mode: 'popup', use_fedcm_for_prompt: true, cancel_on_tap_outside: false, callback: async r => {
           if (!reg.checked) { brakPola(reg); return; }
           const { status, d } = await api('POST', '/api/zaloguj/google', { credential: r.credential, zgody: zgody(), regulamin: c.regulamin || await regulamin() });
           if (status === 200) { zapisz(d); if (poZalogowaniu) poZalogowaniu(); trasa(); } else { info.hidden = false; info.textContent = komunikat(d); }
         } });
         window.google.accounts.id.renderButton($('.k-gbtn', g), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'pl', width: Math.min(400, Math.max(240, $('.k-wiersz', el).offsetWidth || 300)) });
+        // Od razu okno wyboru konta Google (jedno kliknięcie); przycisk Google zostaje, gdyby przeglądarka okna nie pokazała
+        window.google.accounts.id.prompt();
         });
       });
     });
