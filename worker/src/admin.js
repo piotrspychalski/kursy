@@ -3,13 +3,14 @@
 //   GET  /api/admin/uczestnicy              → lista kont: e-mail, daty, kursy z dostępem i jego źródło, kursy z postępem
 //   GET  /api/admin/uczestnik?email=        → szczegóły: dostęp, zakupy, postęp w każdym kursie, certyfikaty, zmiany
 //   POST /api/admin/dostep {email, kurs, akcja: "nadaj"|"odbierz", do?: "RRRR-MM-DD"} → ręczny dostęp do kursu płatnego
+//   POST /api/admin/proby {email, kurs, quiz}  → odblokowanie quizu: zeruje próby (limit LIMIT_PROB na konto, certyfikaty.js)
 //   GET  /api/admin/ruch/<ścieżka API>      → statystyki GoatCountera (tylko odczyt /stats/…; klucz GOATCOUNTER_TOKEN)
 // Klucze KV: k:<email> = konto (metadane u = założone, o = ostatnie logowanie; zapisuje logowanie w index.js);
 // g:<email> = {kursy: {slug: {od, do, przez}}, zmiany: [...]} — dostęp nadany tutaj (do = null: bezterminowo).
 // Panel pisze tylko do g:<email> (metadane: {slug: do}), nigdy do u:<email> z zakupami — bez ryzyka nadpisania zakupu.
 // Odebranie usuwa tylko dostęp nadany ręcznie — zakupionego nie rusza. Lista czyta metadane z list(), nie każdy rekord.
 import { PROGRAM } from './tresc.gen.js';
-import { stanKursu } from './certyfikaty.js';
+import { stanKursu, zablokowane } from './certyfikaty.js';
 
 const teraz = () => Math.floor(Date.now() / 1000);
 const normEmail = e => String(e || '').trim().toLowerCase();
@@ -100,7 +101,10 @@ export async function obsluzAdmin(req, env, s, M, h) {
     const postep = {};
     for (const sl of Object.keys(PROGRAM)) {
       const p = await env.DOSTEP.get(`p:${email}:${sl}`, 'json');
-      if (p) postep[sl] = { ...stanKursu(PROGRAM[sl], { done: {}, quiz: {}, ...p }), od: p.od || null,
+      if (p) postep[sl] = { ...stanKursu(PROGRAM[sl], { done: {}, quiz: {}, ...p }), od: p.od || null, proby: p.proby || {},
+        zablokowane: zablokowane(PROGRAM[sl], { done: {}, quiz: {}, ...p }),
+        // Ile razy admin odblokował każdy quiz (pierwsze odblokowanie przysługuje zawsze, Regulamin § 8)
+        odblokowania: ((g && g.zmiany) || []).filter(z => z.akcja === 'odblokuj_quiz' && z.kurs === sl).reduce((a, z) => ({ ...a, [z.quiz]: (a[z.quiz] || 0) + 1 }), {}),
         ostatnio: Math.max(0, ...Object.values(p.done || {})) || null, tytul: PROGRAM[sl].tytul };
     }
     const dostep = {};
@@ -145,6 +149,22 @@ export async function obsluzAdmin(req, env, s, M, h) {
     g.zmiany = [...g.zmiany, { kiedy: t, kto: ja, akcja: b.akcja, kurs: slug, do: (g.kursy[slug] && g.kursy[slug].do) || null }].slice(-200);
     await env.DOSTEP.put('g:' + email, JSON.stringify(g), { metadata: Object.fromEntries(Object.entries(g.kursy).map(([sl, x]) => [sl, x.do || 0])) });
     return h.json({ ok: true, dostep: g.kursy[slug] || null });
+  }
+
+  if (s === '/api/admin/proby' && M === 'POST') {
+    const b = await h.cialo(req), email = normEmail(b.email), slug = String(b.kurs || ''), quiz = String(b.quiz || '');
+    if (!okEmail(email)) throw new h.Blad(400, 'zly_email');
+    if (!PROGRAM[slug] || !PROGRAM[slug].quizy[quiz]) throw new h.Blad(400, 'zly_quiz');
+    const klucz = `p:${email}:${slug}`, p = await env.DOSTEP.get(klucz, 'json');
+    if (!p || !p.proby || !p.proby[quiz]) throw new h.Blad(409, 'brak_prob');
+    const bylo = p.proby[quiz];
+    delete p.proby[quiz];
+    await env.DOSTEP.put(klucz, JSON.stringify(p));
+    // Historia osoby jak przy dostępie: g:<email>.zmiany (metadane g: bez zmian — tylko ręczny dostęp)
+    const g = { kursy: {}, zmiany: [], ...((await env.DOSTEP.get('g:' + email, 'json')) || {}) };
+    g.zmiany = [...g.zmiany, { kiedy: teraz(), kto: ja, akcja: 'odblokuj_quiz', kurs: slug, quiz, bylo }].slice(-200);
+    await env.DOSTEP.put('g:' + email, JSON.stringify(g), { metadata: Object.fromEntries(Object.entries(g.kursy).map(([sl, x]) => [sl, x.do || 0])) });
+    return h.json({ ok: true });
   }
 
   const mr = /^\/api\/admin\/ruch(\/stats\/[a-z]+(?:\/[\w.-]+)?)$/.exec(s);

@@ -671,7 +671,7 @@ async function obsluz(req, env) {
   }
   const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje });
   if (adm) return adm;
-  const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep,
+  const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, limitIP,
     adresWeryfikacji: (e, nr) => `${e.ADRES_CERTYFIKATU || 'https://houseofebm.com/certyfikat/'}?nr=${nr}`,
     wyslij: async (e, do_, temat, tekst) => { const k = await kluczResend(e); if (!k) { console.log('certyfikat (brak klucza Resend):', temat); return; } await mail(e, k, do_, temat, tekst); } });
   if (cert) return cert;

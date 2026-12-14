@@ -1,6 +1,8 @@
 // Postęp na koncie i certyfikat ukończenia (Worker: /api/postep/<kurs>, /api/certyfikat/<kurs>; worker/src/certyfikaty.js).
 // Przeglądarka dalej zapisuje wszystko u siebie (Postep, localStorage). Po zalogowaniu do Workera idą tylko zdarzenia:
-// ukończona lekcja i odpowiedzi z quizu (wynik liczy serwer). Miejsca w filmach zostają w przeglądarce.
+// wejście do lekcji (serwer liczy czas w lekcji) i ukończona lekcja. Serwer przyjmuje ukończenie dopiero po minimalnym
+// czasie w lekcji; gdy za wcześnie, odpowiada „zaMalo” i ta strona ponawia zgłoszenie, jeśli kursant jest wciąż w lekcji.
+// Wyniki quizów liczy tylko POST /api/quiz (08-quiz.js, limit prób). Miejsca w filmach zostają w przeglądarce.
 // Na stronie kursu: scalenie postępu z kontem (inne urządzenie) i ramka „Certyfikat ukończenia”.
 const POSTEP_SERWER = (() => {
   const API = KATALOG.api || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : null);
@@ -8,43 +10,53 @@ const POSTEP_SERWER = (() => {
   const BLEDY = { kurs_nieukonczony: 'Serwer nie ma jeszcze wszystkich ukończonych lekcji. Odśwież stronę za chwilę.',
     zle_imie: 'Wpisz imię i nazwisko (litery, spacje, łącznik).', certyfikat_platny: 'Certyfikat jest dostępny przy płatnym dostępie.' };
 
-  // Kolejka zdarzeń do wysłania: kurs → {ukonczone, quizy}; wysyłka po chwili ciszy, ponowienie przy błędzie sieci
+  // Kolejka zdarzeń do wysłania: kurs → {ukonczone}; wysyłka po chwili ciszy, ponowienie przy błędzie sieci
   const kolejka = {};
   let zegar = null;
   function dodaj(slug, f) {
     if (!API || !konto()) return;
-    f(kolejka[slug] = kolejka[slug] || { ukonczone: [], quizy: {} });
+    f(kolejka[slug] = kolejka[slug] || { ukonczone: [] });
     clearTimeout(zegar); zegar = setTimeout(wyslij, 800);
   }
+  // Bieżąca lekcja (po zgłoszeniu wejścia): ponowienie ukończenia, gdy serwer odpowie, że za wcześnie
+  let biezaca = null, zegarPonow = null;
+  function ponow(slug, id, s) {
+    if (!biezaca || biezaca.slug !== slug || biezaca.id !== id) return;
+    const tu = biezaca;
+    clearTimeout(zegarPonow);
+    zegarPonow = setTimeout(() => { if (biezaca === tu && location.hash === tu.hash) dodaj(slug, q => q.ukonczone.push(id)); }, (s + 2) * 1000);
+  }
+  const poOdpowiedzi = (slug, d) => { for (const [id, s] of Object.entries((d && d.zaMalo) || {})) ponow(slug, id, s); };
   async function wyslij() {
     for (const slug of Object.keys(kolejka)) {
       const q = kolejka[slug]; delete kolejka[slug];
       const k = konto(); if (!k) return;
-      const { status } = await k.api('POST', `/api/postep/${slug}`, { ukonczone: q.ukonczone, quizy: q.quizy });
-      if (status === 0 || status >= 500) { dodaj(slug, x => { x.ukonczone.push(...q.ukonczone); x.quizy = { ...q.quizy, ...x.quizy }; }); return; }
+      const { status, d } = await k.api('POST', `/api/postep/${slug}`, { ukonczone: q.ukonczone });
+      if (status === 0 || status >= 500) { dodaj(slug, x => { x.ukonczone.push(...q.ukonczone); }); return; }
+      if (status === 200) poOdpowiedzi(slug, d);
     }
+  }
+  // Wejście do lekcji: najpierw zaległe zgłoszenia (zamykają czas poprzedniej lekcji), potem start tej. Lekcja ukończona
+  // w przeglądarce, a nie na koncie (np. przed zalogowaniem): zgłoszenie wraca po brakującym czasie w lekcji.
+  async function wejscie(k, l) {
+    const kt = konto();
+    if (!API || !kt) return;
+    biezaca = { slug: k.slug, id: l.id, hash: location.hash };
+    clearTimeout(zegarPonow);
+    if (Object.keys(kolejka).length) { clearTimeout(zegar); await wyslij(); }
+    const { status, d } = await kt.api('POST', `/api/postep/${k.slug}`, { start: l.id });
+    if (status !== 200 || !d.lekcja || d.lekcja.ukonczona) return;
+    if (Postep.wczytaj(k.slug).done.includes(l.id)) ponow(k.slug, l.id, d.lekcja.brakuje);
   }
   if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && Object.keys(kolejka).length) wyslij(); });
 
-  // Haki na zapis w przeglądarce: nowo ukończona lekcja; quiz z odpowiedziami (08-quiz.js podaje je jako 4. argument)
-  const ukoncz = Postep.ukoncz.bind(Postep), zapiszQuiz = Postep.quiz.bind(Postep);
+  // Hak na zapis w przeglądarce: nowo ukończona lekcja idzie na konto (wynik quizu zapisuje już POST /api/quiz)
+  const ukoncz = Postep.ukoncz.bind(Postep);
   Postep.ukoncz = (slug, id) => {
     const nowa = !Postep.wczytaj(slug).done.includes(id), p = ukoncz(slug, id);
     if (nowa) dodaj(slug, q => q.ukonczone.push(id));
     return p;
   };
-  // Odpowiedzi najlepszego podejścia zostają też w przeglądarce (p.odp), żeby dosłać je po zalogowaniu: wynik quizu
-  // na koncie liczy serwer z odpowiedzi, sam wynik z przeglądarki mu nie wystarcza.
-  Postep.quiz = (slug, id, wynik, odp) => {
-    const przed = Postep.wczytaj(slug).quiz[id];
-    let p = zapiszQuiz(slug, id, wynik);
-    if (Array.isArray(odp)) {
-      if (przed == null || wynik >= przed) p = Postep.zmien(slug, x => { x.odp = { ...(x.odp || {}), [id]: odp }; });
-      dodaj(slug, q => { q.quizy[id] = odp; });
-    }
-    return p;
-  };
-
   // Scalenie: suma ukończonych lekcji, najlepszy wynik quizu. Zwraca, co zmienić lokalnie i co dosłać na serwer.
   function polacz(lok, ser) {
     const p = { ...lok, done: [...lok.done], quiz: { ...lok.quiz } };
@@ -52,26 +64,18 @@ const POSTEP_SERWER = (() => {
     for (const id of ser.done || []) if (!p.done.includes(id)) { p.done.push(id); zmiana = true; }
     for (const [id, w] of Object.entries(ser.quiz || {})) if (!(p.quiz[id] >= w)) { p.quiz[id] = w; zmiana = true; }
     const naSerwer = lok.done.filter(id => !(ser.done || []).includes(id));
-    // Quizy zdane lepiej w przeglądarce (np. przed zalogowaniem): dosłać zapisane odpowiedzi
-    const quizyNaSerwer = {};
-    for (const [id, odp] of Object.entries(lok.odp || {}))
-      if (Array.isArray(odp) && lok.quiz[id] != null && !((ser.quiz || {})[id] >= lok.quiz[id])) quizyNaSerwer[id] = odp;
-    return { p, zmiana, naSerwer, quizyNaSerwer };
+    return { p, zmiana, naSerwer };
   }
   async function scal(k) {
     const kt = konto();
     if (!API || !kt) return null;
     let { status, d } = await kt.api('GET', `/api/postep/${k.slug}`);
     if (status !== 200) return null;
-    const { p, zmiana, naSerwer, quizyNaSerwer } = polacz(Postep.wczytaj(k.slug), d);
+    const { p, zmiana, naSerwer } = polacz(Postep.wczytaj(k.slug), d);
     if (zmiana) Postep.zapisz(k.slug, p);
-    if (naSerwer.length || Object.keys(quizyNaSerwer).length) {
-      let r = await kt.api('POST', `/api/postep/${k.slug}`, { ukonczone: naSerwer, quizy: quizyNaSerwer });
-      // Odpowiedzi do quizu, który od tamtej pory się zmienił: serwer odrzuca całość, więc wyślij same lekcje i zapomnij je
-      if (r.status === 400 && r.d && r.d.blad === 'zle_odpowiedzi') {
-        Postep.zmien(k.slug, x => { delete x.odp; });
-        r = naSerwer.length ? await kt.api('POST', `/api/postep/${k.slug}`, { ukonczone: naSerwer }) : r;
-      }
+    // Lekcje ukończone tylko w przeglądarce: serwer przyjmie te, w których po zalogowaniu spędzono dość czasu
+    if (naSerwer.length) {
+      const r = await kt.api('POST', `/api/postep/${k.slug}`, { ukonczone: naSerwer });
       if (r.status === 200) d = r.d;
     }
     return { d, zmiana };
@@ -102,18 +106,53 @@ const POSTEP_SERWER = (() => {
         info.hidden = false; info.textContent = BLEDY[r && r.blad] || 'Nie udało się wystawić certyfikatu. Spróbuj ponownie albo napisz na info@houseofebm.com.';
       });
     } else {
-      const q = d.quizyDoZaliczenia || [];
-      box.innerHTML = `<h2>Certyfikat ukończenia</h2><p>Certyfikat wystawisz po ukończeniu wszystkich lekcji${Object.keys(d.quiz || {}).length || q.length ? ` i zaliczeniu każdego quizu (co najmniej ${Math.round(d.prog * 100)}% poprawnych odpowiedzi)` : ''}. Na koncie: ukończone ${d.ukonczonych}/${d.lekcji}.</p>
-        ${q.length ? `<p>Quizy do zaliczenia: ${q.map(id => `<a href="#/${k.slug}/${esc(id)}">${esc(tytul(id))}</a>`).join(', ')}.</p>` : ''}`;
+      const q = d.quizyDoZaliczenia || [], blok = d.zablokowane || [], linki = ids => ids.map(id => `<a href="#/${k.slug}/${esc(id)}">${esc(tytul(id))}</a>`).join(', ');
+      // Ukończone w tej przeglądarce, ale nie na koncie (przed zalogowaniem albo za krótko w lekcji)
+      const lok = Postep.wczytaj(k.slug).done.filter(id => !(d.done || []).includes(id) && !q.includes(id));
+      box.innerHTML = `<h2>Certyfikat ukończenia</h2><p>Certyfikat wystawisz po ukończeniu wszystkich lekcji${Object.keys(d.quiz || {}).length || q.length ? ` i zaliczeniu każdego quizu (co najmniej ${Math.round(d.prog * 100)}% poprawnych odpowiedzi, najwyżej ${d.limitProb || 3} próby na quiz)` : ''}. Na koncie: ukończone ${d.ukonczonych}/${d.lekcji}.</p>
+        ${q.filter(id => !blok.includes(id)).length ? `<p>Quizy do zaliczenia: ${linki(q.filter(id => !blok.includes(id)))}.</p>` : ''}
+        ${blok.length ? `<p>Quizy zablokowane po wykorzystaniu prób: ${linki(blok)}. Możesz poprosić o odblokowanie każdego z nich (3 nowe próby): napisz na info@houseofebm.com. Pierwsze odblokowanie przysługuje zawsze (<a href="../regulamin/#certyfikat">Regulamin, § 8</a>).</p>` : ''}
+        ${lok.length ? `<p>Ukończone w tej przeglądarce, ale jeszcze niepotwierdzone na koncie (${lok.length}): ${lok.length <= 12 ? linki(lok) : linki(lok.slice(0, 12)) + ' i inne'}. Lekcja liczy się do certyfikatu, gdy po zalogowaniu obejrzysz w niej film albo przeczytasz tekst; potwierdzenie przyjdzie samo.</p>` : ''}`;
     }
     const cel = $('.start', app);
     cel ? cel.after(box) : app.firstElementChild.appendChild(box);
   }
 
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return { polacz, kolejka, scal };
+  // Bez logowania: zachęta do konta (certyfikat i postęp na każdym urządzeniu). Baner na stronie kursu można zamknąć
+  // i nie wraca do końca sesji karty; w lekcji krótka uwaga pod „Lekcja ukończona”, widoczna po ukończeniu.
+  const ZACHETA = 'Chcesz certyfikat i postęp na każdym urządzeniu? Załóż bezpłatne konto.', ZAMKNIETY = 'hoebm-baner-konto';
+  const wylogowany = () => API && typeof KONTO !== 'undefined' && KONTO.otworz && !konto();
+  function baner() {
+    let zamk = null; try { zamk = sessionStorage.getItem(ZAMKNIETY); } catch (e) { /* tryb prywatny */ }
+    if (zamk || $('.k-zakup', app)) return; // ramka zakupu/logowania z 09b już prosi o zalogowanie
+    const b = document.createElement('aside');
+    b.className = 'c-baner'; b.setAttribute('role', 'note');
+    b.innerHTML = `<p><b>${ZACHETA}</b> Bez konta postęp zostaje tylko w tej przeglądarce, a quizy i lekcje nie liczą się do certyfikatu.</p>
+      <p><button type="button" class="btn" data-konto>Załóż konto / Zaloguj się</button> <button type="button" class="link" data-zamknij>Nie teraz</button></p>`;
+    $('[data-konto]', b).addEventListener('click', () => KONTO.otworz());
+    $('[data-zamknij]', b).addEventListener('click', () => { try { sessionStorage.setItem(ZAMKNIETY, '1'); } catch (e) { /* tryb prywatny */ } b.remove(); });
+    const cel = $('.start', app);
+    cel ? cel.after(b) : app.firstElementChild.appendChild(b);
+  }
+  function uwagaWLekcji() {
+    const u = $('#ukonczona', app);
+    if (!u || $('.c-uwaga', u.parentNode)) return;
+    const p = document.createElement('p');
+    p.className = 'c-uwaga';
+    p.innerHTML = `Postęp zapisuje się tylko w tej przeglądarce i nie liczy się do certyfikatu. <button type="button" class="link">Załóż konto albo zaloguj się</button>`;
+    $('button', p).addEventListener('click', () => KONTO.otworz());
+    // Widoczna tylko razem z „Lekcja ukończona” (06-lekcja.js przełącza hidden przy zmianie postępu)
+    const zgodnie = () => { p.hidden = u.hidden; };
+    zgodnie();
+    if (typeof MutationObserver === 'function') new MutationObserver(zgodnie).observe(u, { attributes: true, attributeFilter: ['hidden'] });
+    u.after(p);
+  }
   const stronaKursuBez = stronaKursu;
   stronaKursu = function (k) {
+    biezaca = null;
     stronaKursuBez(k);
+    if (wylogowany()) return baner();
     if (!API || !konto()) return;
     const tu = location.hash;
     scal(k).then(w => {
@@ -122,9 +161,19 @@ const POSTEP_SERWER = (() => {
       ramka(k, w.d);
     });
   };
+  // Wejście do lekcji zgłaszane na konto (czas w lekcji liczy serwer); lekcja() z 06-lekcja.js bez zmian
+  const lekcjaBez = lekcja;
+  lekcja = function (k, l) {
+    lekcjaBez(k, l);
+    if (wylogowany() && !zamknieta(k, l)) uwagaWLekcji();
+    if (!API || !konto() || zamknieta(k, l)) { biezaca = null; return; }
+    wejscie(k, l);
+  };
   const css = document.createElement('style');
   css.textContent = `.c-cert{border:1px solid var(--hair);background:var(--sheet,#FAF9F9);padding:16px 20px;margin:22px 0}
-  .c-cert h2{margin-top:0}.c-cert .c-nr{font-family:var(--mono,monospace);letter-spacing:.02em}`;
+  .c-cert h2{margin-top:0}.c-cert .c-nr{font-family:var(--mono,monospace);letter-spacing:.02em}
+  .c-baner{border:1px solid var(--hair);background:var(--sheet,#FAF9F9);padding:14px 20px;margin:22px 0}.c-baner p{margin:0 0 8px}.c-baner p:last-child{margin:0}
+  .c-uwaga[hidden]{display:none}.c-uwaga{margin:4px 0 0;font:400 13px var(--sans);color:var(--muted)}.c-uwaga .link{font:inherit}`;
   document.head.appendChild(css);
   return { polacz, kolejka, scal };
 })();
