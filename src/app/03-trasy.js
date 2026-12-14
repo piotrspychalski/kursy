@@ -20,12 +20,25 @@ function trasa() {
   const czesci = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   const [slug, id] = czesci;
   document.body.classList.remove('arkusz', 'tryb-lekcji');
+  przyciskWstecz(slug, id);
   if (!slug) { pasekGorny(null); katalog(); return pokazStrone(); }
   KURSY.wez(slug).then(k => {
     if (!id) stronaKursu(k);
     else { const l = k.lekcje.find(x => x.id === id); l ? lekcja(k, l) : stronaKursu(k); }
     pokazStrone();
   }, () => { pasekGorny(null); brakKursu(slug); pokazStrone(); });
+}
+
+// Przycisk „wstecz” w pasku: z lekcji do strony kursu, ze strony kursu do listy kursów
+function przyciskWstecz(slug, id) {
+  const w = $('#topWstecz');
+  w.hidden = !slug;
+  if (!slug) return;
+  const tekst = id ? 'Kurs' : 'Wszystkie kursy';
+  w.href = id ? `#/${encodeURIComponent(slug)}` : '#/';
+  w.title = id ? 'Wróć do strony kursu' : 'Wróć do listy kursów';
+  w.setAttribute('aria-label', w.title);
+  $('.wstecz-tekst', w).textContent = tekst;
 }
 
 // Nowa strona: na górę, a fokus na tytuł (czytnik ekranu ogłasza nową stronę, Tab zaczyna od treści)
