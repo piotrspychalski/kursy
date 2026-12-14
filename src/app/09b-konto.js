@@ -239,8 +239,15 @@ const KONTO = (() => {
           <label class="k-pole"><input type="checkbox" name="newsletter"${z.newsletter ? ' checked' : ''}><span>Newsletter House of EBM: nowe kursy, materiały i oferty</span></label>
           <span class="k-meta" id="kZgodyInfo" role="status"></span></fieldset>
         <p class="k-akcje">${stan.portal ? `<button type="button" class="btn jasny" id="kPortal">${a && a.aktywny ? 'Zarządzaj abonamentem' : 'Płatności i faktury'}</button>` : ''}<button type="button" class="link" id="kWyl">Wyloguj</button></p>
+        <p class="k-meta"><button type="button" class="link" id="kWylWsz">Wyloguj na wszystkich urządzeniach</button></p>
         <p class="k-meta"><button type="button" class="link" id="kUsun">Usuń konto</button></p>`;
       $('#kWyl', t).addEventListener('click', () => { zapisz(null); d.close(); trasa(); });
+      // Unieważnia wszystkie sesje tego konta (Worker podbija wersję sesji), potem wylogowuje tutaj
+      $('#kWylWsz', t).addEventListener('click', async () => {
+        const { status, d: r } = await api('POST', '/api/wyloguj', {});
+        if (status !== 200 && status !== 401) return alert(komunikat(r));
+        zapisz(null); d.close(); pasek('Wylogowano na wszystkich urządzeniach.'); trasa();
+      });
       // Potwierdzenie w oknie Konta (zamiast confirm): tekst, przycisk działania i „Anuluj” (wraca do Konta)
       const potwierdz = (tekst, przycisk, dzialanie) => {
         t.innerHTML = `<p>${tekst}</p><p class="k-akcje"><button type="button" class="btn" id="kTak">${przycisk}</button><button type="button" class="link" id="kNie">Anuluj</button></p><p class="k-info" role="status" hidden></p>`;
