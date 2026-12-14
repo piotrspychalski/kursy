@@ -31,7 +31,8 @@
 //                     plik:<slug>/img|pliki/<nazwa> = obrazek/załącznik płatnej lekcji (tools/wyslij_pliki.sh)
 import TRESC, { PRODUKTY } from './tresc.gen.js'; // cennik i płatna treść: tools/tresc.cjs
 import { obsluzCertyfikaty, usunDaneKursanta } from './certyfikaty.js'; // zapis postępu i certyfikaty: /api/postep/*, /api/certyfikat/*
-import { obsluzAdmin } from './admin.js'; // panel właściciela: /api/admin/* (lista kont, postęp, ręczny dostęp, ruch z GoatCountera)
+import { obsluzAdmin, admini } from './admin.js';
+import { obsluzRabaty, rabatWKasie, odnotujRabat } from './rabaty.js'; // kody rabatowe: /api/rabat, /api/admin/rabaty* // panel właściciela: /api/admin/* (lista kont, postęp, ręczny dostęp, ruch z GoatCountera)
 
 const DZIEN = 86400;
 const SESJA_S = 60 * DZIEN, LINK_S = 20 * 60, LINKOW_NA_GODZ = 5;
@@ -222,7 +223,8 @@ async function przyznaj(env, sesja) {
   const md = sesja.metadata || {};
   rek.zakupy[sesja.id] = { produkt: p.id, nazwa: p.nazwa, kwota: sesja.amount_total ?? p.cena, waluta: sesja.currency || p.waluta, kiedy: od,
     do: p.rodzaj === 'pakiet' && !(p.kursy && !p.dni) ? rek.wszystkie.do : null, abonament: p.rodzaj === 'abonament' ? p.interwal : null,
-    zgoda14: md.zgoda_14dni || null, konsultacje: p.konsultacje || 0, zgodaUsluga: md.zgoda_usluga || null, regulamin: md.regulamin || null };
+    zgoda14: md.zgoda_14dni || null, konsultacje: p.konsultacje || 0, zgodaUsluga: md.zgoda_usluga || null, regulamin: md.regulamin || null, rabat: md.rabat || null };
+  if (md.rabat) await odnotujRabat(env, md.rabat);
   if (md.regulamin && (!rek.regulamin || rek.regulamin.wersja !== md.regulamin)) rek.regulamin = { wersja: md.regulamin, data: new Date(od * 1000).toISOString(), zrodlo: 'zakup' };
   // Konsultacja dołączona do pakietu treści to bezpłatny dodatek (nie część ceny), więc bez pola 14 dni dla usługi
   if (p.rodzaj !== 'usluga') rek.zakupy[sesja.id].gratis = !!p.konsultacje;
@@ -588,13 +590,14 @@ async function obsluz(req, env) {
         + (!usluga && p.konsultacje ? ` W Pakiecie bezpłatnie dodajemy ${p.konsultacje} h konsultacji; termin ustalimy e-mailem.` : '')
         + (abon ? ` Abonament odnawia się automatycznie co ${OKRES_TXT[p.interwal] || p.interwal}; anulujesz go w każdej chwili w Koncie, ze skutkiem na koniec opłaconego okresu.` : '') } },
       locale: 'pl',
-      allow_promotion_codes: 'true',
       billing_address_collection: 'auto',
       tax_id_collection: { enabled: 'true' },
       // Abonament tylko kartą (metoda płatności cyklicznej); jednorazowo: metody z ustawień Stripe (BLIK, karta, portfele)
       ...(abon ? { subscription_data: { metadata: { produkt: p.id } }, payment_method_types: { 0: 'card' } } : { customer_creation: 'always' }),  // bez faktur Stripe: fakturę wystawia księgowa na żądanie (Regulamin § 10)
       ...(email ? { customer_email: email } : {}),
     };
+    // Kod rabatowy (zakładany w /admin/): kupon Stripe na tę sesję; bez kodu pełna cena
+    if (b.kod) await rabatWKasie(env, b.kod, p, dane, Blad);
     // Klient z wcześniejszego zakupu: ta sama karta i dane, jeden portal
     if (email) { const rek = await wczytaj(env, email); if (rek.klient) { delete dane.customer_email; delete dane.customer_creation; dane.customer = rek.klient; dane.customer_update = { name: 'auto', address: 'auto' }; } }
     const ses = await stripe(env, 'POST', 'checkout/sessions', dane);
@@ -669,6 +672,8 @@ async function obsluz(req, env) {
     if (!maDostep(await wczytaj(env, email), mt[1])) throw new Blad(403, 'brak_dostepu');
     return json(await trescKursu(env, mt[1], url.origin));
   }
+  const rab = await obsluzRabaty(req, env, s, M, { Blad, json, cialo, zalogowany, produkt, stripe, limitIP, admini });
+  if (rab) return rab;
   const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje });
   if (adm) return adm;
   const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, limitIP,

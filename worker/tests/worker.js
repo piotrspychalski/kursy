@@ -11,7 +11,7 @@ import os from 'node:os';
 const W = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Worker z przykładowym płatnym kursem (tests/fixture), niezależnie od prawdziwego cennika i prywatnego repo
 const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'kursy-worker-'));
-for (const f of ['index.js', 'certyfikaty.js', 'admin.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
+for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore', env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), TRESC_WYJSCIE: TMP } });
 const PRODUKTY = JSON.parse(fs.readFileSync(path.join(FX, 'produkty.json'), 'utf8'));
 const { default: worker, podpisz, sprawdzToken, sprawdzPodpisStripe, sprawdzGoogle, maDostep, produkt, doOdstapienia } = await import(path.join(TMP, 'index.js'));
@@ -763,6 +763,81 @@ test('nagłówki bezpieczeństwa w każdej odpowiedzi (także błędach i OPTION
   const j = await zapytanie(env, 'GET', '/api/produkty');
   assert.equal(j.headers.get('Content-Security-Policy'), "default-src 'none'; frame-ancestors 'none'");
   assert.equal(j.headers.get('Access-Control-Allow-Origin'), SITE, 'CORS bez zmian');
+});
+
+test('kody rabatowe: zakłada tylko admin (kupon w Stripe), podgląd ceny, kasa z kuponem, produkt, termin, limit, wyłączenie', async () => {
+  const env = srodowisko({ ADMINI: 'szef@example.com' });
+  const szef = await zaloguj(env, 'szef@example.com'), kursant = await zaloguj(env, 'kursant@example.com');
+  let kupony = 0;
+  stripeOdp['coupons'] = () => ({ id: 'kupon_' + (++kupony) });
+  stripeOdp['checkout/sessions'] = { id: 'cs_r', url: 'https://checkout.stripe.com/c/pay/cs_r' };
+  const zaloz = async (b, kto = szef) => zJson(await zapytanie(env, 'POST', '/api/admin/rabaty', b, bearer(kto.sesja)));
+  // Tylko admin
+  assert.equal((await zaloz({ kod: 'X100', typ: 'procent', wartosc: 10 }, kursant)).status, 403);
+  assert.equal((await zapytanie(env, 'GET', '/api/admin/rabaty')).status, 401);
+  // -20% na kurs; kupon w Stripe z procentem, nazwą i limitem
+  zadania = [];
+  let z = await zaloz({ kod: 'wiosna20', typ: 'procent', wartosc: 20, produkty: ['kurs:test-platny'], limit: 2 });
+  assert.equal(z.status, 200, JSON.stringify(z.d));
+  assert.equal(z.d.kod.kod, 'WIOSNA20');
+  const fk = new URLSearchParams(zadania.find(x => x.u.endsWith('/coupons')).o.body);
+  assert.equal(fk.get('percent_off'), '20'); assert.equal(fk.get('duration'), 'once'); assert.equal(fk.get('max_redemptions'), '2'); assert.equal(fk.get('name'), 'WIOSNA20');
+  assert.equal((await zaloz({ kod: 'WIOSNA20', typ: 'procent', wartosc: 5 })).status, 409, 'kod już jest');
+  // Błędne dane
+  for (const b of [{ kod: 'a', typ: 'procent', wartosc: 5 }, { kod: 'ZLY1', typ: 'procent', wartosc: 120 }, { kod: 'ZLY2', typ: 'kwota', wartosc: 0 },
+    { kod: 'ZLY3', typ: 'procent', wartosc: 5, produkty: ['kurs:nie-ma'] }, { kod: 'ZLY4', typ: 'procent', wartosc: 5, do: '2020-01-01' },
+    { kod: 'ZLY5', typ: 'procent', wartosc: 5, czas: 'repeating' }]) assert.equal((await zaloz(b)).status, 400, JSON.stringify(b));
+  // Abonament: -10 zł przez 3 miesiące
+  zadania = [];
+  z = await zaloz({ kod: 'ABO10', typ: 'kwota', wartosc: 10, produkty: ['abonament:miesiac'], czas: 'repeating', miesiace: 3 });
+  const fa = new URLSearchParams(zadania.find(x => x.u.endsWith('/coupons')).o.body);
+  assert.equal(fa.get('amount_off'), '1000'); assert.equal(fa.get('currency'), 'pln'); assert.equal(fa.get('duration'), 'repeating'); assert.equal(fa.get('duration_in_months'), '3');
+  // Lista w panelu
+  const l = await zJson(await zapytanie(env, 'GET', '/api/admin/rabaty', null, bearer(szef.sesja)));
+  assert.deepEqual(l.d.kody.map(k => k.kod).sort(), ['ABO10', 'WIOSNA20']);
+  assert.match(l.d.kody.find(k => k.kod === 'ABO10').opis, /przez pierwsze 3 mies/);
+  assert.equal(l.d.kody.find(k => k.kod === 'WIOSNA20').opis, '−20%', 'kod tylko na kurs: bez dopisku o abonamencie');
+  assert.match((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'ABO10', produkt: 'abonament:miesiac' }))).d.opis, /przez pierwsze 3 mies\. abonamentu, potem pełna cena 49 zł/);
+  // Podgląd ceny na stronie: kod z małych liter działa; inny produkt — nie
+  let p = await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: ' wiosna20 ', produkt: 'kurs:test-platny' }));
+  assert.equal(p.status, 200, JSON.stringify(p.d)); assert.equal(p.d.cena, Math.round(PRODUKTY.produkty[KURS].cena * 0.8)); assert.equal(p.d.przed, PRODUKTY.produkty[KURS].cena);
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'WIOSNA20', produkt: 'pakiet:rok' }))).d.blad, 'kod_nie_dotyczy');
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'NIEMA', produkt: 'kurs:test-platny' }))).d.blad, 'kod_nieznany');
+  // Kasa: kupon na sesję, kod w metadanych; pole „Kod promocyjny” Stripe wyłączone; bez kodu pełna cena
+  zadania = [];
+  { const q = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'wiosna20' })); assert.equal(q.status, 200, JSON.stringify(q.d)); }
+  let f = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
+  assert.equal(f.get('discounts[0][coupon]'), 'kupon_1'); assert.equal(f.get('metadata[rabat]'), 'WIOSNA20'); assert.equal(f.get('allow_promotion_codes'), null);
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true });
+  f = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
+  assert.equal(f.get('discounts[0][coupon]'), null); assert.equal(f.get('allow_promotion_codes'), null);
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'pakiet:rok', wroc: SITE + '/kursy/', zgoda14: true, kod: 'WIOSNA20' }))).d.blad, 'kod_nie_dotyczy');
+  // Abonament z kodem: kod też w metadanych subskrypcji
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/kup', { produkt: 'abonament:miesiac', wroc: SITE + '/kursy/', zgoda14: true, kod: 'abo10' }, bearer(kursant.sesja));
+  f = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
+  assert.equal(f.get('discounts[0][coupon]'), 'kupon_2'); assert.equal(f.get('subscription_data[metadata][rabat]'), 'ABO10'); assert.equal(f.get('subscription_data[metadata][produkt]'), 'abonament:miesiac');
+  // Zapłacone zakupy liczą użycia (raz na sesję); po limicie kod nie działa
+  for (const id of ['cs_test_r1', 'cs_test_r2']) {
+    stripeOdp['checkout/sessions/' + id] = sesjaCheckout({ id, amount_total: 7920, customer_details: { email: id + '@example.com' }, metadata: { produkt: 'kurs:test-platny', rabat: 'WIOSNA20' } });
+    { const q = await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: id })); assert.equal(q.status, 200, JSON.stringify(q.d)); }
+    await zapytanie(env, 'POST', '/api/kupiono', { s: id });
+  }
+  assert.equal((await env.DOSTEP.get('r:WIOSNA20', 'json')).uzyte, 2);
+  assert.equal((await env.DOSTEP.get('u:cs_test_r1@example.com', 'json')).zakupy.cs_test_r1.rabat, 'WIOSNA20');
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'WIOSNA20', produkt: 'kurs:test-platny' }))).d.blad, 'kod_wyczerpany');
+  // Za niska cena po rabacie (kurs jednorazowy < 2 zł) — odrzucony; 100% na abonament — dozwolone
+  await zaloz({ kod: 'PRAWIE', typ: 'kwota', wartosc: PRODUKTY.produkty[KURS].cena / 100 - 1 });
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'PRAWIE', produkt: 'kurs:test-platny' }))).d.blad, 'kod_ponizej_minimum');
+  await zaloz({ kod: 'MIESIAC0', typ: 'procent', wartosc: 100, produkty: ['abonament:miesiac'] });
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'MIESIAC0', produkt: 'abonament:miesiac' }))).d.cena, 0);
+  // Wyłączenie: kupon usunięty w Stripe, kod przestaje działać
+  stripeOdp['coupons/kupon_2'] = { id: 'kupon_2', deleted: true };
+  zadania = [];
+  assert.equal((await zapytanie(env, 'POST', '/api/admin/rabaty/wylacz', { kod: 'abo10' }, bearer(szef.sesja))).status, 200);
+  assert.equal(zadania.find(x => x.u.endsWith('/coupons/kupon_2')).o.method, 'DELETE');
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'ABO10', produkt: 'abonament:miesiac' }))).d.blad, 'kod_nieznany');
 });
 
 for (const [nazwa, f] of testy) {

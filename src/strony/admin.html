@@ -54,7 +54,7 @@ input:focus-visible, button:focus-visible, select:focus-visible, summary:focus-v
 .btn.danger { background: transparent; color: var(--crit); border-color: var(--crit); }
 .btn:disabled { opacity: .6; cursor: wait; }
 .msg { margin: 0; color: var(--crit); font-size: 14px; }
-input[type=email], input[type=search], input[type=date] { padding: 8px 10px; border: 1px solid var(--axis); border-radius: 8px; background: var(--page); }
+input[type=email], input[type=search], input[type=date], input[type=text], input[type=number], select { padding: 8px 10px; border: 1px solid var(--axis); border-radius: 8px; background: var(--page); }
 
 /* logowanie */
 .login { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
@@ -141,6 +141,17 @@ td.mail { font-weight: 600; word-break: break-all; }
 .lista .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lista .ct { font-variant-numeric: tabular-nums; color: var(--ink2); }
 .lista .bar2 { grid-column: 1 / -1; height: 6px; border-radius: 0 3px 3px 0; background: var(--s-jeden); }
+.rab-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; align-items: end; }
+.rab-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink2); }
+.rab-form input, .rab-form select { width: 100%; box-sizing: border-box; color: var(--ink); }
+.rab-form fieldset { grid-column: 1 / -1; border: 1px solid var(--grid); border-radius: 8px; padding: 8px 12px; margin: 0; }
+.rab-form legend { font-size: 13px; color: var(--ink2); padding: 0 4px; }
+.rab-prod { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.rab-prod label { flex-direction: row; align-items: center; gap: 6px; color: var(--ink); font-size: 14px; }
+.rab-prod input { width: auto; }
+.rab-ok { margin: 8px 0 0; color: var(--ok); font-size: 14px; }
+tr.wyl td { color: var(--muted); }
+td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .note { font-size: 13px; color: var(--ink2); margin: 6px 0 10px; }
 @media (max-width: 600px) { :root { font-size: 14px; } .tile .big { font-size: 26px; } .panel { padding: 12px; } }
 </style>
@@ -170,6 +181,7 @@ td.mail { font-weight: 600; word-break: break-all; }
   <nav class="tabs" role="tablist" aria-label="Sekcje panelu">
     <button type="button" role="tab" data-tab="ucz" aria-selected="true">Uczestnicy</button>
     <button type="button" role="tab" data-tab="ruch" aria-selected="false">Ruch na stronie</button>
+    <button type="button" role="tab" data-tab="rab" aria-selected="false">Kody rabatowe</button>
   </nav>
 
   <section id="tab-ucz" role="tabpanel">
@@ -217,6 +229,33 @@ td.mail { font-weight: 600; word-break: break-all; }
     </article>
     <div class="grid2" id="listy"></div>
   </section>
+
+  <section id="tab-rab" role="tabpanel" hidden>
+    <article class="card panel">
+      <h3>Nowy kod</h3>
+      <p class="note">Klient wpisuje kod na stronie przed kasą, Stripe odejmuje rabat. Kodu nie da się potem edytować: żeby zmienić warunki, wyłącz go i załóż nowy. Darmowy dostęp nadajesz w zakładce Uczestnicy, nie kodem.</p>
+      <form id="rabForm" class="rab-form">
+        <label>Kod<input type="text" id="rabKod" required maxlength="32" placeholder="np. WIOSNA20" autocomplete="off"></label>
+        <label>Rodzaj<select id="rabTyp"><option value="procent">procent</option><option value="kwota">kwota w zł</option></select></label>
+        <label><span id="rabWartEt">Rabat (%)</span><input type="number" id="rabWart" required min="1" step="1" max="100"></label>
+        <label>Ważny do (włącznie, opcjonalnie)<input type="date" id="rabDo"></label>
+        <label>Limit użyć (opcjonalnie)<input type="number" id="rabLimit" min="1" step="1" placeholder="bez limitu"></label>
+        <label>Przy abonamencie<select id="rabCzas"><option value="once">tylko pierwsza opłata</option><option value="repeating">przez N miesięcy</option><option value="forever">każda opłata</option></select></label>
+        <label id="rabMiesEt" hidden>Liczba miesięcy<input type="number" id="rabMies" min="1" max="36" step="1" value="3"></label>
+        <fieldset><legend>Dotyczy (nic nie zaznaczone = wszystkie produkty)</legend><div class="rab-prod" id="rabProd">Wczytuję cennik…</div></fieldset>
+        <div><button class="btn" type="submit" id="rabZaloz">Załóż kod</button></div>
+      </form>
+      <p class="msg" id="rabMsg" hidden></p>
+      <p class="rab-ok" id="rabOk" role="status" hidden></p>
+    </article>
+    <article class="card panel">
+      <header><h2>Kody</h2></header>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Kod</th><th>Rabat</th><th>Dotyczy</th><th class="r">Ważny do</th><th class="r">Użyte</th><th>Stan</th><th></th></tr></thead>
+        <tbody id="rabLista"></tbody>
+      </table></div>
+    </article>
+  </section>
 </div>
 
 <div id="scrim" class="scrim" hidden></div>
@@ -250,7 +289,9 @@ td.mail { font-weight: 600; word-break: break-all; }
   };
   var BLEDY = { brak_regulaminu: 'Worker nie przyjął wersji regulaminu — odśwież stronę i spróbuj ponownie.', nie_admin: 'Ten e-mail nie ma dostępu do panelu.', niezalogowany: 'Zaloguj się ponownie.', za_duzo: 'Za dużo linków w ciągu godziny. Spróbuj później.',
     link_niewazny: 'Link wygasł albo był już użyty. Wyślij nowy.', zly_email: 'Nieprawidłowy e-mail.', kupiony: 'Ten kurs jest kupiony — dostępu z zakupu panel nie zmienia.',
-    nie_reczny: 'Ten dostęp nie był nadany ręcznie.', zla_data: 'Data musi być w przyszłości.', brak_goatcountera: 'GoatCounter nie jest jeszcze podłączony: brak klucza GOATCOUNTER_TOKEN w Workerze.',
+    nie_reczny: 'Ten dostęp nie był nadany ręcznie.', zly_kod: 'Kod: 3–32 znaki, litery, cyfry, „-” i „_”.', kod_istnieje: 'Taki kod już istnieje (także wyłączony).',
+    zla_wartosc: 'Procent 1–100 albo kwota większa od zera.', zly_limit: 'Limit musi być liczbą większą od zera.', zle_miesiace: 'Liczba miesięcy: 1–36.', zly_produkt: 'Nieznany produkt.',
+    stripe: 'Stripe odrzucił kupon. Spróbuj ponownie za chwilę.', zla_data: 'Data musi być w przyszłości.', brak_goatcountera: 'GoatCounter nie jest jeszcze podłączony: brak klucza GOATCOUNTER_TOKEN w Workerze.',
     goatcounter_klucz: 'GoatCounter odrzucił klucz z Workera (GOATCOUNTER_TOKEN): utwórz nowy z uprawnieniem „Read statistics”.' };
 
   var stan = (function () { try { return JSON.parse(localStorage.getItem(KLUCZ)); } catch (e) { return null; } })();
@@ -294,11 +335,12 @@ td.mail { font-weight: 600; word-break: break-all; }
     b.addEventListener('click', function () {
       TAB = b.dataset.tab;
       document.querySelectorAll('.tabs button').forEach(function (x) { x.setAttribute('aria-selected', String(x === b)); });
-      $('tab-ucz').hidden = TAB !== 'ucz'; $('tab-ruch').hidden = TAB !== 'ruch';
+      $('tab-ucz').hidden = TAB !== 'ucz'; $('tab-ruch').hidden = TAB !== 'ruch'; $('tab-rab').hidden = TAB !== 'rab';
       if (TAB === 'ruch') zaladujRuch(false);
+      if (TAB === 'rab') zaladujRab();
     });
   });
-  $('odswiez').addEventListener('click', function () { TAB === 'ruch' ? zaladujRuch(true) : zaladujUcz(); });
+  $('odswiez').addEventListener('click', function () { TAB === 'ruch' ? zaladujRuch(true) : TAB === 'rab' ? zaladujRab() : zaladujUcz(); });
   function seg(host, wartosc, fn) {
     host.querySelectorAll('button').forEach(function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.v === wartosc));
@@ -548,6 +590,60 @@ td.mail { font-weight: 600; word-break: break-all; }
     svg.addEventListener('pointermove', pokaz); svg.addEventListener('pointerdown', pokaz); svg.addEventListener('pointerleave', ukryj);
   }
   var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { var h = $('chOdw'); if (h.__ok) rysujWykres(h, h.__ok); }, 150); });
+
+
+  /* ---------- kody rabatowe (worker/src/rabaty.js) ---------- */
+  var PRODUKTY = null;
+  function produktyRab() {
+    if (PRODUKTY) return Promise.resolve(PRODUKTY);
+    return api('/api/produkty').then(function (d) {
+      PRODUKTY = d.produkty || [];
+      $('rabProd').innerHTML = PRODUKTY.map(function (p) {
+        return '<label><input type="checkbox" value="' + esc(p.id) + '"> ' + esc(p.nazwa) + ' <span class="note" style="margin:0">' + zl(p.cena) + (p.interwal ? '/' + (p.interwal === 'year' ? 'rok' : 'mies.') : '') + '</span></label>';
+      }).join('');
+      return PRODUKTY;
+    });
+  }
+  var nazwaProd = function (id) { var p = (PRODUKTY || []).filter(function (x) { return x.id === id; })[0]; return p ? p.nazwa : id; };
+  function zaladujRab() {
+    return produktyRab().then(function () { return api('/api/admin/rabaty'); }).then(function (d) {
+      var l = d.kody || [];
+      $('rabLista').innerHTML = l.length ? l.map(function (r) {
+        var stanK = !r.aktywny ? 'wyłączony' : r.do && r.do < Date.now() / 1000 ? 'wygasł' : r.limit && r.uzyte >= r.limit ? 'wyczerpany' : 'aktywny';
+        return '<tr class="' + (stanK === 'aktywny' ? '' : 'wyl') + '"><td class="kod">' + esc(r.kod) + '</td><td>' + esc(r.opis) + '</td><td>' +
+          (r.produkty.length ? '<div class="chips">' + r.produkty.map(function (id) { return '<span class="chip">' + esc(nazwaProd(id)) + '</span>'; }).join('') + '</div>' : 'wszystkie') +
+          '</td><td class="r">' + (r.do ? dataDo(r.do) : 'bez terminu') + '</td><td class="r">' + r.uzyte + (r.limit ? ' / ' + r.limit : '') + '</td><td>' + stanK + '</td><td class="r">' +
+          (r.aktywny ? '<button type="button" class="btn small danger" data-wylacz="' + esc(r.kod) + '">Wyłącz</button>' : '') + '</td></tr>';
+      }).join('') : '<tr><td colspan="7" class="note">Nie ma jeszcze kodów.</td></tr>';
+    }).catch(blad);
+  }
+  $('rabTyp').addEventListener('change', function () {
+    var kw = this.value === 'kwota';
+    $('rabWartEt').textContent = kw ? 'Rabat (zł)' : 'Rabat (%)';
+    if (kw) $('rabWart').removeAttribute('max'); else $('rabWart').max = '100';
+    $('rabWart').step = kw ? '0.01' : '1';
+  });
+  $('rabCzas').addEventListener('change', function () { $('rabMiesEt').hidden = this.value !== 'repeating'; });
+  $('rabForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var b = $('rabZaloz'); b.disabled = true; $('rabMsg').hidden = true; $('rabOk').hidden = true;
+    var prod = Array.prototype.map.call($('rabProd').querySelectorAll('input:checked'), function (x) { return x.value; });
+    api('/api/admin/rabaty', { kod: $('rabKod').value, typ: $('rabTyp').value, wartosc: $('rabWart').value, do: $('rabDo').value || null,
+      limit: $('rabLimit').value || null, czas: $('rabCzas').value, miesiace: $('rabMies').value, produkty: prod })
+      .then(function (d) {
+        $('rabForm').reset(); $('rabMiesEt').hidden = true; $('rabTyp').dispatchEvent(new Event('change'));
+        $('rabOk').hidden = false; $('rabOk').textContent = 'Kod ' + d.kod.kod + ' założony: ' + d.kod.opis + '.';
+        return zaladujRab();
+      })
+      .catch(function (er) { if (er.status === 401 || er.kod === 'nie_admin') return blad(er); $('rabMsg').hidden = false; $('rabMsg').textContent = er.message; })
+      .then(function () { b.disabled = false; });
+  });
+  $('rabLista').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-wylacz]');
+    if (!b || !confirm('Wyłączyć kod ' + b.dataset.wylacz + '? Nie da się go włączyć ponownie. Abonamenty, które już mają ten rabat, zachowają go.')) return;
+    b.disabled = true;
+    api('/api/admin/rabaty/wylacz', { kod: b.dataset.wylacz }).then(zaladujRab).catch(blad);
+  });
 
   /* ---------- start ---------- */
   function start() {

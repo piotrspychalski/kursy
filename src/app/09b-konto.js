@@ -11,7 +11,8 @@ const KONTO = (() => {
   const OKRES = { month: 'mies.', year: 'rok' };
   const BLEDY = { brak_regulaminu: 'Zaznacz pole „Akceptuję Regulamin”.', nie_mozna_odstapic: 'Od tego zakupu nie można już odstąpić w Koncie. Napisz na info@houseofebm.com.', sprzedaz_wkrotce: 'Sprzedaż kursów ruszy w ciągu kilku dni. Napisz na info@houseofebm.com, jeśli chcesz kupić wcześniej.', za_duzo: 'Wysłaliśmy już kilka linków. Sprawdź skrzynkę (także spam) albo spróbuj za godzinę.', zly_email: 'Sprawdź adres e-mail.',
     link_niewazny: 'Link logowania wygasł albo był już nieważny. Poproś o nowy.', google: 'Nie udało się zalogować przez Google.',
-    brak_zgody_14: 'Zaznacz pole o rozpoczęciu dostępu przed upływem 14 dni.', nieoplacone: 'Płatność nie została jeszcze potwierdzona. Jeśli pieniądze zeszły z konta, odśwież stronę za minutę.', stara_sesja: 'Zaloguj się adresem e-mail użytym przy zakupie.' };
+    brak_zgody_14: 'Zaznacz pole o rozpoczęciu dostępu przed upływem 14 dni.', nieoplacone: 'Płatność nie została jeszcze potwierdzona. Jeśli pieniądze zeszły z konta, odśwież stronę za minutę.', stara_sesja: 'Zaloguj się adresem e-mail użytym przy zakupie.',
+    kod_nieznany: 'Nie ma takiego kodu albo już nie działa.', kod_wygasl: 'Ten kod już wygasł.', kod_wyczerpany: 'Limit użyć tego kodu się wyczerpał.', kod_nie_dotyczy: 'Ten kod nie dotyczy wybranej opcji.', kod_ponizej_minimum: 'Tego kodu nie można użyć przy tej opcji.' };
 
   let stan = (() => { try { return JSON.parse(localStorage.getItem(KLUCZ)); } catch (e) { return null; } })();
   const zapisz = s => { stan = s; try { s ? localStorage.setItem(KLUCZ, JSON.stringify(s)) : localStorage.removeItem(KLUCZ); } catch (e) { /* tryb prywatny */ } pokazKonto(); };
@@ -56,26 +57,46 @@ const KONTO = (() => {
 
   // zgoda: pole o 14 dniach dla treści cyfrowych (wymagane; null dla samej usługi); zgodaUsl: dobrowolne pole dla konsultacji;
   // reg: wymagane „Akceptuję Regulamin”
-  async function kup(produkt, przycisk, zgoda, zgodaUsl, reg) {
+  async function kup(produkt, przycisk, zgoda, zgodaUsl, reg, kod) {
     if (zgoda && !zgoda.checked) return brakPola(zgoda);
     if (reg && !reg.checked) return brakPola(reg);
     if (przycisk) { przycisk.disabled = true; przycisk.dataset.tekst = przycisk.innerHTML; przycisk.textContent = 'Przechodzę do płatności…'; }
-    const { status, d } = await api('POST', '/api/kup', { produkt, regulamin: await regulamin(), ...(zgoda ? { zgoda14: true } : {}), ...(zgodaUsl && zgodaUsl.checked ? { zgodaUsluga: true } : {}), ...wroc() });
+    const { status, d } = await api('POST', '/api/kup', { produkt, regulamin: await regulamin(), ...(zgoda ? { zgoda14: true } : {}), ...(zgodaUsl && zgodaUsl.checked ? { zgodaUsluga: true } : {}), ...(kod ? { kod } : {}), ...wroc() });
     if (status === 200 && d.url) { location.href = d.url; return; }
     if (przycisk) { przycisk.disabled = false; przycisk.innerHTML = przycisk.dataset.tekst; }
     alert(komunikat(d));
   }
 
   // Wybór opcji zakupu (kafelki, aria-pressed) i jeden przycisk „Przejdź do płatności”, aktywny po zaznaczeniu wymaganych pól
-  const dalej = podp => `<p class="k-dalej"><button type="button" class="btn">Przejdź do płatności</button></p><p class="k-meta k-podpowiedz">${podp}</p>`;
+  const dalej = podp => `<details class="k-kod"><summary>Mam kod rabatowy</summary><p class="k-kod-pole"><input type="text" name="kod" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" aria-label="Kod rabatowy" placeholder="Kod"><button type="button" class="btn ghost" data-kod>Zastosuj</button></p><p class="k-meta k-kod-info" role="status" hidden></p></details><p class="k-dalej"><button type="button" class="btn">Przejdź do płatności</button></p><p class="k-meta k-podpowiedz">${podp}</p>`;
   function wyborOpcji(el, wymagane, naDalej) {
     const opcje = $$('[data-kup]', el), b = $('.k-dalej button', el), podp = $('.k-podpowiedz', el);
     if (!opcje.length) { b.parentNode.hidden = podp.hidden = true; return; }
     if (!opcje.some(o => o.getAttribute('aria-pressed') === 'true')) opcje[0].setAttribute('aria-pressed', 'true');
-    opcje.forEach(o => o.addEventListener('click', () => opcje.forEach(x => x.setAttribute('aria-pressed', String(x === o)))));
+    const wybrana = () => opcje.find(o => o.getAttribute('aria-pressed') === 'true');
+    // Kod rabatowy: Worker sprawdza go dla wybranej opcji i podaje cenę po rabacie; zmiana opcji sprawdza kod jeszcze raz
+    const pole = $('[name=kod]', el), info = $('.k-kod-info', el);
+    let kod = null;
+    const cenaPrzed = o => { const c = $('.k-op-cena', o); if (!c.dataset.przed) c.dataset.przed = c.innerHTML; return c; };
+    const sprawdzKod = async () => {
+      opcje.forEach(o => { const c = cenaPrzed(o); c.innerHTML = c.dataset.przed; });
+      kod = null;
+      const k = pole.value.trim();
+      if (!k) { info.hidden = true; return; }
+      const o = wybrana(), { status, d } = await api('POST', '/api/rabat', { kod: k, produkt: o.dataset.kup });
+      info.hidden = false;
+      if (status !== 200) { info.textContent = komunikat(d); return; }
+      kod = d.kod;
+      const c = cenaPrzed(o), okres = c.dataset.przed.match(/\s\/\s.*$/);
+      c.innerHTML = `<s>${zl(d.przed, d.waluta)}</s> ${zl(d.cena, d.waluta)}${okres ? okres[0] : ''}`;
+      info.textContent = `Kod ${d.kod}: ${d.opis}. Rabat odejmie się w kasie Stripe.`;
+    };
+    $('[data-kod]', el).addEventListener('click', sprawdzKod);
+    pole.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sprawdzKod(); } });
+    opcje.forEach(o => o.addEventListener('click', () => { opcje.forEach(x => x.setAttribute('aria-pressed', String(x === o))); if (pole.value.trim()) sprawdzKod(); }));
     const stan = () => { const ok = wymagane.every(p => p.checked); b.disabled = !ok; podp.hidden = ok; };
     wymagane.forEach(p => p.addEventListener('change', () => { p.closest('.k-zgoda').classList.remove('brak'); stan(); }));
-    b.addEventListener('click', () => naDalej(opcje.find(o => o.getAttribute('aria-pressed') === 'true').dataset.kup, b));
+    b.addEventListener('click', () => naDalej(wybrana().dataset.kup, b, kod));
     stan();
   }
 
@@ -99,7 +120,7 @@ const KONTO = (() => {
         abo.map(a => opcja(a, false, esc(a.nazwa), `${zl(a.cena, a.waluta)} / ${OKRES[a.interwal] || a.interwal}`, `${ile(a)} · odnawia się automatycznie, anulujesz w każdej chwili · płatność kartą`)).join('') +
         `</div>${dalej('Zaznacz oba pola powyżej, żeby przejść do płatności.')}`;
       // Pola „dostęp od razu” i „Akceptuję Regulamin” wymagane: bez nich przycisk płatności jest nieaktywny
-      wyborOpcji(el, [$('[name=zgoda14]', el), $('[name=regulamin]', el)], (id, b) => kup(id, b, $('[name=zgoda14]', el), null, $('[name=regulamin]', el)));
+      wyborOpcji(el, [$('[name=zgoda14]', el), $('[name=regulamin]', el)], (id, b, kod) => kup(id, b, $('[name=zgoda14]', el), null, $('[name=regulamin]', el), kod));
     };
     rysuj(null);
     pobierzCennik().then(c => { if (c && el.isConnected) rysuj(c); });
@@ -308,7 +329,7 @@ const KONTO = (() => {
       el.innerHTML = `<div class="k-opcje">${u.map((x, i) => `<button type="button" class="k-opcja" aria-pressed="${i === 0}" data-kup="${esc(x.id)}"><span class="k-op-nazwa">${esc(x.nazwa)}</span><span class="k-op-cena">${zl(x.cena, x.waluta)}</span><span class="k-op-opis">cena końcowa${x.konsultacje > 1 ? ` · ${x.konsultacje} spotkań po 60 minut` : ' · 60 minut on-line'}</span></button>`).join('')}</div>` +
         `<label class="k-zgoda"><input type="checkbox" name="zgodaUsluga"><span>Chcę zacząć konsultacje przed upływem 14 dni. Żądam rozpoczęcia świadczenia usługi przed upływem terminu do odstąpienia od umowy. Przyjmuję do wiadomości, że jeśli odstąpię od umowy, zapłacę za konsultacje odbyte do tej chwili, a po odbyciu wszystkich konsultacji stracę prawo odstąpienia od umowy.</span></label><p class="k-meta">Jeśli nie zaznaczysz tego pola, pierwszą konsultację wyznaczymy po 14 dniach od zakupu. Do tego czasu możesz odstąpić od umowy bez podania przyczyny i bez kosztów.</p>${poleRegulaminu()}${dalej('Zaznacz „Akceptuję Regulamin”, żeby przejść do płatności.')}`;
       const zu = $('[name=zgodaUsluga]', el), reg = $('[name=regulamin]', el);
-      wyborOpcji(el, [reg], (id, b) => kup(id, b, null, zu, reg));
+      wyborOpcji(el, [reg], (id, b, kod) => kup(id, b, null, zu, reg, kod));
     });
     d.showModal();
   }
@@ -364,10 +385,13 @@ const KONTO = (() => {
   .k-dalej{margin:14px 0 6px}.k-dalej .btn:disabled{opacity:.5;cursor:not-allowed}
   .k-podpowiedz{margin:0 0 8px}
   .k-akc{margin:6px 0 4px}.k-akc .k-meta{margin:0 0 10px}.k-akc-btn{width:100%;max-width:400px}
+  .k-kod{margin:12px 0 0;font-size:14px}.k-kod summary{cursor:pointer;color:var(--muted)}
+  .k-kod-pole{display:flex;gap:8px;margin:8px 0 4px}.k-kod-pole input{flex:1;min-width:0;max-width:220px;font:500 16px/1.2 var(--mono);text-transform:uppercase;padding:8px 10px;border:1px solid var(--hair);background:transparent;color:var(--ink)}
+  .k-kod-info{margin:0}.k-op-cena s{opacity:.6;font-weight:400;margin-right:4px}
   .k-adm{font-size:11px;line-height:1.4;color:var(--muted);margin:16px 0 0}.k-adm a{color:inherit}
   .k-google .btn{margin-bottom:6px}.k-google .k-meta{font-size:12px;margin:6px 0 0}
   .k-odst{font-size:14px}
-  @media (max-width:560px){.k-zakup{padding:14px}.k-opcja{padding:12px 14px;gap:2px 12px}.k-op-nazwa{font-size:15px}.k-op-cena{font-size:14px}}
+  @media (max-width:560px){.k-zakup{padding:14px}.k-opcja{padding:12px 14px;gap:2px 12px}.k-op-nazwa{font-size:15px}.k-op-cena{font-size:14px}.k-op-cena s{display:block;margin:0;font-size:12px}}
   .k-zakup{border:1px solid var(--hair);background:var(--sheet);padding:18px 20px;margin:22px 0}
   .k-zakup h2{margin-top:0}
   .k-meta{font-size:14px;color:var(--muted)}
