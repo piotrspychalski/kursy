@@ -289,7 +289,7 @@ const KONTO = (() => {
       document.body.appendChild(d);
     }
     d.innerHTML = `<form method="dialog"><button class="zamknij" aria-label="Zamknij">✕</button></form><h2 id="konsTytul">Konsultacje indywidualne</h2>
-      <div class="k-tresc"><p>Spotkania on-line po 60 minut: temat i PICO, strategia wyszukiwania, tabela danych, wyniki, sprawdzenie artykułu. Nie musisz kupować kursu. Terminy ustalamy e-mailem; konsultacje wykorzystasz w ciągu 12 miesięcy. Zmiana terminu bezpłatnie do 24 godzin przed spotkaniem (<a href="../regulamin/#konsultacje">Regulamin, § 9</a>).</p>
+      <div class="k-tresc"><p>Spotkania on-line po 60 minut: temat i PICO, strategia wyszukiwania, tabela danych, wyniki, sprawdzenie artykułu. Nie musisz kupować kursu. Terminy ustalamy e-mailem; konsultacje wykorzystasz w ciągu 12 miesięcy. Zmiana terminu bezpłatnie do 48 godzin przed spotkaniem (<a href="../regulamin/#konsultacje">Regulamin, § 9</a>).</p>
       <div class="k-oferta"><p class="k-meta">Wczytuję cennik…</p></div></div>`;
     const el = $('.k-oferta', d);
     pobierzCennik().then(c => {
