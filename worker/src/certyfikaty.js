@@ -1,18 +1,24 @@
 // Kursy House of EBM — zapis postępu na serwerze i certyfikaty ukończenia. (c) 2026 Piotr Spychalski · kod: MIT
 //   GET  /api/postep/<kurs>            → postęp zalogowanego w kursie + stan certyfikatu
-//   POST /api/postep/<kurs>  {ukonczone:[id], quizy:{id: [[indeksy zaznaczonych]…]}} → dopisuje postęp (nigdy nie cofa)
+//   POST /api/postep/<kurs>  {start: id, ukonczone:[id]} → wejście do lekcji (liczy czas) i ukończone lekcje (nigdy nie cofa)
+//   GET  /api/quiz/<kurs>/<lekcja>     → próby quizu na koncie {proby, limit, zostalo, zaliczony, najlepszy}
 //   POST /api/quiz/<kurs>/<lekcja> {odp:[[indeksy zaznaczonych]…]} → ocena quizu na serwerze (+ zapis, gdy zalogowany)
 //   POST /api/certyfikat/<kurs> {imie}  → wydaje certyfikat (albo zwraca już wydany)
 //   GET  /api/certyfikat/<numer>       → publiczna weryfikacja (bez e-maila)
 // Dowód ukończenia: wszystkie lekcje kursu ukończone i każdy quiz zaliczony na PROG (quizy ocenia serwer z kluczy w
-// PROGRAM; przeglądarka wysyła tylko zaznaczone odpowiedzi). Film liczy się jako ukończony po 90% (zgłasza odtwarzacz).
+// PROGRAM; przeglądarka wysyła tylko zaznaczone odpowiedzi). Quiz: najwyżej LIMIT_PROB prób na konto, bez odnowienia;
+// odblokowuje admin (POST /api/admin/proby). Lekcja: serwer przyjmuje „ukończona” dopiero po czasie spędzonym w lekcji
+// (PROGRAM.min: film 40% długości, tekst czas szybkiego czytania), liczonym od zgłoszenia wejścia (start) do
+// następnego wejścia, najwyżej SESJA_MAX na jedno wejście.
 // Certyfikat: kurs płatny — każdy z dostępem (zakup, pakiet, abonament); kurs publiczny lub „po zalogowaniu” — tylko
 // osoba z płatnym dostępem (kupiony kurs albo aktywny pakiet/abonament). Wydany zostaje ważny po wygaśnięciu pakietu.
-// KV (DOSTEP): p:<email>:<kurs> = {done:{id:kiedy}, quiz:{id:{dobrze,z,kiedy}}, od}
+// KV (DOSTEP): p:<email>:<kurs> = {done:{id:kiedy}, quiz:{id:{dobrze,z,kiedy}}, proby:{id:n}, czas:{id:s}, akt:{id,t}, od}
 //              cert:<numer> = {nr, imie, kurs, tytul, wideoMin, kiedy, wazny}; w u:<email>: certyfikaty {kurs: numer}, imie
 import { PROGRAM } from './tresc.gen.js';
 
 export const PROG = 0.7;
+export const LIMIT_PROB = 3;
+export const SESJA_MAX = 4 * 3600; // najwięcej czasu z jednego wejścia do lekcji
 const ALFABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // bez 0/O, 1/I/L
 const NR = /^HOEBM-[A-Z0-9]{2,8}-\d{2}-[2-9A-HJKMNP-Z]{6}$/;
 const teraz = () => Math.floor(Date.now() / 1000);
@@ -39,6 +45,24 @@ export function stanKursu(prog, p) {
     quizyDoZaliczenia, ukonczony: !brakLekcji.length && !quizyDoZaliczenia.length };
 }
 
+// Czas spędzony w lekcji (s): zamknięte wejścia + bieżące, jeśli to ta lekcja
+export function czasWLekcji(p, id, t) {
+  const biez = p.akt && p.akt.id === id ? Math.max(0, Math.min(t - p.akt.t, SESJA_MAX)) : 0;
+  return ((p.czas || {})[id] || 0) + biez;
+}
+export function wejdz(p, id, t) {
+  if (p.akt && p.akt.id !== id) p.czas = { ...(p.czas || {}), [p.akt.id]: czasWLekcji(p, p.akt.id, t) };
+  else if (p.akt) p.czas = { ...(p.czas || {}), [id]: czasWLekcji(p, id, t) };
+  p.akt = { id, t };
+}
+const brakCzasu = (prog, p, id, t) => Math.max(0, Math.ceil(((prog.min || {})[id] || 0) - czasWLekcji(p, id, t)));
+const stanProb = (p, id) => {
+  const proby = (p.proby || {})[id] || 0, zal = zaliczony(p.quiz[id]);
+  return { proby, limit: LIMIT_PROB, zostalo: zal ? null : Math.max(0, LIMIT_PROB - proby), zaliczony: zal,
+    zablokowany: !zal && proby >= LIMIT_PROB, najlepszy: p.quiz[id] ? p.quiz[id].dobrze : null };
+};
+export const zablokowane = (prog, p) => Object.keys(prog.quizy).filter(id => stanProb(p, id).zablokowany);
+
 export function numer(slug, kiedy = teraz(), los = crypto.getRandomValues(new Uint8Array(6))) {
   const kod = (slug.replace(/^ebm-/, '').replace(/[^a-z0-9]/g, '').toUpperCase() || 'X').slice(0, 8);
   const rr = String(new Date(kiedy * 1000).getUTCFullYear()).slice(2);
@@ -56,38 +80,44 @@ export async function usunDaneKursanta(env, email, rek, usunCertyfikaty = false)
   if (usunCertyfikaty) for (const nr of Object.values((rek && rek.certyfikaty) || {})) await env.DOSTEP.delete('cert:' + nr);
 }
 
-// Quiz oceniany na serwerze: przeglądarka nie dostaje kluczy (/api/tresc je usuwa), wysyła zaznaczone odpowiedzi.
-// Odpowiedź: wynik i które pytania są dobrze; poprawne odpowiedzi i wyjaśnienia dopiero po zaliczeniu (≥ PROG), żeby
-// jedno „puste” podejście nie zdradzało klucza. Zalogowany z dostępem: zapis najlepszego wyniku i ukończenia lekcji.
-// Kurs publiczny bez logowania: sama ocena, bez zapisu (strona nie ma kluczy żadnego kursu, build.js je usuwa).
-async function obsluzQuiz(req, env, slug, id, h) {
+// Quiz oceniany na serwerze: przeglądarka nie dostaje kluczy (/api/tresc i build.js je usuwają), wysyła zaznaczone odpowiedzi.
+// Zalogowany z dostępem: LIMIT_PROB prób do zaliczenia (potem 403 limit_prob, odblokowuje admin); po nieudanej próbie
+// wynik i które pytania są dobrze, poprawne odpowiedzi i wyjaśnienia dopiero po zaliczeniu. Próby po zaliczeniu się nie liczą.
+// Bez logowania (tylko kursy otwarte): sam wynik ogólny, bez wskazania pytań i kluczy, bez zapisu, limit zapytań na IP —
+// ćwiczenie anonimowo nie zdradza, które odpowiedzi są dobre, a wynik do certyfikatu powstaje tylko na koncie.
+async function obsluzQuiz(req, env, slug, id, M, h) {
   const prog = PROGRAM[slug], klucz = prog && prog.quizy[id];
   if (!klucz) throw new h.Blad(404, 'brak_quizu');
   const auth = req.headers.get('Authorization');
-  const email = auth || !h.maDostep(null, slug) ? await h.zalogowany(env, req) : null;
+  const email = auth || M === 'GET' || !h.maDostep(null, slug) ? await h.zalogowany(env, req) : null;
   if (email && !h.maDostep(await h.wczytaj(env, email), slug)) throw new h.Blad(403, 'brak_dostepu');
+  const kluczP = `p:${email}:${slug}`;
+  const p = email ? { done: {}, quiz: {}, od: null, ...((await env.DOSTEP.get(kluczP, 'json')) || {}) } : null;
+  if (M === 'GET') return h.json({ kurs: slug, id, z: klucz.length, prog: PROG, ...stanProb(p, id) });
+
+  if (!email) await h.limitIP(env, req, 'quiz', 60);
   const b = await h.cialo(req), wyniki = ocenPytania(klucz, b.odp);
   if (!wyniki) throw new h.Blad(400, 'zle_odpowiedzi');
-  const dobrze = wyniki.filter(Boolean).length, z = klucz.length, q = { dobrze, z };
-  let najlepszy = dobrze;
-  if (email) {
-    const kluczP = `p:${email}:${slug}`, t = teraz();
-    const p = { done: {}, quiz: {}, od: null, ...((await env.DOSTEP.get(kluczP, 'json')) || {}) };
-    let zmiana = false;
-    if (!p.done[id]) { p.done[id] = t; zmiana = true; }
-    if (!p.quiz[id] || dobrze > p.quiz[id].dobrze) { p.quiz[id] = { dobrze, z, kiedy: t }; zmiana = true; }
-    najlepszy = p.quiz[id].dobrze;
-    if (zmiana) { p.od = p.od || t; await env.DOSTEP.put(kluczP, JSON.stringify(p)); }
-  }
-  const ok = zaliczony(q);
-  return h.json({ kurs: slug, id, dobrze, z, wyniki, zaliczony: ok, prog: PROG, najlepszy, zapisano: !!email,
-    ...(ok ? { poprawne: klucz, why: (prog.why || {})[id] || null } : {}) });
+  const dobrze = wyniki.filter(Boolean).length, z = klucz.length, ok = zaliczony({ dobrze, z });
+  if (!email) return h.json({ kurs: slug, id, dobrze, z, zaliczony: ok, prog: PROG, zapisano: false });
+
+  const przed = stanProb(p, id);
+  if (przed.zablokowany) throw new h.Blad(403, 'limit_prob');
+  const t = teraz();
+  if (!przed.zaliczony) p.proby = { ...(p.proby || {}), [id]: przed.proby + 1 };
+  if (!p.done[id]) p.done[id] = t;
+  if (!p.quiz[id] || dobrze > p.quiz[id].dobrze) p.quiz[id] = { dobrze, z, kiedy: t };
+  p.od = p.od || t;
+  await env.DOSTEP.put(kluczP, JSON.stringify(p));
+  const po = stanProb(p, id);
+  return h.json({ kurs: slug, id, dobrze, z, wyniki, prog: PROG, zapisano: true, ...po, zaliczony: ok, zaliczonyKiedys: po.zaliczony,
+    ...(po.zaliczony ? { poprawne: klucz, why: (prog.why || {})[id] || null } : {}) });
 }
 
-// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, wyslij, adresWeryfikacji}
+// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, limitIP, wyslij, adresWeryfikacji}
 export async function obsluzCertyfikaty(req, env, s, M, h) {
   const mq = /^\/api\/quiz\/([a-z0-9-]+)\/([A-Za-z0-9_-]+)$/.exec(s);
-  if (mq && M === 'POST') return obsluzQuiz(req, env, mq[1], mq[2], h);
+  if (mq && (M === 'POST' || M === 'GET')) return obsluzQuiz(req, env, mq[1], mq[2], M, h);
   const mp = /^\/api\/postep\/([a-z0-9-]+)$/.exec(s);
   const mc = /^\/api\/certyfikat\/([A-Za-z0-9-]+)$/.exec(s);
   if (!mp && !mc) return null;
@@ -111,24 +141,26 @@ export async function obsluzCertyfikaty(req, env, s, M, h) {
   // Certyfikat usunięty ręcznie z KV (sprzeciw, Polityka 3.4): konto go nie pokazuje i można wystawić nowy
   if (certyfikaty[slug] && !(await env.DOSTEP.get('cert:' + certyfikaty[slug]))) delete certyfikaty[slug];
   const odpowiedz = () => ({ kurs: slug, done: Object.keys(p.done), quiz: Object.fromEntries(Object.entries(p.quiz).map(([id, q]) => [id, q.dobrze])),
-    ...stanKursu(prog, p), prog: PROG, uprawniony, certyfikat: certyfikaty[slug] || null, imie: rek.imie || null });
+    ...stanKursu(prog, p), prog: PROG, uprawniony, certyfikat: certyfikaty[slug] || null, imie: rek.imie || null,
+    limitProb: LIMIT_PROB, zablokowane: zablokowane(prog, p), ...extra });
+  let extra = {};
 
   if (mp && M === 'GET') return h.json(odpowiedz());
 
   if (mp && M === 'POST') {
-    const b = await h.cialo(req), t = teraz();
+    // Wyniki quizów (pole „quizy” starszych wersji strony) liczy tylko POST /api/quiz z limitem prób: tu są pomijane
+    const b = await h.cialo(req), t = teraz(), zaMalo = {};
     let zmiana = false;
-    for (const id of Array.isArray(b.ukonczone) ? b.ukonczone.slice(0, 500) : [])
-      if (typeof id === 'string' && prog.lekcje.includes(id) && !p.done[id]) { p.done[id] = t; zmiana = true; }
-    for (const [id, odp] of Object.entries(b.quizy && typeof b.quizy === 'object' ? b.quizy : {})) {
-      const klucz = prog.quizy[id];
-      if (!klucz) continue;
-      const dobrze = ocenQuiz(klucz, odp);
-      if (dobrze == null) throw new h.Blad(400, 'zle_odpowiedzi');
-      if (!p.done[id]) { p.done[id] = t; zmiana = true; }
-      if (!p.quiz[id] || dobrze > p.quiz[id].dobrze) { p.quiz[id] = { dobrze, z: klucz.length, kiedy: t }; zmiana = true; }
+    if (typeof b.start === 'string' && prog.lekcje.includes(b.start)) { wejdz(p, b.start, t); zmiana = true; }
+    for (const id of Array.isArray(b.ukonczone) ? b.ukonczone.slice(0, 500) : []) {
+      if (typeof id !== 'string' || !prog.lekcje.includes(id) || p.done[id]) continue;
+      const brak = brakCzasu(prog, p, id, t);
+      if (brak) zaMalo[id] = brak; else { p.done[id] = t; zmiana = true; }
     }
     if (zmiana) { p.od = p.od || t; await env.DOSTEP.put(kluczP, JSON.stringify(p)); } // KV: zapis tylko przy zmianie
+    extra = { zaMalo };
+    if (typeof b.start === 'string' && prog.lekcje.includes(b.start))
+      extra.lekcja = { id: b.start, ukonczona: !!p.done[b.start], brakuje: brakCzasu(prog, p, b.start, t) };
     return h.json(odpowiedz());
   }
 

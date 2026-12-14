@@ -36,7 +36,7 @@ for (const slug of [...(PROD.platne || []), ...(PROD.logowanie || [])]) {
   console.log(`tresc: ${slug} — zamkniętych lekcji ${Object.keys(lekcje).length}, filmów ${Object.keys(filmy).length}`);
 }
 // Program każdego kursu dla zapisu postępu i certyfikatów (src/certyfikaty.js): lista lekcji, klucze quizów
-// (indeksy poprawnych odpowiedzi), wyjaśnienia (why, wydawane po zaliczeniu), tytuł i minuty wideo. Klucze quizów zostają w Workerze, quizy ocenia serwer.
+// (indeksy poprawnych odpowiedzi), wyjaśnienia (why, wydawane po zaliczeniu), minimalny czas w lekcji, tytuł i minuty wideo. Klucze quizów zostają w Workerze, quizy ocenia serwer.
 const program = {};
 const zamkniete = new Set([...(PROD.platne || []), ...(PROD.logowanie || [])]);
 const katalogi = [...zamkniete].map(s => [s, path.join(ZRODLO, s)]);
@@ -44,12 +44,23 @@ if (fs.existsSync(PUBLICZNE)) for (const d of fs.readdirSync(PUBLICZNE).sort())
   if (!zamkniete.has(d) && fs.existsSync(path.join(PUBLICZNE, d, 'course.json'))) katalogi.push([d, path.join(PUBLICZNE, d)]);
 for (const [slug, dir] of katalogi) {
   const c = JSON.parse(fs.readFileSync(path.join(dir, 'course.json'), 'utf8'));
-  const ls = c.chapters.flatMap(ch => ch.lessons), quizy = {}, why = {};
+  const ls = c.chapters.flatMap(ch => ch.lessons), quizy = {}, why = {}, min = {};
+  const wj = path.join(dir, 'wideo.json'), wideo = fs.existsSync(wj) ? JSON.parse(fs.readFileSync(wj, 'utf8')) : {};
+  // Minimalny czas w lekcji (s), po którym serwer przyjmuje „ukończona”: film — 40% długości (odtwarzacz zalicza po 90%,
+  // przy 2x to 45% czasu rzeczywistego; zapas na opóźnienia),
+  // tekst — 0,8 progu auto-zaliczenia odtwarzacza (06-lekcja.js: min(45, max(5, słowa/6)) s), quiz — 0 (liczy /api/quiz)
+  for (const l of ls) {
+    if (l.type === 'quiz') continue;
+    const film = l.type === 'video' && wideo[l.id] && wideo[l.id].bunny && l.duration;
+    const slowa = String(l.html || '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
+    const s = film ? Math.floor(l.duration * 0.4) : Math.floor(0.8 * Math.min(45, Math.max(5, slowa / 6)));
+    if (s > 0) min[l.id] = s;
+  }
   for (const l of ls) if (l.quiz && l.quiz.length) {
     quizy[l.id] = l.quiz.map(q => q.choices.map((x, i) => x.ok ? i : -1).filter(i => i >= 0));
     if (l.quiz.some(q => q.why)) why[l.id] = l.quiz.map(q => q.why || '');
   }
-  program[slug] = { tytul: c.title, lekcje: ls.map(l => l.id), quizy, why, wideoMin: Math.round(ls.reduce((s, l) => s + (l.duration || 0), 0) / 60) };
+  program[slug] = { tytul: c.title, lekcje: ls.map(l => l.id), quizy, why, min, wideoMin: Math.round(ls.reduce((s, l) => s + (l.duration || 0), 0) / 60) };
 }
 const brak = pliki.filter(([p]) => !fs.existsSync(p));
 if (brak.length) { console.error('tresc: brak plików:\n  ' + brak.map(x => x[0]).join('\n  ')); process.exit(1); }
