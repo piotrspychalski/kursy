@@ -30,6 +30,10 @@ Ankiety i lekcje live (Zoom) są pomijane. Poprawki ręczne, osobny plik na kurs
   "lekcje": {"NN-NN": {"duration": 127}}                         sama poprawka długości filmu w sekundach (np. po nagraniu
                                     go od nowa); tylko dla lekcji wideo
   "dodaj": {"NN-NN": {"title": …, "type": "text", "html": …}}     nowa lekcja; rozdział = NN w numeracji Thinkific
+  "zalaczniki": {"NN-NN": {"nazwa.png": źródło}}  podmiana ZAWARTOŚCI załącznika z eksportu (nazwa jak w Thinkific,
+                                    np. zamienione AND/NOT): źródło = plik obok pliku poprawek (np. "ebm-101/AND.png"),
+                                    ścieżka względem OneDrive albo nazwa innego załącznika z zalaczniki/ (zamiana dwóch:
+                                    {"AND.png": "NOT.png", "NOT.png": "AND.png"}); nazwa i podpis zostają z Thinkific
   "alt": {"plik.png": "opis"}        tekst alternatywny obrazka z img/, gdy w Thinkific go nie ma
                                     (także pusty rozdział, który wtedy zostaje, albo nowy za ostatnim), kolejność wg klucza
      "html": plik .html obok pliku poprawek (np. "ebm-302/05-02.html" → kursy-tresc/poprawki/ebm-302/05-02.html)
@@ -152,6 +156,19 @@ def img_size(path):
     return None
 
 
+# Podmiana zawartości załącznika z eksportu (poprawki → "zalaczniki"); źródła czytane przed kopiowaniem, więc zamiana
+# dwóch plików miejscami działa
+PODMIEN = fixes.get("zalaczniki", {})
+UZYTE_PODMIANY = set()
+
+
+def zrodlo_podmiany(wpis):
+    for c in (os.path.join(os.path.dirname(POPRAWKI), wpis), os.path.join(ONEDRIVE, wpis) if "/" in wpis else None):
+        if c and os.path.isfile(c):
+            return c
+    return None if "/" in wpis else w_zalacznikach(wpis)
+
+
 # --- załączniki: eksport zapisał je jako „<klucz> <slug lekcji> - <nazwa pliku>” w kursy/NN slug/zalaczniki/
 def attachments(key, data, report):
     files = data.get("download_files") or (data.get("lesson") or {}).get("download_files") or (data.get("html_item") or {}).get("download_files") or []
@@ -162,10 +179,17 @@ def attachments(key, data, report):
         if not cand:
             report["dropped"].append(f"{key}: brak załącznika {name}")
             continue
+        zrodlo = cand[0]
+        if name in PODMIEN.get(key, {}):
+            UZYTE_PODMIANY.add((key, name))
+            zrodlo = zrodlo_podmiany(PODMIEN[key][name])
+            if not zrodlo:
+                report["dropped"].append(f"{key}: zalaczniki: nie ma {PODMIEN[key][name]} (dla {name}); zostaje plik z eksportu")
+                zrodlo = cand[0]
         stem, ext = os.path.splitext(name)
         dst = f"{key}-{slugify(stem, 40)}{ext.lower()}"
         os.makedirs(PLIKI, exist_ok=True)
-        shutil.copyfile(cand[0], os.path.join(PLIKI, dst))
+        shutil.copyfile(zrodlo, os.path.join(PLIKI, dst))
         label = (f.get("label") or stem).strip()
         if label.lower().endswith(ext.lower()):
             label = label[: -len(ext)]
@@ -557,6 +581,11 @@ for key, pytania in sorted(fixes.get("quiz", {}).items()):
                 report["dropped"].append(f"quiz: {key} pytanie {nr}: nieznane pole {pole} (są: why, prompt)")
                 continue
             qs[int(nr) - 1][pole] = clean_html(wartosc, key, report)
+
+for key, wpisy in sorted(PODMIEN.items()):
+    for nazwa in sorted(wpisy):
+        if (key, nazwa) not in UZYTE_PODMIANY:
+            report["dropped"].append(f"zalaczniki: {key} nie ma załącznika {nazwa} z eksportu")
 
 for old, new in fixes.get("tekst", []):
     n = [0]
