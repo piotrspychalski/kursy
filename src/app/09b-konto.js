@@ -106,52 +106,52 @@ const KONTO = (() => {
   }
 
   // Formularz logowania: e-mail (link) i przycisk Google
+  // Formularz logowania. Krok 1: przycisk „Zaakceptuj Regulamin i przejdź do logowania” (wyraźna akceptacja zamiast pola).
+  // Krok 2: e-mail z linkiem albo przycisk Google; skrypt accounts.google.com ładujemy dopiero po akceptacji (kliknięciu).
+  // Akceptacja zapamiętana w tej karcie (sessionStorage, z wersją Regulaminu), więc ponowne otwarcie okna jej nie powtarza.
+  const AKC = 'hoebm-kursy:regulamin';
   function logowanie(el, poZalogowaniu) {
-    el.innerHTML = `<form class="k-login" novalidate>
+    el.innerHTML = `<div class="k-akc"><p class="k-meta">Logowanie i Konto działają według <a href="../regulamin/" target="_blank" rel="noopener">Regulaminu</a> House of EBM.</p>
+        <p><button type="button" class="btn k-akc-btn">Zaakceptuj Regulamin i przejdź do logowania</button></p></div>
+      <div class="k-krok2" hidden><form class="k-login" novalidate>
         <label for="kEmail">Adres e-mail</label>
         <div class="k-wiersz"><input id="kEmail" type="email" autocomplete="email" inputmode="email" required placeholder="imie@przyklad.pl">
         <button class="btn jasny" type="submit">Wyślij link</button></div>
-        ${poleRegulaminu()}
         <label class="k-pole"><input type="checkbox" name="newsletter"><span>Chcę dostawać newsletter House of EBM na podany e-mail: informacje o nowych kursach, materiałach i ofertach. Mogę się wypisać w każdej chwili. <a href="../regulamin/#newsletter" target="_blank" rel="noopener">Regulamin newslettera</a>.</span></label>
         <p class="k-info" role="status" hidden></p>
-      </form><div class="k-google" hidden><span>albo</span><button type="button" class="btn jasny k-gstart">Zaloguj przez Google</button><div class="k-gbtn"></div>
-        <p class="k-meta">Google przekaże nam Twój adres e-mail. Nie dostaniemy dostępu do Twojego konta Google.</p></div>
+      </form><div class="k-google" hidden><span>albo</span><div class="k-gbtn"></div>
+        <p class="k-meta">Google przekaże nam Twój adres e-mail. Nie dostaniemy dostępu do Twojego konta Google.</p></div></div>
       <p class="k-adm">Administrator danych: House of EBM (Piotr Spychalski, Gdańsk). Do Konta wystarczy adres e-mail. <a href="../prywatnosc/" target="_blank" rel="noopener">Polityka prywatności</a></p>`;
-    const f = $('form', el), info = $('.k-info', el), reg = $('[name=regulamin]', f);
+    const f = $('form', el), info = $('.k-info', el), krok1 = $('.k-akc', el), krok2 = $('.k-krok2', el);
     const zgody = () => ({ newsletter: f.newsletter.checked });
-    reg.addEventListener('change', () => reg.closest('.k-zgoda').classList.remove('brak'));
+    let wersja = null;
+    const pokazKrok2 = async () => {
+      krok1.hidden = true; krok2.hidden = false;
+      const c = await pobierzCennik();
+      wersja = (c && c.regulamin) || await regulamin();
+      try { sessionStorage.setItem(AKC, wersja); } catch (e) { /* tryb prywatny */ }
+      if (!c || !c.google || !el.isConnected) return;
+      const g = $('.k-google', el);
+      google(() => {
+        g.hidden = false;
+        window.google.accounts.id.initialize({ client_id: c.google, ux_mode: 'popup', callback: async r => {
+          const { status, d } = await api('POST', '/api/zaloguj/google', { credential: r.credential, zgody: zgody(), regulamin: wersja });
+          if (status === 200) { zapisz(d); if (poZalogowaniu) poZalogowaniu(); trasa(); } else { info.hidden = false; info.textContent = komunikat(d); }
+        } });
+        window.google.accounts.id.renderButton($('.k-gbtn', g), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'pl', width: Math.min(400, Math.max(240, $('.k-wiersz', el).offsetWidth || 300)) });
+      });
+    };
+    $('.k-akc-btn', el).addEventListener('click', () => { pokazKrok2(); $('#kEmail', el).focus(); });
+    regulamin().then(v => { let z = null; try { z = sessionStorage.getItem(AKC); } catch (e) { /* tryb prywatny */ } if (z && z === v && el.isConnected) pokazKrok2(); });
     f.addEventListener('submit', async e => {
       e.preventDefault();
-      if (!reg.checked) return brakPola(reg);
       const email = $('#kEmail', el).value.trim(), b = $('button', f);
       b.disabled = true;
-      const { status, d } = await api('POST', '/api/zaloguj', { email, zgody: zgody(), regulamin: await regulamin(), ...wroc() });
+      const { status, d } = await api('POST', '/api/zaloguj', { email, zgody: zgody(), regulamin: wersja || await regulamin(), ...wroc() });
       b.disabled = false; info.hidden = false;
       info.innerHTML = status === 200
         ? `Wysłaliśmy link logowania na <b>${esc(email)}</b>. Kliknij go w ciągu 20 minut, najlepiej w tej przeglądarce.${d.link ? ` <br><small>Tryb testowy: <a href="${esc(d.link)}">otwórz link</a></small>` : ''}`
         : esc(komunikat(d));
-    });
-    // Google: własny przycisk; skrypt accounts.google.com ładujemy dopiero po kliknięciu (i po akceptacji Regulaminu),
-    // potem pokazujemy właściwy przycisk Google (drugie kliknięcie otwiera okno logowania)
-    pobierzCennik().then(c => {
-      if (!c || !c.google || !el.isConnected) return;
-      const g = $('.k-google', el), start = $('.k-gstart', g);
-      g.hidden = false;
-      start.addEventListener('click', () => {
-        if (!reg.checked) return brakPola(reg);
-        start.disabled = true;
-        google(() => {
-        start.hidden = true;
-        window.google.accounts.id.initialize({ client_id: c.google, ux_mode: 'popup', use_fedcm_for_prompt: true, cancel_on_tap_outside: false, callback: async r => {
-          if (!reg.checked) { brakPola(reg); return; }
-          const { status, d } = await api('POST', '/api/zaloguj/google', { credential: r.credential, zgody: zgody(), regulamin: c.regulamin || await regulamin() });
-          if (status === 200) { zapisz(d); if (poZalogowaniu) poZalogowaniu(); trasa(); } else { info.hidden = false; info.textContent = komunikat(d); }
-        } });
-        window.google.accounts.id.renderButton($('.k-gbtn', g), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'pl', width: Math.min(400, Math.max(240, $('.k-wiersz', el).offsetWidth || 300)) });
-        // Od razu okno wyboru konta Google (jedno kliknięcie); przycisk Google zostaje, gdyby przeglądarka okna nie pokazała
-        window.google.accounts.id.prompt();
-        });
-      });
     });
   }
   let gis = null;
@@ -363,6 +363,7 @@ const KONTO = (() => {
   .k-op-opis{grid-column:1/-1;font:400 13px/1.45 var(--sans);opacity:.85}
   .k-dalej{margin:14px 0 6px}.k-dalej .btn:disabled{opacity:.5;cursor:not-allowed}
   .k-podpowiedz{margin:0 0 8px}
+  .k-akc{margin:6px 0 4px}.k-akc .k-meta{margin:0 0 10px}.k-akc-btn{width:100%;max-width:400px}
   .k-adm{font-size:11px;line-height:1.4;color:var(--muted);margin:16px 0 0}.k-adm a{color:inherit}
   .k-google .btn{margin-bottom:6px}.k-google .k-meta{font-size:12px;margin:6px 0 0}
   .k-odst{font-size:14px}
