@@ -63,6 +63,9 @@ for (const k of KATALOG.kursy) {
   ok(/^KURSY\.dodaj\(\{.*\}\);\n$/s.test(s), `dist/kursy/k/${k.slug}.js: format`);
   const dane = JSON.parse(s.slice('KURSY.dodaj('.length, -3));
   for (const [id, m] of Object.entries(dane.media)) ok(!m.file, `${k.slug} ${id}: lokalny plik wideo w publikacji`);
+  // Klucze quizów zostają w Workerze (POST /api/quiz): na stronie pytania bez „ok” i „why”, także w kursach otwartych
+  for (const l of dane.chapters.flatMap(ch => ch.lessons)) for (const q of l.quiz || [])
+    ok(!('why' in q) && q.choices.every(x => !('ok' in x)), `${k.slug} ${l.id}: klucz albo wyjaśnienie quizu na stronie`);
 }
 
 // 2b. Kurs płatny z prywatnego repo (przykładowe kursy-tresc i produkty.json): na stronę sam program i podgląd,

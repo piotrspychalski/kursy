@@ -59,7 +59,7 @@ export async function usunDaneKursanta(env, email, rek, usunCertyfikaty = false)
 // Quiz oceniany na serwerze: przeglądarka nie dostaje kluczy (/api/tresc je usuwa), wysyła zaznaczone odpowiedzi.
 // Odpowiedź: wynik i które pytania są dobrze; poprawne odpowiedzi i wyjaśnienia dopiero po zaliczeniu (≥ PROG), żeby
 // jedno „puste” podejście nie zdradzało klucza. Zalogowany z dostępem: zapis najlepszego wyniku i ukończenia lekcji.
-// Kurs publiczny bez logowania: sama ocena, bez zapisu. wyjasnienia(slug, id) → [why…] z płatnej treści (index.js).
+// Kurs publiczny bez logowania: sama ocena, bez zapisu (strona nie ma kluczy żadnego kursu, build.js je usuwa).
 async function obsluzQuiz(req, env, slug, id, h) {
   const prog = PROGRAM[slug], klucz = prog && prog.quizy[id];
   if (!klucz) throw new h.Blad(404, 'brak_quizu');
@@ -81,10 +81,10 @@ async function obsluzQuiz(req, env, slug, id, h) {
   }
   const ok = zaliczony(q);
   return h.json({ kurs: slug, id, dobrze, z, wyniki, zaliczony: ok, prog: PROG, najlepszy, zapisano: !!email,
-    ...(ok ? { poprawne: klucz, why: h.wyjasnienia(slug, id) } : {}) });
+    ...(ok ? { poprawne: klucz, why: (prog.why || {})[id] || null } : {}) });
 }
 
-// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, wyslij, adresWeryfikacji, wyjasnienia}
+// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, wyslij, adresWeryfikacji}
 export async function obsluzCertyfikaty(req, env, s, M, h) {
   const mq = /^\/api\/quiz\/([a-z0-9-]+)\/([A-Za-z0-9_-]+)$/.exec(s);
   if (mq && M === 'POST') return obsluzQuiz(req, env, mq[1], mq[2], h);

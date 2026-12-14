@@ -155,7 +155,9 @@ test('POST /api/quiz: serwer ocenia odpowiedzi, klucz i wyjaśnienia dopiero po 
   assert.ok(d.done.includes('01-03') && !d.quizyDoZaliczenia.length);
   // Kurs publiczny: ocena bez logowania, bez zapisu; po zalogowaniu wynik idzie na konto
   ({ d } = await zJson(await zapytanie(env, 'POST', '/api/quiz/test-darmowy/01-02', { odp: DOBRZE_D['01-02'] })));
-  assert.deepEqual([d.dobrze, d.zaliczony, d.zapisano], [3, true, false]);
+  assert.deepEqual([d.dobrze, d.zaliczony, d.zapisano, d.poprawne, d.why], [3, true, false, [[0], [0, 1], [1]], ['<p>Bo a.</p>', '', '']]);
+  ({ d } = await zJson(await zapytanie(env, 'POST', '/api/quiz/test-darmowy/01-02', { odp: [[1], [0], [0]] })));
+  assert.deepEqual([d.dobrze, d.zaliczony, 'poprawne' in d, 'why' in d], [0, false, false, false], 'kurs otwarty: klucz tylko po zaliczeniu');
   ({ d } = await zJson(await zapytanie(env, 'POST', '/api/quiz/test-darmowy/01-02', { odp: [[0], [0], [1]] }, h)));
   assert.deepEqual([d.dobrze, d.wyniki, d.zapisano], [2, [true, false, true], true]);
   assert.equal((await zJson(await zapytanie(env, 'GET', D, null, h))).d.quiz['01-02'], 2);

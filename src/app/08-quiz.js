@@ -30,7 +30,7 @@ function quiz(k, l, el) {
     }
     b.hidden = true;
     const odp = pytania.map((q, qi) => $$(`input[name="q${qi}"]`, el).map((p, ci) => p.checked ? ci : -1).filter(ci => ci >= 0));
-    // Kurs płatny: przeglądarka nie zna kluczy (Worker usuwa je z /api/tresc), odpowiedzi ocenia serwer
+    // Strona nie zna kluczy (build.js i /api/tresc je usuwają), odpowiedzi ocenia serwer; ocena lokalna tylko dla danych z kluczami
     if (!pytania.every(q => q.choices.every(c => 'ok' in c))) return sprawdzNaSerwerze(odp);
     let dobrze = 0;
     pytania.forEach((q, qi) => {
