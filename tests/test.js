@@ -47,6 +47,7 @@ const js = html.split('<script>')[1].split('</script>')[0];
 try { new Function(js); } catch (e) { ok(false, 'dist/kursy/index.html: błąd składni JS ' + e.message); }
 ok(!fs.existsSync(path.join(D, 'kursy', 'media')), 'dist/kursy/media nie może trafić do publikacji (bez OneDrive)');
 const KATALOG = JSON.parse(html.match(/const KATALOG = (.*);\n/)[1]);
+ok(!KATALOG.zapowiedzi.some(z => KATALOG.kursy.some(k => k.slug === z.slug)), '„Wkrótce”: kurs, który jest już w katalogu');
 for (const k of KATALOG.kursy) {
   const plik = path.join(D, 'kursy', 'k', k.slug + '.js');
   ok(fs.existsSync(plik), `dist/kursy/k/${k.slug}.js`);
