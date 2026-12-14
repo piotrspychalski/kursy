@@ -40,6 +40,7 @@ Ankiety i lekcje live (Zoom) są pomijane. Poprawki ręczne, osobny plik na kurs
   "alt": {"plik.png": "opis"}        tekst alternatywny obrazka z img/, gdy w Thinkific go nie ma
                                     (także pusty rozdział, który wtedy zostaje, albo nowy za ostatnim), kolejność wg klucza
      "html": plik .html obok pliku poprawek (np. "ebm-302/05-02.html" → kursy-tresc/poprawki/ebm-302/05-02.html)
+     obrazki w takim html: <img src="ebm-201/claude-panel.png"> = plik względem katalogu poprawek
              albo sam HTML; przechodzi przez to samo czyszczenie co eksport (p, h2–h4, listy, tabele, strong, em, a);
              nowy film w tekście: <video class="wplecione" data-media="NN-NN-wN"></video> + źródło w "video"
   "rozdzialy": {"NN": "tytuł"}       tytuł rozdziału (wymagany dla nowego rozdziału za ostatnim z Thinkific)
@@ -111,6 +112,10 @@ def local_image(key, url):
     base = os.path.basename(urllib.parse.urlparse(url).path) or "img"
     cand = img_files.get(key, {})
     src = cand.get(base) or next((v for k, v in cand.items() if base.startswith(k) and len(k) >= 20), None)
+    if not src and "://" not in url and not url.startswith("/"):      # obrazek lekcji z "dodaj": plik obok poprawek
+        c = os.path.normpath(os.path.join(os.path.dirname(POPRAWKI), urllib.parse.unquote(url)))
+        if c.startswith(os.path.dirname(POPRAWKI) + os.sep) and os.path.isfile(c):
+            src = c
     if not src:
         return None
     stem, ext = os.path.splitext(urllib.parse.unquote(base))
