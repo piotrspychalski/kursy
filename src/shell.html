@@ -276,6 +276,20 @@ body.tryb-lekcji footer.stopka { max-width: none; margin: 0 0 0 var(--side); bor
   body.tryb-lekcji .lekcja { padding-bottom: 32px; }
   body.tryb-lekcji footer.stopka { margin: 0; border-left: 0; padding: 16px 16px calc(84px + env(safe-area-inset-bottom)); }
 }
+/* Stopka „O autorze”: przycisk w tekście stopki i okno z krótkim bio oraz informacją o narzędziach LLM */
+footer.stopka .autor-btn { color: var(--muted); text-align: left; }
+footer.stopka .autor-btn:hover { color: var(--ink); }
+dialog.autor { border: 2px solid var(--ink); background: var(--paper); color: var(--ink-2); padding: 22px 26px 18px; width: min(540px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; font-size: 15px; line-height: 1.55; }
+dialog.autor::backdrop { background: rgba(56, 48, 95, .28); }
+dialog.autor .kicker { margin: 0 0 2px; }
+dialog.autor h2 { margin: 0 0 12px; padding-right: 28px; }
+dialog.autor h3 { font: 600 13px var(--sans); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 6px; padding-top: 14px; border-top: 1px solid var(--hair); }
+dialog.autor p { margin: 0 0 10px; }
+dialog.autor .linki { font-size: 13.5px; }
+dialog.autor .zamknij { position: absolute; right: 12px; top: 10px; width: 36px; height: 36px; background: none; border: 0; font-size: 18px; color: var(--muted); }
+dialog.autor .zamknij:hover { color: var(--ink); }
+dialog.autor .dol-okna { margin-top: 14px; }
+@media (max-width: 560px) { dialog.autor { padding: 18px 18px 14px; font-size: 14.5px; } }
 /* Znacznik ukończenia pod lekcją: pojawia się sam po zaliczeniu, z linkiem „cofnij” */
 .ukonczona { display: inline-flex; align-items: center; gap: 10px; margin: 0; min-height: 44px; font: 600 15px var(--sans); color: var(--ink); }
 .ukonczona[hidden] { display: none; }
@@ -293,7 +307,17 @@ body.tryb-lekcji footer.stopka { max-width: none; margin: 0 0 0 var(--side); bor
 </header>
 <main id="app"></main>
 <noscript><div class="strona"><h1>Kursy</h1><p class="lead">Ta strona potrzebuje JavaScriptu. Włącz go w przeglądarce, żeby zobaczyć kursy.</p></div></noscript>
-<footer class="stopka">© 2026 House of EBM · Piotr Spychalski, MD, PhD. Treści kursów: wszelkie prawa zastrzeżone. Materiały edukacyjne, nie porada medyczna. · <a href="../prywatnosc/">Polityka prywatności</a> · <a href="../regulamin/">Regulamin</a> <span class="typ">v%VERSION%</span></footer>
+<footer class="stopka">© 2026 House of EBM · <button type="button" class="link autor-btn" id="autorBtn" aria-haspopup="dialog" aria-controls="autor">O autorze: Piotr Spychalski, MD, PhD</button>. Treści kursów: wszelkie prawa zastrzeżone. Materiały edukacyjne, nie porada medyczna. · <a href="../prywatnosc/">Polityka prywatności</a> · <a href="../regulamin/">Regulamin</a> <span class="typ">v%VERSION%</span></footer>
+<dialog class="autor" id="autor" aria-labelledby="autorTytul">
+  <form method="dialog"><button class="zamknij" aria-label="Zamknij">✕</button></form>
+  <p class="kicker">O autorze</p>
+  <h2 id="autorTytul">Piotr Spychalski, MD, PhD</h2>
+  <p>Lekarz, specjalista chirurgii ogólnej w Klinice Chirurgii Onkologicznej, Transplantacyjnej i Ogólnej UCK w Gdańsku i adiunkt Gdańskiego Uniwersytetu Medycznego (doktor nauk medycznych od 2021 r.). Autor 53 artykułów indeksowanych w PubMed, m.in. w <i>JAMA</i> i <i>Gut</i> (h-index 15 według Scopus). Kieruje projektem CORAL finansowanym przez Agencję Badań Medycznych i jest głównym badaczem ośrodka GUMed w projekcie ECOPOP (Horyzont Europa).</p>
+  <p class="linki"><a href="https://piotrspychalski.pl/" target="_blank" rel="noopener">piotrspychalski.pl</a> · <a href="https://orcid.org/0000-0001-7111-4660" target="_blank" rel="noopener">ORCID 0000-0001-7111-4660</a></p>
+  <h3>Jak powstały kursy</h3>
+  <p>Kursy przygotowano z wykorzystaniem narzędzi LLM (dużych modeli językowych). Wszystkie treści sprawdził autor. Część filmów lub ich fragmentów ma narrację syntetyczną głosem autora z wykorzystaniem narzędzia ElevenLabs; takie filmy są oznaczone na slajdach.</p>
+  <form method="dialog" class="dol-okna"><button class="btn jasny">Zamknij</button></form>
+</dialog>
 <script>
 const KATALOG = %KATALOG%;
 /*APP*/

@@ -49,7 +49,7 @@ document.addEventListener('keydown', e => {
   if (!document.body.classList.contains('tryb-lekcji') || e.altKey || e.ctrlKey || e.metaKey) return;
   const el = document.activeElement, t = el && el.tagName;
   if (['INPUT', 'TEXTAREA', 'SELECT', 'VIDEO', 'IFRAME'].includes(t) || (el && el.isContentEditable)) return;
-  if ($('#skroty[open], #powiekszenie[open]')) return;
+  if ($('dialog[open]')) return; // otwarte okno (skróty, powiększenie, konto, o autorze) ma własną klawiaturę
   const nast = () => { const a = $('.dalej .btn'); if (a) a.click(); };
   const poprz = () => { const a = $('.dalej .wstecz'); if (a) a.click(); };
   const f = odtwarzacz, klucz = e.key;
