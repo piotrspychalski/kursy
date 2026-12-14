@@ -183,13 +183,6 @@ dialog.powiekszenie .zamknij { position: fixed; top: 10px; right: 12px; width: 4
 button.link { background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font: inherit; }
 button.link:hover { color: var(--ink-2); }
 .koniec { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 36px; }
-.ukoncz { display: inline-flex; align-items: center; gap: 10px; font: 600 15px var(--sans); color: var(--ink); cursor: pointer; position: relative; min-height: 44px; padding-right: 8px; } /* cały wiersz do kliknięcia palcem */
-.ukoncz input { position: absolute; opacity: 0; width: 18px; height: 18px; margin: 0; cursor: pointer; }
-.ukoncz .znak { width: 18px; height: 18px; margin: 0; }
-.ukoncz .znak::after { left: 5px; top: 2px; width: 4px; height: 9px; }
-.ukoncz input:checked + .znak { border-color: var(--ink); background: var(--ink); }
-.ukoncz input:checked + .znak::after { content: ""; position: absolute; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.ukoncz input:focus-visible + .znak { outline: 2px solid var(--blood); outline-offset: 2px; }
 .skroty { font-size: 13px; color: var(--muted); }
 .wznow { font-size: 13.5px; color: var(--muted); margin: -12px 0 18px; }
 .wideo .napis { position: absolute; top: 12px; right: 12px; z-index: 2; background: rgba(20, 17, 42, .82); color: #fff; font: 600 13px var(--mono);

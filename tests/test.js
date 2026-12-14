@@ -47,6 +47,14 @@ const js = html.split('<script>')[1].split('</script>')[0];
 try { new Function(js); } catch (e) { ok(false, 'dist/kursy/index.html: błąd składni JS ' + e.message); }
 ok(!fs.existsSync(path.join(D, 'kursy', 'media')), 'dist/kursy/media nie może trafić do publikacji (bez OneDrive)');
 const KATALOG = JSON.parse(html.match(/const KATALOG = (.*);\n/)[1]);
+{ // CSP: każdy skrypt wpisany w stronę ma swój skrót, bez 'unsafe-inline' dla skryptów
+  const c = (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/) || [])[1] || '';
+  const sc = (c.match(/script-src ([^;]+)/) || [])[1] || '';
+  ok(c && !sc.includes('unsafe-inline'), 'CSP: brak meta albo script-src z unsafe-inline');
+  for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))
+    ok(sc.includes(`'sha256-${require('crypto').createHash('sha256').update(m[1], 'utf8').digest('base64')}'`), 'CSP: skrypt w stronie bez skrótu');
+  ok(/frame-src[^;]*iframe\.mediadelivery\.net/.test(c), 'CSP: brak Bunny w frame-src');
+}
 ok(!KATALOG.zapowiedzi.some(z => KATALOG.kursy.some(k => k.slug === z.slug)), '„Wkrótce”: kurs, który jest już w katalogu');
 for (const k of KATALOG.kursy) {
   const plik = path.join(D, 'kursy', 'k', k.slug + '.js');
