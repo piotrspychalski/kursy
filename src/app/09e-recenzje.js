@@ -17,13 +17,18 @@ const RECENZJE = (() => {
     return `<span class="r-odz"><span class="r-pas" aria-hidden="true"><span style="width:${(sr / 5 * 100).toFixed(1)}%"></span></span>` +
       `<b>${esc(liczba(sr))}</b><span class="sr"> na 5</span> <span class="r-ile">(${esc(ocenSlownie(ile))})</span></span>`;
   }
+  // Recenzje przeniesione z Thinkific: dopisek i objaśnienie w języku kursu (course.json → lang)
+  const ZRODLO = {
+    pl: { dopisek: 'opinia z Thinkific', nota: 'Recenzje oznaczone „opinia z Thinkific” wystawili kursanci na platformie Thinkific, na której kurs był dostępny do grudnia 2026. Przenieśliśmy je bez zmian w treści i ocenie; podpis skróciliśmy do imienia i inicjału.' },
+    en: { dopisek: 'review from Thinkific', nota: 'Reviews marked “review from Thinkific” were written by learners on Thinkific, where this course was available until December 2026. We moved them here without changing their text or rating; names are shortened to first name and initial.' } };
+  const zrodloTeksty = k => ZRODLO[((KATALOG.kursy.find(x => x.slug === k.slug) || {}).lang) === 'en' ? 'en' : 'pl'];
   const ocenSlownie = n => `${n} ${n === 1 ? 'ocena' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'oceny' : 'ocen'}`;
   const data = t => new Date(t * 1000).toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' });
   const sesja = () => !!(KONTO.stan() && KONTO.stan().sesja);
 
-  function recenzja(r) {
+  function recenzja(r, zt = ZRODLO.pl) {
     const o = Math.min(5, Math.max(0, Math.round(Number(r.ocena) || 0)));
-    return `<li class="r-item"><p class="r-gora">${gw(o)}<span class="sr">Ocena ${o} na 5.</span> <b>${esc(r.podpis)}</b> <span class="r-data">${r.zrodlo === 'thinkific' ? 'opinia z Thinkific' : r.kiedy ? esc(data(r.kiedy)) : ''}</span></p>
+    return `<li class="r-item"><p class="r-gora">${gw(o)}<span class="sr">Ocena ${o} na 5.</span> <b>${esc(r.podpis)}</b> <span class="r-data">${r.zrodlo === 'thinkific' ? zt.dopisek : r.kiedy ? esc(data(r.kiedy)) : ''}</span></p>
       ${r.tytul ? `<p class="r-tyt">${esc(r.tytul)}</p>` : ''}${r.tekst ? `<p class="r-tekst">${esc(r.tekst)}</p>` : ''}</li>`;
   }
   function wybor(ocena) {
@@ -32,7 +37,7 @@ const RECENZJE = (() => {
   }
 
   function rysuj(sek, k, d) {
-    const moja = d.moja, ile = d.ile || 0;
+    const moja = d.moja, ile = d.ile || 0, zt = zrodloTeksty(k);
     const naglowek = ile ? `<p class="r-srednia">${odznaka(d)}</p>` : '<p class="r-brak">Ten kurs nie ma jeszcze opublikowanych recenzji.</p>';
     let forma = '';
     if (moja && !sek._edycja) {
@@ -51,7 +56,7 @@ const RECENZJE = (() => {
     } else if (!sesja()) {
       forma = `<p class="r-zaloguj">Uczysz się w tym kursie? <button type="button" class="link" data-r="zaloguj">Zaloguj się</button>, żeby ocenić jego przydatność.</p>`;
     }
-    sek.innerHTML = `<h2 id="recenzjeTytul">Recenzje</h2>${naglowek}${forma}${ile ? `<ol class="r-lista">${d.lista.map(recenzja).join('')}</ol>` : ''}${(d.lista || []).some(r => r.zrodlo === 'thinkific') ? '<p class="r-zrodlo">Recenzje oznaczone „opinia z Thinkific” wystawili kursanci na platformie Thinkific, na której kurs był dostępny do grudnia 2026. Przenieśliśmy je bez zmian w treści i ocenie; podpis skróciliśmy do imienia i inicjału.</p>' : ''}`;
+    sek.innerHTML = `<h2 id="recenzjeTytul">Recenzje</h2>${naglowek}${forma}${ile ? `<ol class="r-lista">${d.lista.map(r => recenzja(r, zt)).join('')}</ol>` : ''}${(d.lista || []).some(r => r.zrodlo === 'thinkific') ? `<p class="r-zrodlo"${zt === ZRODLO.en ? ' lang="en"' : ''}>${esc(zt.nota)}</p>` : ''}`;
     const f = $('form', sek);
     if (f) f.addEventListener('submit', e => wyslij(e, sek, k, d));
     $$('[data-r]', sek).forEach(b => b.addEventListener('click', async () => {
