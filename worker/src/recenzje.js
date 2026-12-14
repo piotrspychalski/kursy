@@ -1,17 +1,24 @@
 // Kursy House of EBM — recenzje kursów z oceną przydatności (1–5 gwiazdek). (c) 2026 Piotr Spychalski · kod: MIT
 // Recenzja jest publiczna dopiero po zatwierdzeniu przez właściciela w /admin/ (zakładka „Recenzje”).
+//   GET  /api/recenzje                    → oceny wszystkich kursów {oceny: {kurs: {srednia, ile}}} (katalog, publiczne)
 //   GET  /api/recenzje/<kurs>             → opublikowane recenzje, średnia i liczba ocen; z sesją także „moja” i „mozna”
 //   POST /api/recenzje/<kurs> {ocena, tekst, podpis} → nowa albo poprawiona recenzja (zalogowany z dostępem do kursu);
 //                                            zawsze trafia do zatwierdzenia, także poprawka opublikowanej
 //   POST /api/recenzje/<kurs>/usun        → kursant usuwa swoją recenzję
 //   GET  /api/admin/recenzje              → wszystkie recenzje (z e-mailem), najnowsze najpierw
 //   POST /api/admin/recenzje {kurs, email, akcja: "zatwierdz"|"odrzuc"|"usun"} → decyzja właściciela
+//   POST /api/admin/recenzje/import       → recenzje z Thinkific (recenzje-thinkific.js) jako opublikowane, z polem
+//                                            zrodlo: "thinkific"; klucz rec:<kurs>:thinkific-<n>. Jednorazowo dla każdego kursu (znacznik
+//                                            recimport:thinkific:<kurs>), więc recenzja usunięta w panelu nie wraca; kurs, którego
+//                                            jeszcze nie ma na stronie, zostaje na później
 // KV (DOSTEP): rec:<kurs>:<email> = {kurs, email, ocena, tekst, podpis, stan: "oczekuje"|"opublikowana"|"odrzucona",
 //              utworzono, zmieniono, decyzja: {kiedy, przez} | null}; metadane {s: stan, o: ocena, t: zmieniono}
 //              recpub:<kurs> = {lista: [{ocena, tekst, podpis, kiedy}], srednia, ile} — gotowa lista publiczna,
 //              przebudowywana po każdej decyzji (publiczny odczyt to jedno get, bez list())
+//              recsum = {kurs: {srednia, ile}} — oceny do katalogu, aktualizowane razem z recpub
 // Jedna recenzja na osobę i kurs. Usunięcie konta usuwa też jego recenzje (usunRecenzje, wołane z index.js).
 import { PROGRAM } from './tresc.gen.js';
+import { THINKIFIC } from './recenzje-thinkific.js';
 
 const teraz = () => Math.floor(Date.now() / 1000);
 const normEmail = e => String(e || '').trim().toLowerCase();
@@ -33,7 +40,8 @@ export function sprawdzRecenzje(b, Blad) {
   return { ocena, tekst, podpis };
 }
 
-const publiczna = r => ({ ocena: r.ocena, tekst: r.tekst, podpis: r.podpis, kiedy: r.opublikowano || r.zmieniono });
+const publiczna = r => ({ ocena: r.ocena, tekst: r.tekst, podpis: r.podpis, kiedy: r.zrodlo ? null : r.opublikowano || r.zmieniono,
+  ...(r.tytul ? { tytul: r.tytul } : {}), ...(r.zrodlo ? { zrodlo: r.zrodlo } : {}) });
 const dlaKursanta = r => r && { ocena: r.ocena, tekst: r.tekst, podpis: r.podpis, stan: r.stan, zmieniono: r.zmieniono };
 
 async function wszystkieKlucze(env, prefix) {
@@ -51,11 +59,14 @@ async function wszystkieKlucze(env, prefix) {
 export async function przebuduj(env, kurs) {
   const k = (await wszystkieKlucze(env, `rec:${kurs}:`)).filter(x => !x.metadata || x.metadata.s === 'opublikowana');
   const rek = (await Promise.all(k.map(x => env.DOSTEP.get(x.name, 'json')))).filter(r => r && r.stan === 'opublikowana');
-  rek.sort((a, b) => (b.opublikowano || 0) - (a.opublikowano || 0));
+  rek.sort((a, b) => (b.opublikowano || 0) - (a.opublikowano || 0) || a.email.localeCompare(b.email, 'en', { numeric: true })); // przeniesione z Thinkific: w kolejności z Thinkific
   const ile = rek.length, srednia = ile ? Math.round(rek.reduce((s, r) => s + r.ocena, 0) / ile * 10) / 10 : null;
   const pub = { lista: rek.map(publiczna), srednia, ile };
   if (ile) await env.DOSTEP.put('recpub:' + kurs, JSON.stringify(pub));
   else await env.DOSTEP.delete('recpub:' + kurs);
+  const sum = (await env.DOSTEP.get('recsum', 'json')) || {};
+  if (ile) sum[kurs] = { srednia, ile }; else delete sum[kurs];
+  await env.DOSTEP.put('recsum', JSON.stringify(sum));
   return pub;
 }
 
@@ -73,10 +84,23 @@ export async function usunRecenzje(env, email) {
   }
 }
 
+// Kursy z recenzjami z Thinkific, które są już na stronie i nie zostały jeszcze przeniesione
+async function doImportu(env) {
+  const out = [];
+  for (const kurs of Object.keys(THINKIFIC))
+    if (Object.prototype.hasOwnProperty.call(PROGRAM, kurs) && !(await env.DOSTEP.get('recimport:thinkific:' + kurs))) out.push(kurs);
+  return out;
+}
+
 const gwiazdki = n => '★'.repeat(n) + '☆'.repeat(5 - n);
 
 // h: {Blad, json, cialo, zalogowany, wczytaj, maDostep, limitIP, admini, wyslij}
 export async function obsluzRecenzje(req, env, s, M, h) {
+  if (s === '/api/recenzje' && M === 'GET') {
+    const sum = (await env.DOSTEP.get('recsum', 'json')) || {};
+    return h.json({ oceny: Object.fromEntries(Object.entries(sum).filter(([k]) => Object.prototype.hasOwnProperty.call(PROGRAM, k))) },
+      200, { 'Cache-Control': 'public, max-age=60' });
+  }
   const mp = /^\/api\/recenzje\/([^/]+)(\/usun)?$/.exec(s);
   if (mp) {
     const kurs = mp[1];
@@ -120,7 +144,24 @@ export async function obsluzRecenzje(req, env, s, M, h) {
     const k = await wszystkieKlucze(env, 'rec:');
     const lista = (await Promise.all(k.map(x => env.DOSTEP.get(x.name, 'json')))).filter(Boolean);
     lista.sort((a, b) => (a.stan === 'oczekuje') !== (b.stan === 'oczekuje') ? (a.stan === 'oczekuje' ? -1 : 1) : b.zmieniono - a.zmieniono);
-    return h.json({ recenzje: lista, oczekuje: lista.filter(r => r.stan === 'oczekuje').length });
+    return h.json({ recenzje: lista, oczekuje: lista.filter(r => r.stan === 'oczekuje').length, thinkific: await doImportu(env) });
+  }
+  if (s === '/api/admin/recenzje/import' && M === 'POST') {
+    let dodane = 0;
+    for (const kurs of await doImportu(env)) {
+      const lista = THINKIFIC[kurs];
+      for (let i = 0; i < lista.length; i++) {
+        const email = `thinkific-${i + 1}`;
+        if (await env.DOSTEP.get(klucz(kurs, email))) continue;
+        const x = lista[i], t = teraz();
+        await zapiszRec(env, { kurs, email, ocena: x.ocena, tytul: x.tytul || '', tekst: x.tekst || '', podpis: x.podpis, stan: 'opublikowana',
+          zrodlo: 'thinkific', utworzono: t, zmieniono: t, opublikowano: 0, decyzja: { kiedy: t, przez: ja } });
+        dodane++;
+      }
+      await przebuduj(env, kurs);
+      await env.DOSTEP.put('recimport:thinkific:' + kurs, String(teraz()));
+    }
+    return h.json({ ok: true, dodane, czeka: await doImportu(env) });
   }
   if (s === '/api/admin/recenzje' && M === 'POST') {
     const b = await h.cialo(req), kurs = String(b.kurs || ''), email = normEmail(b.email);
