@@ -216,5 +216,42 @@
     "why": "<p>Od reformy z 2018 r. nie ma „przewodu doktorskiego”. Postępowanie w sprawie nadania stopnia doktora wszczyna się na wniosek, do którego dołącza się gotową rozprawę z pozytywną opinią promotora; potem są recenzje i publiczna obrona. Stypendium i legitymację dostaje tylko doktorant szkoły doktorskiej. W trybie eksternistycznym uczelnia pobiera opłatę, ale sama ustala zasady zwalniania z niej, więc nie zawsze się płaci.</p>"
    }
   }
+ },
+ "lekcje": {
+  "01-02": {
+   "duration": 127
+  },
+  "01-03": {
+   "duration": 97
+  },
+  "03-05": {
+   "duration": 235
+  },
+  "04-01": {
+   "duration": 124
+  }
+ },
+ "alt": {
+  "02-01-ksiazka.png": "Okładka książki „Evidence-Based Medicine: How to Practice and Teach EBM”, wydanie drugie, D.L. Sackett i współautorzy",
+  "02-01-sacektt.png": "David Sackett, jeden z twórców EBM, na zdjęciu portretowym",
+  "02-01-ko-lka.png": "Trzy nakładające się koła, w części wspólnej EBM. Lekarz: doświadczenie, wiedza, koszty, etyka. Pacjent: doświadczenia, oczekiwania, pochodzenie, wartości. Dowody: istotność kliniczna, istotność statystyczna",
+  "02-02-1605617898832.jpg": "Cykl postępowania w EBM: zadawanie pytania, na które da się odpowiedzieć, poszukiwanie dowodów, krytyczna ocena dowodów, podejmowanie decyzji, ocena wyników postępowania, i z powrotem do pytania",
+  "02-04-zrzut-ekranu-2020-11-17-o-13-38-04.png": "Nagłówek artykułu w PubMed: Dossa i wsp., „Clinical and Endoscopist Factors Associated with Post-Colonoscopy Colorectal Cancer in a Population-Based Sample”, Colorectal Dis. 2020, PMID 33058360",
+  "02-04-1605616879315.jpg": "Fragment tabeli z artykułu: dla wieku u wszystkich pacjentów OR 1,01 (95% CI 1,00–1,03), p = 0,05; strzałki wskazują przedział ufności i wartość p",
+  "02-04-zrzut-ekranu-2020-11-17-o-13-42-26.png": "Wniosek z artykułu z wyróżnionym zdaniem, że wiek pacjenta był istotnie statystycznie związany z rakiem po kolonoskopii (PCCRC)",
+  "02-05-pyramiden.png": "Piramida dowodów z angielskimi nazwami, od podstawy: basic studies, case series / case reports / expert opinion, case-control studies, retrospective i prospective cohort studies, controlled trial, randomized controlled trials, systematic reviews, meta-analyses, guidelines. Z boku podział na badania bez projektu, obserwacyjne, interwencyjne i krytycznie ocenione dowody",
+  "02-05-pyramidpl.png": "Piramida dowodów z polskimi nazwami, od podstawy: badania podstawowe, opisy i serie przypadków oraz opinie ekspertów, badania kliniczno-kontrolne, retrospektywne i prospektywne badania kohortowe, kontrolowane badania kliniczne, randomizowane kontrolowane badania kliniczne, przeglądy systematyczne, metaanalizy, wytyczne",
+  "02-05-1612128865959.jpg": "Piramida dowodów ze strzałką wskazującą podstawę: badania podstawowe i wiedzę podstawową",
+  "02-05-1612128950100.jpg": "Piramida dowodów ze strzałką wskazującą poziom opisów przypadków, serii przypadków i opinii eksperckich",
+  "02-05-1612128985088.jpg": "Piramida dowodów ze strzałką wskazującą poziom opisów przypadków, serii przypadków i opinii eksperckich",
+  "02-05-1612129028495.jpg": "Piramida dowodów ze strzałką wskazującą badania kliniczno-kontrolne",
+  "02-05-1612129082190.jpg": "Piramida dowodów ze strzałką wskazującą badania kohortowe",
+  "02-05-1612129146467.jpg": "Piramida dowodów ze strzałką wskazującą kontrolowane badania kliniczne",
+  "02-05-1612129173800.jpg": "Piramida dowodów ze strzałką wskazującą randomizowane kontrolowane badania kliniczne",
+  "02-05-1612129196029.jpg": "Piramida dowodów ze strzałką wskazującą przeglądy systematyczne",
+  "02-05-1612129218998.jpg": "Piramida dowodów ze strzałką wskazującą metaanalizy",
+  "03-01-zrzut-ekranu-2020-11-17-o-15-24-50.png": "Pierwsza strona artykułu oryginalnego w UEG Journal o wedolizumabie, ze streszczeniem ustrukturyzowanym: Background, Methods, Results, Conclusions",
+  "03-01-zrzut-ekranu-2020-11-17-o-15-39-28.png": "Pierwsza strona artykułu przeglądowego w Critical Reviews in Oncology/Hematology o białku Sp1 w raku jelita grubego, ze spisem treści i streszczeniem nieustrukturyzowanym",
+  "03-03-1605625977288.jpg": "Wyliczenie Impact Factor za 2018 rok: 6631 cytowań z 2018 roku prac z lat 2016–2017 podzielone przez 374 prace cytowalne z tych lat daje 17,730"
  }
 }

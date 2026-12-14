@@ -27,7 +27,10 @@ Ankiety i lekcje live (Zoom) są pomijane. Poprawki ręczne, osobny plik na kurs
                                     OneDrive (jak "video"), także {"plik": …, "nazwa": "podpis"}
   "lekcje": {"NN-NN": {"type": "text", "title": …, "html": …}}   nadpisanie lekcji z Thinkific (np. „Video” bez filmu
                                     → tekst: bez czasu i bez źródła wideo)
+  "lekcje": {"NN-NN": {"duration": 127}}                         sama poprawka długości filmu w sekundach (np. po nagraniu
+                                    go od nowa); tylko dla lekcji wideo
   "dodaj": {"NN-NN": {"title": …, "type": "text", "html": …}}     nowa lekcja; rozdział = NN w numeracji Thinkific
+  "alt": {"plik.png": "opis"}        tekst alternatywny obrazka z img/, gdy w Thinkific go nie ma
                                     (także pusty rozdział, który wtedy zostaje, albo nowy za ostatnim), kolejność wg klucza
      "html": plik .html obok pliku poprawek (np. "ebm-302/05-02.html" → kursy-tresc/poprawki/ebm-302/05-02.html)
              albo sam HTML; przechodzi przez to samo czyszczenie co eksport (p, h2–h4, listy, tabele, strong, em, a);
@@ -286,7 +289,7 @@ class Clean(HTMLParser):
             style = a.get("style", "") or ""
             if not side and re.search(r"margin[^;]*auto", style) and "text-align: right" in style:
                 side = "prawo"
-            alt = a.get("alt") or ""
+            alt = a.get("alt") or fixes.get("alt", {}).get(name, "")
             wh = img_size(os.path.join(IMG, name))
             attr = f' src="img/{name}" alt="{html.escape(alt)}"' + (f' width="{wh[0]}" height="{wh[1]}"' if wh else "") + ' loading="lazy"' + (f' class="{side}"' if side else "")
         elif tag in ("td", "th") and a.get("colspan"):
@@ -373,8 +376,8 @@ def html_z_poprawki(key, wartosc, report):
 
 
 def lekcja_z_poprawki(key, wpis, les, report):
-    for pole in sorted(set(wpis) - {"type", "title", "html"}):
-        report["dropped"].append(f"{key}: nieznane pole {pole} (są: type, title, html)")
+    for pole in sorted(set(wpis) - {"type", "title", "html", "duration"}):
+        report["dropped"].append(f"{key}: nieznane pole {pole} (są: type, title, html, duration)")
     typ = wpis.get("type", les.get("type"))
     if typ not in TYPY_POPRAWEK and typ != les.get("type"):
         report["dropped"].append(f"{key}: typ {typ} (w poprawkach: {', '.join(TYPY_POPRAWEK)})")
@@ -390,6 +393,14 @@ def lekcja_z_poprawki(key, wpis, les, report):
         else:
             report["dropped"].append(f"{key}: brak oryginału wideo (dodaj w \"video\")")
     les["type"] = typ
+    if "duration" in wpis:              # np. film nagrany od nowa: długość w Thinkific jest już nieaktualna
+        d = wpis["duration"]
+        if typ != "video":
+            report["dropped"].append(f"{key}: duration tylko dla lekcji wideo")
+        elif isinstance(d, bool) or not isinstance(d, int) or d <= 0:
+            report["dropped"].append(f"{key}: duration {d!r} (liczba sekund > 0)")
+        else:
+            les["duration"] = d
     if wpis.get("title"):
         les["title"] = wpis["title"].strip()
     if "html" in wpis:                  # nowy HTML zastępuje stary razem z jego wstawkami wideo

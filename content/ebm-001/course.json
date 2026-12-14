@@ -16,14 +16,14 @@
      "id": "01-02",
      "title": "Intro",
      "type": "video",
-     "duration": 138,
+     "duration": 127,
      "html": "<p><a href=\"https://www.researchgate.net/profile/Piotr_Spychalski\" target=\"_blank\" rel=\"noopener\">https://www.researchgate.net/profile/Piotr_Spychalski</a></p><p><a href=\"https://orcid.org/0000-0001-7111-4660\" target=\"_blank\" rel=\"noopener\">https://orcid.org/0000-0001-7111-4660</a></p><p><a href=\"https://scholar.google.com/citations?user=gsedoL4AAAAJ&amp;hl=en\" target=\"_blank\" rel=\"noopener\">https://scholar.google.com/citations?user=gsedoL4AAAAJ&amp;hl=en</a></p><p><a href=\"https://www.scopus.com/authid/detail.uri?authorId=57196347887\" target=\"_blank\" rel=\"noopener\">https://www.scopus.com/authid/detail.uri?authorId=57196347887</a></p><a href=\"https://ppm.gumed.edu.pl/info/author/GUM3f5d1d8de0c54365ba7ffa8465799e64/\" target=\"_blank\" rel=\"noopener\">https://ppm.gumed.edu.pl/info/author/GUM3f5d1d8de0c54365ba7ffa8465799e64/</a><p><a href=\"https://enduhub.com/pl/pspychalski/\" target=\"_blank\" rel=\"noopener\">https://enduhub.com/pl/pspychalski/</a></p>"
     },
     {
      "id": "01-03",
      "title": "Plan kursu",
      "type": "video",
-     "duration": 120,
+     "duration": 97,
      "html": "<p>Poniżej znajdziesz plan kursów House of EBM. EBM 001 to kurs wprowadzający; kolejne kursy rozwijają tematy, które tu tylko sygnalizujemy.</p><p>Pytania i sugestie dotyczące kursu wysyłaj na <a href=\"mailto:info@houseofebm.com\">info@houseofebm.com</a>.</p><hr><p><strong>EBM 001 – Wprowadzenie</strong> – kurs, w którym jesteś. Zawiera podstawowe wiadomości z zakresu EBM i pracy naukowej i pozwala sprawdzić, czy potrzebujesz kolejnych kursów oraz czy ta forma nauki Ci odpowiada.</p><ol><li>EBM, dowody naukowe i ich ocena</li><li>Podstawowe pojęcia z zakresu nauki</li><li>Praca naukowa na studiach – jak, kiedy i dlaczego?</li><li>Budowanie dorobku naukowego</li><li>Rozwój naukowy, rozwój zawodowy</li></ol><hr><p><strong><a href=\"#/ebm-101\">EBM 101 – Teoria</a></strong> – po tym kursie samodzielnie znajdziesz potrzebne prace naukowe i zinterpretujesz ich wyniki.</p><ol><li>Konstruowanie pytania i hipotezy</li><li>Bazy danych i wyszukiwarki informacji naukowej</li><li>Typy artykułów w journalach</li><li>Study designs</li><li>Punkty końcowe i ich miary</li><li>Wprowadzenie do statystyki</li><li>Analiza i interpretacja badań</li></ol><hr><p><strong><a href=\"#/ebm-201\">EBM 201 – Praktyka</a></strong> – dla osób, które chcą pisać własne prace naukowe: wskazówki, instrukcje i tutoriale do najważniejszych narzędzi.</p><ol><li>Jak opisać swoje badanie?</li><li>Język, styl i tworzenie tekstu</li><li>MS Word w pracy z manuskryptem</li><li>Managery cytowań</li><li>MS Excel w pracy naukowej</li><li>Sztuka prezentacji</li><li>Jak samodzielnie wykonać podstawowe statystyki</li></ol><hr><p><strong><a href=\"#/ebm-302\">EBM 302 – Systematic Reviews</a></strong> – krok po kroku: jak zaplanować, wykonać i opublikować przegląd systematyczny.</p><ol><li>Wybór tematu, pytanie i search query</li><li>Pozyskiwanie artykułów</li><li>Analiza artykułów</li><li>Risk of Bias</li><li>Czy mogę zrobić meta-analizę?</li><li>Opis badania i przygotowanie publikacji</li></ol>"
     }
    ]
@@ -101,7 +101,7 @@
      "id": "03-05",
      "title": "Take Home Message 2",
      "type": "video",
-     "duration": 465
+     "duration": 235
     }
    ]
   },
@@ -112,7 +112,7 @@
      "id": "04-01",
      "title": "Kiedy i jak zacząć?",
      "type": "video",
-     "duration": 212
+     "duration": 124
     },
     {
      "id": "04-02",
