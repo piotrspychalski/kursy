@@ -1,5 +1,5 @@
 {
- "_opis": "Cennik i dostęp do kursów House of EBM (czyta build.js i Worker). Kursy spoza list są publiczne (EBM 001, EBM AI 001). „platne”: kursy kupowane pojedynczo, dostęp bezterminowy, z certyfikatem (treść w prywatnym kursy-tresc; kurs dopisujemy dopiero, gdy jego treść jest w kursy-tresc). „logowanie”: darmowe po zalogowaniu (obecnie żaden). „podglad”: lekcje otwarte bez zakupu. „produkty”: cena kursu. „pakiety”: płatne jednorazowo; „kursy” = które kursy obejmuje (bez pola: wszystkie płatne); „dni” = czas dostępu (bez pola: bezterminowo); „konsultacje” = godziny konsultacji, które w Pakiecie bezpłatnie dodajemy (nie podajemy ich wartości; nie piszemy „w cenie” ani „w prezencie”). „abonamenty”: odnawiane automatycznie co „interwal” (month/year), tylko kartą, rezygnacja w każdej chwili ze skutkiem na koniec opłaconego okresu. „uslugi”: konsultacje (usługa, nie treść cyfrowa; osobne pole o 14 dniach). Ceny w groszach (9900 = 99,00 zł). Cennik: sesja PRICING, 2026-12-13. „wersje”: inne wersje językowe kursu, slug wersji → slug kursu bazowego (np. ebm-201-en → ebm-201); wersja nie ma własnej ceny ani produktu, dostęp i podgląd liczy się jak dla kursu bazowego, ale lista „podglad” jest osobna (pod slugiem wersji). Wersję, której course.json nie ma jeszcze w kursy-tresc, build i Worker pomijają.",
+ "_opis": "Cennik i dostęp do kursów House of EBM (czyta build.js i Worker). Kursy spoza list są publiczne (EBM 001, EBM AI 001). „platne”: kursy kupowane pojedynczo, dostęp bezterminowy, z certyfikatem (treść w prywatnym kursy-tresc; kurs dopisujemy dopiero, gdy jego treść jest w kursy-tresc). „logowanie”: darmowe po zalogowaniu (obecnie żaden). „podglad”: lekcje otwarte bez zakupu. „produkty”: cena kursu. „pakiety”: płatne jednorazowo; „kursy” = które kursy obejmuje (bez pola: wszystkie płatne); „dni” = czas dostępu (bez pola: bezterminowo); „konsultacje” = godziny konsultacji, które w Pakiecie bezpłatnie dodajemy (nie podajemy ich wartości; nie piszemy „w cenie” ani „w prezencie”). „abonamenty”: odnawiane automatycznie co „interwal” (month/year), tylko kartą, rezygnacja w każdej chwili ze skutkiem na koniec opłaconego okresu. „uslugi”: konsultacje (usługa, nie treść cyfrowa; osobne pole o 14 dniach). Ceny w groszach (9900 = 99,00 zł). Cennik: sesja PRICING, 2026-12-13. „wersje”: inne wersje językowe kursu, slug wersji → slug kursu bazowego (np. ebm-201-en → ebm-201); wersja nie ma własnej ceny ani produktu, dostęp i podgląd liczy się jak dla kursu bazowego, ale lista „podglad” jest osobna (pod slugiem wersji). Wersję, której course.json nie ma jeszcze w kursy-tresc, build i Worker pomijają. „nazwa_en”: nazwa produktu w kasie Stripe przy zakupie ze strony angielskiej wersji kursu (od PRICING; ma się zgadzać z title kursu EN).",
  "platne": [
   "ebm-101",
   "ebm-201",
@@ -30,16 +30,19 @@
  "produkty": {
   "ebm-101": {
    "nazwa": "EBM 101 – Teoria",
+   "nazwa_en": "EBM 101 – Theory",
    "cena": 9900,
    "waluta": "pln"
   },
   "ebm-201": {
    "nazwa": "EBM 201 – Praktyka",
+   "nazwa_en": "EBM 201 – Practice",
    "cena": 9900,
    "waluta": "pln"
   },
   "ebm-302": {
    "nazwa": "EBM 302 – Przegląd systematyczny",
+   "nazwa_en": "EBM 302 – Systematic Review",
    "cena": 24900,
    "waluta": "pln"
   }
@@ -47,6 +50,7 @@
  "pakiety": {
   "sciezka": {
    "nazwa": "Ścieżka EBM: EBM 101, 201 i 302",
+   "nazwa_en": "EBM Path: EBM 101, 201 and 302",
    "cena": 29900,
    "waluta": "pln",
    "kursy": [
@@ -57,6 +61,7 @@
   },
   "rok": {
    "nazwa": "Pakiet roczny: wszystkie kursy płatne przez 365 dni, z Certyfikatami",
+   "nazwa_en": "Annual Package: all paid courses for 365 days, with certificates",
    "cena": 49900,
    "waluta": "pln",
    "dni": 365,
@@ -66,6 +71,7 @@
  "abonamenty": {
   "wszystko": {
    "nazwa": "Wszystkie kursy (EBM i AI) – abonament miesięczny",
+   "nazwa_en": "All courses (EBM and AI) – monthly subscription",
    "cena": 3900,
    "waluta": "pln",
    "interwal": "month"
@@ -74,12 +80,14 @@
  "uslugi": {
   "konsultacja": {
    "nazwa": "Konsultacja 1 h",
+   "nazwa_en": "Consultation, 1 hour",
    "cena": 39900,
    "waluta": "pln",
    "konsultacje": 1
   },
   "konsultacje-5": {
    "nazwa": "Pakiet 5 konsultacji po 1 h",
+   "nazwa_en": "5 consultations, 1 hour each",
    "cena": 149900,
    "waluta": "pln",
    "konsultacje": 5

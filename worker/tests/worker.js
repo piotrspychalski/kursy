@@ -14,7 +14,7 @@ const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.t
 for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js', 'recenzje.js', 'recenzje-thinkific.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore', env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), TRESC_WYJSCIE: TMP } });
 const PRODUKTY = JSON.parse(fs.readFileSync(path.join(FX, 'produkty.json'), 'utf8'));
-const { default: worker, podpisz, sprawdzToken, sprawdzPodpisStripe, sprawdzGoogle, maDostep, produkt, doOdstapienia } = await import(path.join(TMP, 'index.js'));
+const { default: worker, podpisz, sprawdzToken, sprawdzPodpisStripe, sprawdzGoogle, maDostep, produkt, doOdstapienia, trescPotwierdzenia, trescOdstapienia } = await import(path.join(TMP, 'index.js'));
 const TRESC_GEN = await import(path.join(TMP, 'tresc.gen.js')), TRESC = TRESC_GEN.default;
 const PLIKI_R2 = fs.readFileSync(path.join(TMP, 'pliki.txt'), 'utf8').trim().split('\n').map(x => x.split('\t')[1]);
 const KURS = 'test-platny';
@@ -59,7 +59,8 @@ globalThis.fetch = async (u, o = {}) => {
   zadania.push({ u, o });
   if (u.startsWith('https://api.stripe.com/v1/')) {
     const s = u.slice('https://api.stripe.com/v1/'.length).split('?')[0];
-    const d = typeof stripeOdp[s] === 'function' ? stripeOdp[s](o) : stripeOdp[s];
+    // Aktualizacja klienta (preferred_locales) domyślnie się udaje; cus_brak — klient nieistniejący (błąd Stripe)
+    const d = typeof stripeOdp[s] === 'function' ? stripeOdp[s](o) : stripeOdp[s] || (/^customers\/cus_(?!brak)\w+$/.test(s) ? { id: s.slice(10) } : undefined);
     return new Response(JSON.stringify(d || { error: { message: 'brak atrapy ' + s } }), { status: d ? 200 : 404 });
   }
   if (u === 'https://api.resend.com/emails') return new Response('{"id":"x"}', { status: 200 });
@@ -157,6 +158,62 @@ test('logowanie linkiem: obca strona powrotu, zły e-mail, limit linków, bez DE
   const mail = JSON.parse(zadania.find(z => z.u.includes('resend')).o.body);
   assert.deepEqual(mail.to, ['a@b.pl']);
   assert.match(mail.text, /\?zaloguj=/);
+});
+
+test('kasa po angielsku: locale en, nazwa_en, jezyk w metadanych; język klienta Stripe po zakupie', async () => {
+  const env = srodowisko();
+  stripeOdp['checkout/sessions'] = { id: 'cs_test_en', url: 'https://checkout.stripe.com/c/pay/cs_test_en' };
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', hash: '#/test-platny-en', zgoda14: true, jezyk: 'en' });
+  let f = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
+  assert.equal(f.get('locale'), 'en');
+  assert.equal(f.get('line_items[0][price_data][product_data][name]'), 'Test course');
+  assert.equal(f.get('metadata[jezyk]'), 'en');
+  assert.equal(f.get('custom_text[submit][message]'), 'By clicking “Pay”, you place an order with an obligation to pay.');
+  assert.equal(f.get('line_items[0][price_data][currency]'), 'pln', 'cena zawsze w PLN (Adaptive Pricing przelicza w kasie)');
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, jezyk: 'xx' });
+  f = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
+  assert.equal(f.get('locale'), 'pl');
+  assert.equal(f.get('line_items[0][price_data][product_data][name]'), PRODUKTY.produkty[KURS].nazwa);
+  assert.equal(f.get('metadata[jezyk]'), null);
+  // Po zakupie: preferred_locales klienta Stripe = język kasy; błąd Stripe nie blokuje dostępu
+  stripeOdp['checkout/sessions/cs_test_en'] = sesjaCheckout({ id: 'cs_test_en', customer: 'cus_en', customer_details: { email: 'en@example.com' }, metadata: { produkt: 'kurs:test-platny', konto: 'en@example.com', jezyk: 'en' } });
+  stripeOdp['customers/cus_en'] = { id: 'cus_en' };
+  zadania = [];
+  assert.equal((await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_en' })).status, 200);
+  const c = zadania.find(x => x.u.endsWith('customers/cus_en'));
+  assert.ok(c, 'aktualizacja klienta Stripe');
+  assert.equal(new URLSearchParams(c.o.body).get('preferred_locales[0]'), 'en');
+  const rek = JSON.parse(env.DOSTEP.m.get('u:en@example.com'));
+  assert.equal(rek.zakupy.cs_test_en.jezyk, 'en');
+  stripeOdp['checkout/sessions/cs_test_pl'] = sesjaCheckout({ id: 'cs_test_pl', customer: 'cus_brak', customer_details: { email: 'pl@example.com' }, metadata: { produkt: 'kurs:test-platny', konto: 'pl@example.com' } });
+  assert.equal((await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_pl' })).status, 200, 'błąd preferred_locales nie blokuje');
+  assert.ok(JSON.parse(env.DOSTEP.m.get('u:pl@example.com')).kursy[KURS]);
+});
+
+test('e-mail po angielsku: tekst PRAWNE, kwoty i daty po angielsku, cztery załączniki; po polsku bez zmian', () => {
+  const env = { SPRZEDAWCA: 'Sprzedawca PL', SPRZEDAWCA_EN: 'Seller EN', REGULAMIN_PDF: 'https://x/r.pdf', FORMULARZ_PDF: 'https://x/f.pdf', TERMS_PDF: 'https://x/t.pdf', WITHDRAWAL_PDF: 'https://x/w.pdf' };
+  const kiedy = Date.UTC(2026, 11, 16, 11, 15) / 1000;
+  const z = { produkt: 'kurs:test-platny', nazwa: PRODUKTY.produkty[KURS].nazwa, kwota: 24900, waluta: 'pln', kiedy, zgoda14: new Date((kiedy - 60) * 1000).toISOString(), konsultacje: 0, jezyk: 'en' };
+  const m = trescPotwierdzenia(env, z);
+  assert.equal(m.subject, 'Purchase confirmation: Test course – House of EBM');
+  assert.match(m.text, /^Hello,\n\nthank you for your purchase\./);
+  assert.match(m.text, /- Price: PLN 249\.00 \(final price; the Seller is exempt from VAT under Article 113\(1\) of the Polish VAT Act\), paid on 16 December 2026/);
+  assert.match(m.text, /- Access: unlimited, from 16 December 2026/);
+  assert.match(m.text, /- Seller: Seller EN, info@houseofebm\.com/);
+  assert.match(m.text, /so your right to withdraw from this contract has expired\./);
+  assert.match(m.text, /Stripe will also send a payment confirmation\./);
+  assert.deepEqual(m.zalaczniki.map(x => x.path), ['https://x/t.pdf', 'https://x/r.pdf', 'https://x/w.pdf', 'https://x/f.pdf']);
+  const zero = trescPotwierdzenia(env, { ...z, kwota: 0, rabat: 'KOD100' });
+  assert.match(zero.text, /- Price: PLN 0\.00 \(regular price PLN 99\.00, discount code KOD100, no payment\)/);
+  assert.ok(!/Stripe will also send/.test(zero.text) && /Before concluding the contract/.test(zero.text));
+  const pl = trescPotwierdzenia(env, { ...z, jezyk: undefined });
+  assert.match(pl.subject, /^Potwierdzenie zakupu: /);
+  assert.equal(pl.zalaczniki.length, 2);
+  const o = trescOdstapienia(env, { ...z, odstapiono: kiedy });
+  assert.match(o.text, /^On 16 December 2026 we received your notice of withdrawal from the contract: Test course, concluded on 16 December 2026\./);
+  assert.match(o.text, /We will refund PLN 249\.00/);
 });
 
 test('zakup: Checkout dla kursu i abonamentu, zły produkt i obca strona odrzucone', async () => {

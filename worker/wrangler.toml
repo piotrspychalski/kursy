@@ -17,8 +17,12 @@ REGULAMIN_WERSJA = "2026-12-15"
 SPRZEDAZ = "wlaczona"
 REGULAMIN_PDF = "https://houseofebm.com/umowa/regulamin-2026-12-15.pdf"
 FORMULARZ_PDF = "https://houseofebm.com/umowa/formularz-odstapienia.pdf"
+# Po angielsku (zakup ze strony wersji EN): tłumaczenia od PRAWNE; wiążą polskie powyżej, dołączane razem z nimi
+TERMS_PDF = "https://houseofebm.com/umowa/terms-2026-12-16.pdf"
+WITHDRAWAL_PDF = "https://houseofebm.com/umowa/withdrawal-form.pdf"
 GOOGLE_CLIENT_ID = "676689650959-jd8k48km5s3mhfskrrhhraqstrgnhg0t.apps.googleusercontent.com"
 # Dane sprzedawcy do e-maili z potwierdzeniem zakupu (potwierdzone przez użytkownika 2026-12-13, sesja prawne)
+SPRZEDAWCA_EN = "Piotr Spychalski, sole trader trading as Praktyka Lekarska lek. Piotr Spychalski, ul. Toruńska 20/12, 80-747 Gdańsk, Poland, tax ID (NIP) 5891940048, REGON 384260841"
 SPRZEDAWCA = "Piotr Spychalski, prowadzący działalność gospodarczą pod firmą Praktyka Lekarska lek. Piotr Spychalski, ul. Toruńska 20/12, 80-747 Gdańsk, NIP 5891940048, REGON 384260841"
 
 [[kv_namespaces]]
