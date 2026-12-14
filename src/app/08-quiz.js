@@ -15,7 +15,11 @@ function quiz(k, l, el) {
     if (!p) return;
     p.classList.remove('brakuje'); // czerwone wyróżnienie (styl .brakuje z shell.html)
     if (!zalogowany()) {
-      p.innerHTML = 'Wynik bez logowania nie liczy się do certyfikatu i pokazuje tylko liczbę poprawnych odpowiedzi. <button type="button" class="link">Zaloguj się</button>, żeby zdawać na konto: zobaczysz, które odpowiedzi są błędne, a do zaliczenia masz 3 próby.';
+      // Kurs otwarty (EBM 001, AI 001): certyfikat tylko przy płatnym dostępie, więc bez obietnicy certyfikatu za samo konto
+      const otwarty = !(KATALOG.kursy.find(x => x.slug === k.slug) || {}).dostep;
+      p.innerHTML = otwarty
+        ? 'Bez logowania wynik pokazuje tylko liczbę poprawnych odpowiedzi i zostaje w tej przeglądarce. <button type="button" class="link">Zaloguj się</button>, żeby zdawać na konto: zobaczysz, które odpowiedzi są błędne, a wynik zapisze się na każdym urządzeniu.'
+        : 'Wynik bez logowania nie liczy się do certyfikatu i pokazuje tylko liczbę poprawnych odpowiedzi. <button type="button" class="link">Zaloguj się</button>, żeby zdawać na konto: zobaczysz, które odpowiedzi są błędne, a do zaliczenia masz 3 próby.';
       const z = $('button', p);
       if (typeof KONTO !== 'undefined' && KONTO.otworz) z.addEventListener('click', () => KONTO.otworz()); else z.replaceWith('Zaloguj się');
     } else if (!d) { p.textContent = ''; return; }
