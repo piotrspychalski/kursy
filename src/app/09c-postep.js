@@ -7,6 +7,9 @@
 const POSTEP_SERWER = (() => {
   const API = KATALOG.api || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : null);
   const konto = () => typeof KONTO !== 'undefined' && KONTO.stan() && KONTO.stan().sesja ? KONTO : null;
+  // Kurs otwarty (EBM 001, AI 001): certyfikat tylko przy płatnym dostępie (Regulamin § 8 ust. 2, worker platnyDostep)
+  const otwarty = slug => !(KATALOG.kursy.find(x => x.slug === slug) || {}).dostep;
+  const CERT_OTWARTY = 'Certyfikat za ten kurs jest w każdym płatnym dostępie: w kursie płatnym, Ścieżce EBM, Abonamencie i Pakiecie rocznym.';
   const BLEDY = { kurs_nieukonczony: 'Serwer nie ma jeszcze wszystkich ukończonych lekcji. Odśwież stronę za chwilę.',
     zle_imie: 'Wpisz imię i nazwisko (litery, spacje, łącznik).', certyfikat_platny: 'Certyfikat jest dostępny przy płatnym dostępie.' };
 
@@ -91,7 +94,7 @@ const POSTEP_SERWER = (() => {
       box.innerHTML = `<h2>Certyfikat ukończenia</h2><p>Kurs ukończony. Certyfikat nr <b class="c-nr">${esc(d.certyfikat)}</b>${d.imie ? ` dla: ${esc(d.imie)}` : ''}.</p>
         <p><a class="btn" href="${adresCert(d.certyfikat)}">Zobacz i pobierz PDF</a></p>`;
     } else if (!d.uprawniony) {
-      box.innerHTML = `<h2>Certyfikat ukończenia</h2><p>Postęp zapisuje się na Twoim koncie (ukończone ${d.ukonczonych}/${d.lekcji}). Certyfikat ukończenia tego kursu dostają osoby z płatnym dostępem: kupionym kursem albo pakietem wszystkich kursów.</p>`;
+      box.innerHTML = `<h2>Certyfikat ukończenia</h2><p>Postęp zapisuje się na Twoim koncie (ukończone ${d.ukonczonych}/${d.lekcji}). ${CERT_OTWARTY}</p>`;
     } else if (d.ukonczony) {
       box.innerHTML = `<h2>Certyfikat ukończenia</h2><p>Gratulacje, kurs ukończony. Wpisz imię i nazwisko tak, jak mają być na certyfikacie. Sprawdź pisownię: później zmiana jest możliwa tylko przez info@houseofebm.com.</p>
         <form class="k-wiersz c-form"><input name="imie" autocomplete="name" required minlength="3" maxlength="80" placeholder="Imię i nazwisko" value="${esc(d.imie || '')}" aria-label="Imię i nazwisko na certyfikacie"><button class="btn" type="submit">Wystaw certyfikat</button></form>
@@ -123,24 +126,28 @@ const POSTEP_SERWER = (() => {
   // i nie wraca do końca sesji karty; w lekcji krótka uwaga pod „Lekcja ukończona”, widoczna po ukończeniu.
   const ZACHETA = 'Chcesz certyfikat i postęp na każdym urządzeniu? Załóż bezpłatne konto.', ZAMKNIETY = 'hoebm-baner-konto';
   const wylogowany = () => API && typeof KONTO !== 'undefined' && KONTO.otworz && !konto();
-  function baner() {
+  function baner(k) {
     let zamk = null; try { zamk = sessionStorage.getItem(ZAMKNIETY); } catch (e) { /* tryb prywatny */ }
     if (zamk || $('.k-zakup', app)) return; // ramka zakupu/logowania z 09b już prosi o zalogowanie
     const b = document.createElement('aside');
     b.className = 'c-baner'; b.setAttribute('role', 'note');
-    b.innerHTML = `<p><b>${ZACHETA}</b> Bez konta postęp zostaje tylko w tej przeglądarce, a quizy i lekcje nie liczą się do certyfikatu.</p>
+    b.innerHTML = (otwarty(k.slug)
+      ? `<p><b>Załóż bezpłatne konto, a postęp zapisze się na każdym urządzeniu.</b> Bez konta zostaje tylko w tej przeglądarce. ${CERT_OTWARTY}</p>`
+      : `<p><b>${ZACHETA}</b> Bez konta postęp zostaje tylko w tej przeglądarce, a quizy i lekcje nie liczą się do certyfikatu.</p>`) + `
       <p><button type="button" class="btn" data-konto>Załóż konto / Zaloguj się</button> <button type="button" class="link" data-zamknij>Nie teraz</button></p>`;
     $('[data-konto]', b).addEventListener('click', () => KONTO.otworz());
     $('[data-zamknij]', b).addEventListener('click', () => { try { sessionStorage.setItem(ZAMKNIETY, '1'); } catch (e) { /* tryb prywatny */ } b.remove(); });
     const cel = $('.start', app);
     cel ? cel.after(b) : app.firstElementChild.appendChild(b);
   }
-  function uwagaWLekcji() {
+  function uwagaWLekcji(k) {
     const u = $('#ukonczona', app);
     if (!u || $('.c-uwaga', u.parentNode)) return;
     const p = document.createElement('p');
     p.className = 'c-uwaga';
-    p.innerHTML = `Postęp zapisuje się tylko w tej przeglądarce i nie liczy się do certyfikatu. <button type="button" class="link">Załóż konto albo zaloguj się</button>`;
+    p.innerHTML = otwarty(k.slug)
+      ? `Postęp zapisuje się tylko w tej przeglądarce. <button type="button" class="link">Załóż bezpłatne konto albo zaloguj się</button>, żeby mieć go na każdym urządzeniu.`
+      : `Postęp zapisuje się tylko w tej przeglądarce i nie liczy się do certyfikatu. <button type="button" class="link">Załóż konto albo zaloguj się</button>`;
     $('button', p).addEventListener('click', () => KONTO.otworz());
     // Widoczna tylko razem z „Lekcja ukończona” (06-lekcja.js przełącza hidden przy zmianie postępu)
     const zgodnie = () => { p.hidden = u.hidden; };
@@ -152,7 +159,7 @@ const POSTEP_SERWER = (() => {
   stronaKursu = function (k) {
     biezaca = null;
     stronaKursuBez(k);
-    if (wylogowany()) return baner();
+    if (wylogowany()) return baner(k);
     if (!API || !konto()) return;
     const tu = location.hash;
     scal(k).then(w => {
@@ -165,7 +172,7 @@ const POSTEP_SERWER = (() => {
   const lekcjaBez = lekcja;
   lekcja = function (k, l) {
     lekcjaBez(k, l);
-    if (wylogowany() && !zamknieta(k, l)) uwagaWLekcji();
+    if (wylogowany() && !zamknieta(k, l)) uwagaWLekcji(k);
     if (!API || !konto() || zamknieta(k, l)) { biezaca = null; return; }
     wejscie(k, l);
   };
