@@ -72,7 +72,8 @@ function cors(env, req) {
     ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' }
     : {};
 }
-const json = (dane, status = 200, nagl = {}) => new Response(JSON.stringify(dane), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...nagl } });
+// JSON API: bez ładowania czegokolwiek i bez osadzania w ramce (CORS i przekierowania Stripe idą osobnymi nagłówkami / w treści)
+const json = (dane, status = 200, nagl = {}) => new Response(JSON.stringify(dane), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", ...nagl } });
 class Blad extends Error { constructor(status, kod) { super(kod); this.status = status; this.kod = kod; } }
 
 // Adres powrotu: tylko na dozwolone strony (np. https://houseofebm.com/kursy/)

@@ -758,6 +758,9 @@ test('nagłówki bezpieczeństwa w każdej odpowiedzi (także błędach i OPTION
     assert.equal(r.headers.get('X-Content-Type-Options'), 'nosniff');
     assert.equal(r.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
   }
+  const j = await zapytanie(env, 'GET', '/api/produkty');
+  assert.equal(j.headers.get('Content-Security-Policy'), "default-src 'none'; frame-ancestors 'none'");
+  assert.equal(j.headers.get('Access-Control-Allow-Origin'), SITE, 'CORS bez zmian');
 });
 
 for (const [nazwa, f] of testy) {
