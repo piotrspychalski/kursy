@@ -117,6 +117,8 @@ const abonamentAktywny = a => !!a && (['active', 'trialing'].includes(a.status) 
   : a.status === 'past_due' ? (!a.do || a.do + ZWLOKA_S > teraz()) : false);
 const platne = () => PRODUKTY.platne || [];
 const zLogowaniem = () => PRODUKTY.logowanie || [];
+// Wersje językowe: tools/tresc.cjs dopisuje je do platne/logowanie (tylko te z treścią); kursBazowy("ebm-201-en") = "ebm-201"
+const kursBazowy = slug => (PRODUKTY.wersje || {})[slug] || slug;
 // Pakiet „wszystkie kursy”: bezterminowy (do: null) albo na określony czas (pole dni w cenniku)
 const pakietAktywny = w => !!w && (!w.do || w.do > teraz());
 // Kurs kupiony (bez terminu) albo nadany ręcznie w panelu /admin/ (opcjonalnie do daty)
@@ -133,7 +135,10 @@ const abonamentDaje = (a, slug) => abonamentAktywny(a) && (() => { const k = kur
 export function maDostep(rek, slug) {
   if (zLogowaniem().includes(slug)) return !!rek;
   if (!platne().includes(slug)) return true;
-  return !!rek && !!(kursAktywny(rek.kursy[slug]) || kursAktywny(rek.reczne && rek.reczne[slug]) || pakietAktywny(rek.wszystkie) || abonamentDaje(rek.abonament, slug));
+  // Wersja językowa (np. ebm-201-en) ma dostęp z kursu bazowego: zakup, nadanie ręczne, pakiet, abonament
+  const b = kursBazowy(slug), reczne = rek && rek.reczne || {};
+  return !!rek && !!(kursAktywny(rek.kursy[slug]) || kursAktywny(rek.kursy[b]) || kursAktywny(reczne[slug]) || kursAktywny(reczne[b])
+    || pakietAktywny(rek.wszystkie) || abonamentDaje(rek.abonament, b));
 }
 // Płatny dostęp do czegokolwiek (kupiony kurs, aktywny pakiet albo abonament): warunek certyfikatu kursu bezpłatnego
 // (przez maDostep, więc obejmuje każdą formę zakupu: kurs, pakiet, ścieżkę, abonament)
@@ -710,7 +715,7 @@ async function obsluz(req, env) {
   const rec = await obsluzRecenzje(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, limitIP, admini,
     wyslij: async (e, do_, temat, tekst) => { const k = await kluczResend(e); if (!k) { console.log('recenzja (brak klucza Resend):', temat); return; } await mail(e, k, do_, temat, tekst); } });
   if (rec) return rec;
-  const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje });
+  const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, kursBazowy, platne, zLogowaniem, pakietAktywny, abonamentDaje });
   if (adm) return adm;
   const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, limitIP,
     adresWeryfikacji: (e, nr) => `${e.ADRES_CERTYFIKATU || 'https://houseofebm.com/certyfikat/'}?nr=${nr}`,
