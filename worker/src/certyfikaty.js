@@ -1,6 +1,7 @@
 // Kursy House of EBM — zapis postępu na serwerze i certyfikaty ukończenia. (c) 2026 Piotr Spychalski · kod: MIT
 //   GET  /api/postep/<kurs>            → postęp zalogowanego w kursie + stan certyfikatu
 //   POST /api/postep/<kurs>  {ukonczone:[id], quizy:{id: [[indeksy zaznaczonych]…]}} → dopisuje postęp (nigdy nie cofa)
+//   POST /api/quiz/<kurs>/<lekcja> {odp:[[indeksy zaznaczonych]…]} → ocena quizu na serwerze (+ zapis, gdy zalogowany)
 //   POST /api/certyfikat/<kurs> {imie}  → wydaje certyfikat (albo zwraca już wydany)
 //   GET  /api/certyfikat/<numer>       → publiczna weryfikacja (bez e-maila)
 // Dowód ukończenia: wszystkie lekcje kursu ukończone i każdy quiz zaliczony na PROG (quizy ocenia serwer z kluczy w
@@ -16,18 +17,19 @@ const ALFABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // bez 0/O, 1/I/L
 const NR = /^HOEBM-[A-Z0-9]{2,8}-\d{2}-[2-9A-HJKMNP-Z]{6}$/;
 const teraz = () => Math.floor(Date.now() / 1000);
 
-// Ocena quizu: pytanie zaliczone, gdy zaznaczono dokładnie poprawne odpowiedzi (jak w odtwarzaczu)
-export function ocenQuiz(klucz, odp) {
+// Ocena quizu: pytanie zaliczone, gdy zaznaczono dokładnie poprawne odpowiedzi. ocenPytania → [true/false…] albo null (zły format)
+export function ocenPytania(klucz, odp) {
   if (!Array.isArray(odp) || odp.length !== klucz.length) return null;
-  let dobrze = 0;
+  const w = [];
   for (let i = 0; i < klucz.length; i++) {
     const z = odp[i];
-    if (!Array.isArray(z) || !z.every(x => Number.isInteger(x))) return null;
+    if (!Array.isArray(z) || z.length > 50 || !z.every(x => Number.isInteger(x))) return null;
     const a = [...new Set(z)].sort((x, y) => x - y), b = klucz[i];
-    if (a.length === b.length && a.every((x, j) => x === b[j])) dobrze++;
+    w.push(a.length === b.length && a.every((x, j) => x === b[j]));
   }
-  return dobrze;
+  return w;
 }
+export function ocenQuiz(klucz, odp) { const w = ocenPytania(klucz, odp); return w && w.filter(Boolean).length; }
 export const zaliczony = q => !!q && q.z > 0 && q.dobrze / q.z >= PROG - 1e-9;
 
 export function stanKursu(prog, p) {
@@ -54,8 +56,38 @@ export async function usunDaneKursanta(env, email, rek, usunCertyfikaty = false)
   if (usunCertyfikaty) for (const nr of Object.values((rek && rek.certyfikaty) || {})) await env.DOSTEP.delete('cert:' + nr);
 }
 
-// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, wyslij, adresWeryfikacji}
+// Quiz oceniany na serwerze: przeglądarka nie dostaje kluczy (/api/tresc je usuwa), wysyła zaznaczone odpowiedzi.
+// Odpowiedź: wynik i które pytania są dobrze; poprawne odpowiedzi i wyjaśnienia dopiero po zaliczeniu (≥ PROG), żeby
+// jedno „puste” podejście nie zdradzało klucza. Zalogowany z dostępem: zapis najlepszego wyniku i ukończenia lekcji.
+// Kurs publiczny bez logowania: sama ocena, bez zapisu. wyjasnienia(slug, id) → [why…] z płatnej treści (index.js).
+async function obsluzQuiz(req, env, slug, id, h) {
+  const prog = PROGRAM[slug], klucz = prog && prog.quizy[id];
+  if (!klucz) throw new h.Blad(404, 'brak_quizu');
+  const auth = req.headers.get('Authorization');
+  const email = auth || !h.maDostep(null, slug) ? await h.zalogowany(env, req) : null;
+  if (email && !h.maDostep(await h.wczytaj(env, email), slug)) throw new h.Blad(403, 'brak_dostepu');
+  const b = await h.cialo(req), wyniki = ocenPytania(klucz, b.odp);
+  if (!wyniki) throw new h.Blad(400, 'zle_odpowiedzi');
+  const dobrze = wyniki.filter(Boolean).length, z = klucz.length, q = { dobrze, z };
+  let najlepszy = dobrze;
+  if (email) {
+    const kluczP = `p:${email}:${slug}`, t = teraz();
+    const p = { done: {}, quiz: {}, od: null, ...((await env.DOSTEP.get(kluczP, 'json')) || {}) };
+    let zmiana = false;
+    if (!p.done[id]) { p.done[id] = t; zmiana = true; }
+    if (!p.quiz[id] || dobrze > p.quiz[id].dobrze) { p.quiz[id] = { dobrze, z, kiedy: t }; zmiana = true; }
+    najlepszy = p.quiz[id].dobrze;
+    if (zmiana) { p.od = p.od || t; await env.DOSTEP.put(kluczP, JSON.stringify(p)); }
+  }
+  const ok = zaliczony(q);
+  return h.json({ kurs: slug, id, dobrze, z, wyniki, zaliczony: ok, prog: PROG, najlepszy, zapisano: !!email,
+    ...(ok ? { poprawne: klucz, why: h.wyjasnienia(slug, id) } : {}) });
+}
+
+// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, wyslij, adresWeryfikacji, wyjasnienia}
 export async function obsluzCertyfikaty(req, env, s, M, h) {
+  const mq = /^\/api\/quiz\/([a-z0-9-]+)\/([A-Za-z0-9_-]+)$/.exec(s);
+  if (mq && M === 'POST') return obsluzQuiz(req, env, mq[1], mq[2], h);
   const mp = /^\/api\/postep\/([a-z0-9-]+)$/.exec(s);
   const mc = /^\/api\/certyfikat\/([A-Za-z0-9-]+)$/.exec(s);
   if (!mp && !mc) return null;
