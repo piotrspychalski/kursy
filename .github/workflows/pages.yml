@@ -17,12 +17,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      TRESC_TOKEN: ${{ secrets.KURSY_TRESC_TOKEN }}
+      MA_TRESC: ${{ secrets.KURSY_TRESC_TOKEN != '' }}   # tylko informacja, czy sekret jest; sam token wyłącznie w kroku checkout
       TRESC: ${{ github.workspace }}/kursy-tresc   # testy i budowa
     steps:
       - uses: actions/checkout@v4
       - name: Program kursów zamkniętych (prywatne repo kursy-tresc)
-        if: env.TRESC_TOKEN != ''
+        if: env.MA_TRESC == 'true'
         uses: actions/checkout@v4
         with: { repository: piotrspychalski/kursy-tresc, token: '${{ secrets.KURSY_TRESC_TOKEN }}', path: kursy-tresc }
       - uses: actions/setup-node@v4
