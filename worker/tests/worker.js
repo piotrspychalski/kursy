@@ -840,6 +840,29 @@ test('kody rabatowe: zakłada tylko admin (kupon w Stripe), podgląd ceny, kasa 
   assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'ABO10', produkt: 'abonament:miesiac' }))).d.blad, 'kod_nieznany');
 });
 
+test('zwrot: pełny zwrot zdejmuje kurs i konsultacje z tego zakupu, częściowy nic nie zmienia, drugi raz bez zmian', async () => {
+  const env = srodowisko();
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_z1', payment_intent: 'pi_z1', metadata: { produkt: 'kurs:test-platny', zgoda_14dni: new Date().toISOString() }, customer_details: { email: 'z@example.com' } }) } });
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_z2', payment_intent: 'pi_z2', amount_total: 39900, currency: 'pln', metadata: { produkt: 'usluga:konsultacja' }, customer_details: { email: 'z@example.com' } }) } });
+  const rek = async () => JSON.parse(await env.DOSTEP.get('u:z@example.com'));
+  assert.ok((await rek()).kursy['test-platny']);
+  stripeOdp['checkout/sessions'] = o => ({ data: [] });
+  const szukaj = pi => ({ data: [{ id: pi === 'pi_z1' ? 'cs_test_z1' : 'cs_test_z2', metadata: {}, customer_details: { email: 'z@example.com' } }] });
+  stripeOdp['checkout/sessions'] = () => szukaj(zadania[zadania.length - 1].u.includes('pi_z1') ? 'pi_z1' : 'pi_z2');
+  await webhook(env, { type: 'charge.refunded', data: { object: { id: 'ch_1', payment_intent: 'pi_z1', amount: 9900, amount_refunded: 1000, refunded: false } } });
+  assert.ok((await rek()).kursy['test-platny'], 'częściowy zwrot nie zdejmuje dostępu');
+  await webhook(env, { type: 'charge.refunded', data: { object: { id: 'ch_1', payment_intent: 'pi_z1', amount: 9900, amount_refunded: 9900, refunded: true } } });
+  let r = await rek();
+  assert.equal(r.kursy['test-platny'], undefined, 'pełny zwrot zdejmuje kurs');
+  assert.ok(r.zakupy.cs_test_z1.zwrot);
+  assert.equal(r.konsultacje.kupione, 1);
+  await webhook(env, { type: 'charge.refunded', data: { object: { id: 'ch_2', payment_intent: 'pi_z2', amount: 39900, amount_refunded: 39900, refunded: true } } });
+  r = await rek();
+  assert.equal(r.konsultacje.kupione, 0, 'zwrot konsultacji');
+  await webhook(env, { type: 'charge.refunded', data: { object: { id: 'ch_2', payment_intent: 'pi_z2', amount: 39900, amount_refunded: 39900, refunded: true } } });
+  assert.equal((await rek()).konsultacje.kupione, 0, 'drugi raz bez zmian');
+});
+
 for (const [nazwa, f] of testy) {
   try { await f(); ok++; console.log('  ✓', nazwa); }
   catch (e) { console.error('  ✗', nazwa, '\n   ', e.message); process.exitCode = 1; }

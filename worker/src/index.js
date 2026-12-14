@@ -14,7 +14,8 @@
 //   GET  /api/tresc/<kurs>                      → płatne lekcje (html, quiz, pliki) + podpisane filmy Bunny
 //   GET  /api/plik/<kurs>/img|pliki/<nazwa>?x=&p= → obrazek/załącznik płatnej lekcji (KV/R2, podpisany link)
 //   POST /api/stripe/webhook                    → checkout.session.completed, customer.subscription.*,
-//                                                 invoice.paid (e-mail o pobraniu opłaty), invoice.payment_failed (e-mail)
+//                                                 invoice.paid (e-mail o pobraniu opłaty), invoice.payment_failed (e-mail),
+//                                                 charge.refunded (pełny zwrot zdejmuje dostęp z tego zakupu)
 //   GET|POST /api/postep/<kurs>, POST /api/quiz/<kurs>/<lekcja>, POST /api/certyfikat/<kurs>, GET /api/certyfikat/<numer> → src/certyfikaty.js
 //   /api/admin/* → src/admin.js (tylko e-maile z sekretu ADMINI)
 // Sesja: podpisany token (HMAC-SHA256, SEKRET) w nagłówku Authorization: Bearer; bez ciasteczek, więc działa też
@@ -491,6 +492,32 @@ async function zapiszZgody(env, email, z, skad, regulamin) {
   await zapisz(env, email, rek);
 }
 
+// Pełny zwrot płatności (charge.refunded): zdejmuje dostęp i konsultacje z tego zakupu; częściowy zwrot niczego nie zmienia.
+// Zakup znajdujemy po payment_intent (sesja Checkout). Abonamenty: zwrot nie anuluje abonamentu (to robi się w Stripe lub Portalu).
+async function zwrotPlatnosci(env, ch) {
+  if (!ch || !ch.payment_intent || !(ch.refunded || (ch.amount_refunded && ch.amount_refunded >= ch.amount))) return;
+  const pi = typeof ch.payment_intent === 'string' ? ch.payment_intent : ch.payment_intent.id;
+  const lista = await stripe(env, 'GET', 'checkout/sessions?limit=1&payment_intent=' + encodeURIComponent(pi));
+  const sesja = lista && lista.data && lista.data[0];
+  if (!sesja) return;
+  const email = normEmail(sesja.metadata && sesja.metadata.konto || sesja.customer_details && sesja.customer_details.email || sesja.customer_email);
+  if (!email) return;
+  const rek = await wczytaj(env, email), z = rek.zakupy[sesja.id];
+  if (!z || z.zwrot) return;
+  const p = produkt(z.produkt) || {};
+  for (const [sl, k] of Object.entries(rek.kursy)) if (k && k.zrodlo === sesja.id) delete rek.kursy[sl];
+  const w = rek.wszystkie;
+  if (w && w.zrodlo === sesja.id) {
+    // Pakiet czasowy mógł przedłużyć wcześniejszy: odejmujemy tylko jego okres
+    const reszta = w.do && p.dni ? w.do - p.dni * DZIEN : 0;
+    rek.wszystkie = reszta > teraz() ? { ...w, do: reszta, zrodlo: 'przed-zwrotem' } : null;
+  }
+  if (rek.konsultacje && z.konsultacje && !z.odstapiono) rek.konsultacje.kupione = Math.max(rek.konsultacje.wykorzystane || 0, rek.konsultacje.kupione - z.konsultacje);
+  z.zwrot = teraz();
+  await zapisz(env, email, rek);
+  console.log('zwrot: dostęp zdjęty', sesja.id);
+}
+
 // ── trasy
 async function obsluz(req, env) {
   const url = new URL(req.url), s = url.pathname, M = req.method;
@@ -504,6 +531,7 @@ async function obsluz(req, env) {
     } else if (/^customer\.subscription\.(created|updated|deleted|paused|resumed)$/.test(ev.type)) await zmianaAbonamentu(env, o);
     else if (ev.type === 'invoice.paid') await zdarzenieFaktury(env, 'oplacona', o);
     else if (ev.type === 'invoice.payment_failed') await zdarzenieFaktury(env, 'nieudana', o);
+    else if (ev.type === 'charge.refunded') await zwrotPlatnosci(env, o);
     return json({ ok: true });
   }
 
