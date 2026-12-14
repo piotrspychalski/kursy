@@ -63,7 +63,7 @@ for (const sl of slugs) {
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(path.join(OUT, 'k'), { recursive: true });
 
-for (const sl of [...platne, ...Object.keys(podglad)]) if (!slugs.includes(sl)) stop(`produkty.json — nieznany kurs „${sl}” (brak w content/ i w kursy-tresc)` + (fs.existsSync(TRESC) ? '' : ` — nie ma katalogu ${TRESC}: sklonuj prywatne kursy-tresc (w CI: sekret KURSY_TRESC_TOKEN)`));
+for (const sl of [...platne, ...Object.keys(podglad).filter(sl => !(sl in (PROD.wersje || {})) || sl in wersje)]) if (!slugs.includes(sl)) stop(`produkty.json — nieznany kurs „${sl}” (brak w content/ i w kursy-tresc)` + (fs.existsSync(TRESC) ? '' : ` — nie ma katalogu ${TRESC}: sklonuj prywatne kursy-tresc (w CI: sekret KURSY_TRESC_TOKEN)`));
 // Tylko pola publiczne: nazwa i cena do pokazania w katalogu (identyfikatory Stripe i sekrety zostają w workerze)
 const produkty = {};
 for (const [sl, v] of Object.entries(PROD.produkty || {})) produkty[sl] = { nazwa: v.nazwa, cena: v.cena, waluta: v.waluta };
