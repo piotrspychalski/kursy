@@ -168,6 +168,11 @@ for (const [src, dst] of strony) {
   h = h.replaceAll('%LOGO%', b64('assets/logo.svg')).replaceAll('%FAVICON%', b64('assets/favicon.svg')).replaceAll('%VERSION%', require('./package.json').version);
   if (src.endsWith('dom.html')) h = must(h, '%KURSY_PL%', () => listaKursow, '%KURSY_PL%');
   if (!src.endsWith('/admin.html')) h = licznik(h);
+  else { // CSP panelu: skrót jedynego skryptu w treści strony
+    const sk = [...h.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    if (sk.length !== 1 || /<script\s[^>]*src=/.test(h)) stop('admin.html — CSP zakłada dokładnie jeden skrypt w treści strony');
+    h = must(h, '%CSP_SKRYPT%', () => 'sha256-' + require('crypto').createHash('sha256').update(sk[0][1]).digest('base64'), '%CSP_SKRYPT%');
+  }
   if (/%[A-Z_]+%/.test(h)) { console.error(`build: ${src} — niepodmieniony znacznik ${h.match(/%[A-Z_]+%/)[0]}`); process.exit(1); }
   fs.mkdirSync(path.dirname(path.join(DIST, dst)), { recursive: true });
   fs.writeFileSync(path.join(DIST, dst), h);

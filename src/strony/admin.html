@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="no-referrer">
+<!-- CSP: tylko własny skrypt tej strony (skrót sha256 wstawia build.js), połączenia tylko z Workerem; bez obcych skryptów, ramek i formularzy -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '%CSP_SKRYPT%'; style-src 'unsafe-inline'; img-src data:; connect-src https://kursy-dostep.kursy-dostep.workers.dev http://localhost:*; base-uri 'none'; form-action 'none'">
 <title>House of EBM — panel</title>
 <link rel="icon" type="image/svg+xml" href="%FAVICON%">
 <!-- Panel właściciela House of EBM (houseofebm.com/admin/). Dane NIE leżą na stronie: przychodzą z Workera kursy-dostep
@@ -224,6 +226,8 @@ td.mail { font-weight: 600; word-break: break-all; }
 <script>
 (function () {
   'use strict';
+  // Panel nie działa w cudzej ramce (clickjacking); nagłówka frame-ancestors GitHub Pages nie ustawi
+  if (window.top !== window.self) { document.documentElement.innerHTML = ''; return; }
   // Worker kursy-dostep: ten sam adres co "api" w content/site.json (zmień oba razem). Lokalnie: ?api=http://localhost:8787
   var API = (function () {
     var lok = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), q = new URLSearchParams(location.search).get('api'), ok = function (a) { return /^http:\/\/localhost:\d+$/.test(a || ''); };
@@ -244,7 +248,7 @@ td.mail { font-weight: 600; word-break: break-all; }
     var d = Math.floor((Date.now() / 1000 - t) / 86400);
     return d <= 0 ? 'dziś' : d === 1 ? 'wczoraj' : d < 30 ? d + ' dni temu' : data(t);
   };
-  var BLEDY = { nie_admin: 'Ten e-mail nie ma dostępu do panelu.', niezalogowany: 'Zaloguj się ponownie.', za_duzo: 'Za dużo linków w ciągu godziny. Spróbuj później.',
+  var BLEDY = { brak_regulaminu: 'Worker nie przyjął wersji regulaminu — odśwież stronę i spróbuj ponownie.', nie_admin: 'Ten e-mail nie ma dostępu do panelu.', niezalogowany: 'Zaloguj się ponownie.', za_duzo: 'Za dużo linków w ciągu godziny. Spróbuj później.',
     link_niewazny: 'Link wygasł albo był już użyty. Wyślij nowy.', zly_email: 'Nieprawidłowy e-mail.', kupiony: 'Ten kurs jest kupiony — dostępu z zakupu panel nie zmienia.',
     nie_reczny: 'Ten dostęp nie był nadany ręcznie.', zla_data: 'Data musi być w przyszłości.', brak_goatcountera: 'GoatCounter nie jest jeszcze podłączony: brak klucza GOATCOUNTER_TOKEN w Workerze.',
     goatcounter_klucz: 'GoatCounter odrzucił klucz z Workera (GOATCOUNTER_TOKEN): utwórz nowy z uprawnieniem „Read statistics”.' };
@@ -258,7 +262,7 @@ td.mail { font-weight: 600; word-break: break-all; }
     return fetch(API + sciezka, { method: cialo ? 'POST' : 'GET', headers: h, body: cialo ? JSON.stringify(cialo) : undefined })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (d) {
-          if (!r.ok) { var e = new Error(BLEDY[d.blad] || d.error || ('Błąd ' + r.status)); e.kod = d.blad; e.status = r.status; throw e; }
+          if (!r.ok) { var e = new Error(BLEDY[d.blad] || d.error || ('Błąd ' + r.status + (d.blad ? ' (' + d.blad + ')' : ''))); e.kod = d.blad; e.status = r.status; throw e; }
           return d;
         });
       });
@@ -272,7 +276,8 @@ td.mail { font-weight: 600; word-break: break-all; }
   $('loginForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var b = $('wyslij'); b.disabled = true;
-    api('/api/zaloguj', { email: $('email').value, wroc: location.origin + location.pathname })
+    api('/api/produkty').then(function (c) { return c.regulamin; }, function () { return null; })
+      .then(function (reg) { return api('/api/zaloguj', { email: $('email').value, regulamin: reg, wroc: location.origin + location.pathname }); })
       .then(function (d) {
         if (d.link) { location.href = d.link; return; } // tryb DEV (lokalnie)
         $('loginInfo').textContent = 'Link wysłany na ' + $('email').value + '. Otwórz go na tym urządzeniu.';
@@ -329,7 +334,8 @@ td.mail { font-weight: 600; word-break: break-all; }
         fmtN(platni.filter(function (u) { return Object.keys(u.dostep).some(function (k) { return u.dostep[k] === 'admin'; }); }).length) + ' z dostępem nadanym ręcznie</div></div>' +
       '<div class="card tile"><div class="lab">Aktywni w 7 dni</div><div class="big num">' + fmtN(L.filter(function (u) { return u.ostatnio > t7; }).length) + '</div><div class="note">logowanie w ostatnim tygodniu</div></div>' +
       '<div class="card tile"><div class="lab">Sprzedaż</div><div class="big num">' + zl(L.reduce(function (a, u) { return a + u.wydano; }, 0)) + '</div><div class="note">' +
-        fmtN(L.reduce(function (a, u) { return a + u.zakupow; }, 0)) + ' zakupów (bez kolejnych opłat abonamentu)</div></div>';
+        fmtN(L.reduce(function (a, u) { return a + u.zakupow; }, 0)) + ' zakupów (bez kolejnych opłat abonamentu)' +
+        (function (t) { return t ? '; pominięte testowe: ' + fmtN(t) : ''; })(L.reduce(function (a, u) { return a + (u.testowych || 0); }, 0)) + '</div></div>';
     var q = $('szukaj').value.trim().toLowerCase();
     var w = L.filter(function (u) {
       var p = Object.keys(u.dostep).length > 0;
@@ -394,7 +400,7 @@ td.mail { font-weight: 600; word-break: break-all; }
         ' · ostatnio ' + esc(kiedy(p.ostatnio)) + '</div></div></div>';
     }).join('') : '<p class="muted small">Brak zapisanego postępu (zapisuje się po zalogowaniu, od zalogowania w kursie).</p>') + '</section>';
     if (d.zakupy.length) html += '<section><h3>Zakupy</h3><ul class="log">' + d.zakupy.map(function (z) {
-      return '<li>' + esc(data(z.kiedy)) + ' — ' + esc(z.nazwa || z.produkt) + ', ' + esc(zl(z.kwota || 0)) + (z.do ? ' (do ' + esc(data(z.do)) + ')' : '') + '</li>';
+      return '<li>' + esc(data(z.kiedy)) + ' — ' + esc(z.nazwa || z.produkt) + ', ' + esc(zl(z.kwota || 0)) + (z.do ? ' (do ' + esc(data(z.do)) + ')' : '') + (z.test ? ' <span class="muted">(testowy, poza sprzedażą)</span>' : '') + '</li>';
     }).join('') + '</ul></section>';
     if (d.abonament) html += '<section><h3>Abonament</h3><p class="small">' + esc(d.abonament.status) + (d.abonament.do ? ', opłacony do ' + esc(data(d.abonament.do)) : '') + '</p></section>';
     if (d.konsultacje) html += '<section><h3>Konsultacje</h3><p class="small">wykorzystane ' + d.konsultacje.wykorzystane + ' z ' + d.konsultacje.kupione + '</p></section>';
