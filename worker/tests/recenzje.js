@@ -166,12 +166,14 @@ test('import z Thinkific: tylko admin, jednorazowo, opublikowane ze źródłem, 
   // W testach kursy z fixture: podmieniamy dane importu na kurs testowy
   THINKIFIC['test-platny'] = [{ ocena: 5, tytul: 'Polecam', tekst: 'Świetny kurs.', podpis: 'Magda K.' }, { ocena: 4, tytul: '', tekst: '', podpis: 'Jan N.' }];
   const env = srodowisko({ ADMINI: 'szef@example.com' }), adm = await zaloguj(env, 'szef@example.com');
+  // Kursy z danych, których nie ma w fixture (ebm-001, ebm-001-en…), czekają; do importu jest tylko kurs testowy
+  assert.deepEqual((await zJson(await zapytanie(env, 'GET', A, null, adm))).d.thinkific, ['test-platny']);
   assert.equal((await zapytanie(env, 'POST', A + '/import', {}, await zaloguj(env, 'x@example.com'))).status, 403);
   assert.equal((await zJson(await zapytanie(env, 'POST', A + '/import', {}, adm))).d.dodane, 2);
   const pub = (await zJson(await zapytanie(env, 'GET', R))).d;
   assert.equal(pub.ile, 2); assert.equal(pub.srednia, 4.5);
   assert.deepEqual(pub.lista[0], { ocena: 5, tekst: 'Świetny kurs.', podpis: 'Magda K.', kiedy: null, tytul: 'Polecam', zrodlo: 'thinkific' });
-  assert.equal((await zJson(await zapytanie(env, 'GET', A, null, adm))).d.thinkific, true);
+  assert.deepEqual((await zJson(await zapytanie(env, 'GET', A, null, adm))).d.thinkific, []);
   await zapytanie(env, 'POST', A, { kurs: 'test-platny', email: 'thinkific-2', akcja: 'usun' }, adm);
   assert.equal((await zJson(await zapytanie(env, 'POST', A + '/import', {}, adm))).d.dodane, 0);
   assert.equal((await zJson(await zapytanie(env, 'GET', R))).d.ile, 1);

@@ -272,7 +272,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
         <button type="button" data-v="oczekuje">Do zatwierdzenia</button><button type="button" data-v="opublikowana">Opublikowane</button><button type="button" data-v="odrzucona">Odrzucone</button><button type="button" data-v="wszystkie">Wszystkie</button>
       </div>
     </div>
-    <p class="note" id="recImport" hidden>Na Thinkific kursy miały 18 recenzji (EBM 001: 15, EBM 101: 3). <button type="button" class="btn small" id="recImportBtn">Przenieś recenzje z Thinkific</button> Trafią od razu jako opublikowane, z oznaczeniem „opinia z Thinkific”; każdą możesz potem zdjąć albo usunąć.</p>
+    <p class="note" id="recImport" hidden>Recenzje z Thinkific do przeniesienia: <b id="recImportKursy"></b>. <button type="button" class="btn small" id="recImportBtn">Przenieś recenzje z Thinkific</button> Trafią od razu jako opublikowane, z oznaczeniem „opinia z Thinkific”; każdą możesz potem zdjąć albo usunąć.</p>
     <p class="note">Recenzja jest publiczna dopiero po zatwierdzeniu. Na stronie kursu widać ocenę, komentarz i podpis, bez e-maila. Poprawiona przez kursanta recenzja wraca tutaj do zatwierdzenia.</p>
     <div id="recLista"></div>
   </section>
@@ -686,7 +686,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
   }
   function zaladujRec() {
     return produktyRab().catch(function () { return []; }).then(function () { return api('/api/admin/recenzje'); }).then(function (d) {
-      REC = d.recenzje || []; licznikRec(d.oczekuje); $('recImport').hidden = !!d.thinkific; rysujRec();
+      REC = d.recenzje || []; licznikRec(d.oczekuje); var ti = d.thinkific || []; $('recImport').hidden = !ti.length; $('recImportKursy').textContent = ti.join(', '); rysujRec();
     }).catch(blad);
   }
   $('recImportBtn').addEventListener('click', function () {

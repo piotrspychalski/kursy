@@ -8,8 +8,9 @@
 //   GET  /api/admin/recenzje              → wszystkie recenzje (z e-mailem), najnowsze najpierw
 //   POST /api/admin/recenzje {kurs, email, akcja: "zatwierdz"|"odrzuc"|"usun"} → decyzja właściciela
 //   POST /api/admin/recenzje/import       → recenzje z Thinkific (recenzje-thinkific.js) jako opublikowane, z polem
-//                                            zrodlo: "thinkific"; klucz rec:<kurs>:thinkific-<n>. Jednorazowo (znacznik recimport:thinkific),
-//                                            więc recenzja usunięta potem w panelu nie wraca
+//                                            zrodlo: "thinkific"; klucz rec:<kurs>:thinkific-<n>. Jednorazowo dla każdego kursu (znacznik
+//                                            recimport:thinkific:<kurs>), więc recenzja usunięta w panelu nie wraca; kurs, którego
+//                                            jeszcze nie ma na stronie, zostaje na później
 // KV (DOSTEP): rec:<kurs>:<email> = {kurs, email, ocena, tekst, podpis, stan: "oczekuje"|"opublikowana"|"odrzucona",
 //              utworzono, zmieniono, decyzja: {kiedy, przez} | null}; metadane {s: stan, o: ocena, t: zmieniono}
 //              recpub:<kurs> = {lista: [{ocena, tekst, podpis, kiedy}], srednia, ile} — gotowa lista publiczna,
@@ -83,6 +84,14 @@ export async function usunRecenzje(env, email) {
   }
 }
 
+// Kursy z recenzjami z Thinkific, które są już na stronie i nie zostały jeszcze przeniesione
+async function doImportu(env) {
+  const out = [];
+  for (const kurs of Object.keys(THINKIFIC))
+    if (Object.prototype.hasOwnProperty.call(PROGRAM, kurs) && !(await env.DOSTEP.get('recimport:thinkific:' + kurs))) out.push(kurs);
+  return out;
+}
+
 const gwiazdki = n => '★'.repeat(n) + '☆'.repeat(5 - n);
 
 // h: {Blad, json, cialo, zalogowany, wczytaj, maDostep, limitIP, admini, wyslij}
@@ -135,13 +144,12 @@ export async function obsluzRecenzje(req, env, s, M, h) {
     const k = await wszystkieKlucze(env, 'rec:');
     const lista = (await Promise.all(k.map(x => env.DOSTEP.get(x.name, 'json')))).filter(Boolean);
     lista.sort((a, b) => (a.stan === 'oczekuje') !== (b.stan === 'oczekuje') ? (a.stan === 'oczekuje' ? -1 : 1) : b.zmieniono - a.zmieniono);
-    return h.json({ recenzje: lista, oczekuje: lista.filter(r => r.stan === 'oczekuje').length, thinkific: !!(await env.DOSTEP.get('recimport:thinkific')) });
+    return h.json({ recenzje: lista, oczekuje: lista.filter(r => r.stan === 'oczekuje').length, thinkific: await doImportu(env) });
   }
   if (s === '/api/admin/recenzje/import' && M === 'POST') {
-    if (await env.DOSTEP.get('recimport:thinkific')) return h.json({ ok: true, dodane: 0, juz: true });
     let dodane = 0;
-    for (const [kurs, lista] of Object.entries(THINKIFIC)) {
-      if (!Object.prototype.hasOwnProperty.call(PROGRAM, kurs)) continue;
+    for (const kurs of await doImportu(env)) {
+      const lista = THINKIFIC[kurs];
       for (let i = 0; i < lista.length; i++) {
         const email = `thinkific-${i + 1}`;
         if (await env.DOSTEP.get(klucz(kurs, email))) continue;
@@ -151,9 +159,9 @@ export async function obsluzRecenzje(req, env, s, M, h) {
         dodane++;
       }
       await przebuduj(env, kurs);
+      await env.DOSTEP.put('recimport:thinkific:' + kurs, String(teraz()));
     }
-    await env.DOSTEP.put('recimport:thinkific', String(teraz()));
-    return h.json({ ok: true, dodane });
+    return h.json({ ok: true, dodane, czeka: await doImportu(env) });
   }
   if (s === '/api/admin/recenzje' && M === 'POST') {
     const b = await h.cialo(req), kurs = String(b.kurs || ''), email = normEmail(b.email);

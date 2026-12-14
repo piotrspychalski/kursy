@@ -1,6 +1,7 @@
 // Recenzje przeniesione z Thinkific (houseofebm-pl.thinkific.com), gdzie kursy były do 12.2026. Źródło: dane strukturalne
 // stron sprzedażowych z eksportu 13.12.2026 (OneDrive „Thinkific export 2026-12-13”). Podpis skrócony do imienia i inicjału.
 // Wgrywa je do KV właściciel: /admin/ → Recenzje → „Przenieś recenzje z Thinkific” (POST /api/admin/recenzje/import).
+// Każdy kurs osobno i jednorazowo; kurs, którego jeszcze nie ma na stronie (np. ebm-001-en), czeka, aż się pojawi.
 export const THINKIFIC = {
  "ebm-001": [
   {
@@ -112,6 +113,14 @@ export const THINKIFIC = {
    "tytul": "Kurs 10/10",
    "tekst": "To już druga część kursu, którą przerabiałam i jak najbardziej polecam i zachęcam. Lekcje podzielone są na tematy, dzięki którym możemy zgłębić wiedzę niezbędną do konstruowania prac naukowych. Kurs skierowany jest przede wszystkim na zrozumienie treści w nim zawartych, w czym pomagają liczne przykłady i odnośniki w tekście. Nie mamy zatem do czynienia z \"suchą\" teorią, a raczej znajdziemy tu wskazówki jak tę teorię odnieść do praktyki w kontekście czytania i pisania prac naukowych. Jeśli chodzi o treści zawarte w kursie - statystyka zawsze była dla mnie czarną magią, po kursie została tylko magią :D Nigdzie wcześniej nie znalazłam tak fajnie i przystępnie przekazanych i skondensowanych zagadnień z tego działu:) Warto!",
    "podpis": "Joanna J."
+  }
+ ],
+ "ebm-001-en": [
+  {
+   "ocena": 5,
+   "tytul": "A thorough course for students wanting to engage in medical research!",
+   "tekst": "The course covered multiple disciplines of medical research and detailed outlines on how to begin your journey in research on multiple platforms. It also provided guidelines for those wanting to pursue a doctorate as well as facts that aid in extracting useful knowledge from already available research in a visually attractive and descriptive format. I highly recommend it as the first step in your scientific career!",
+   "podpis": "Zahra H."
   }
  ]
 };
