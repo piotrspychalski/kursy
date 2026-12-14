@@ -70,7 +70,13 @@ for (const [slug, dir] of katalogi) {
     quizy[l.id] = l.quiz.map(q => q.choices.map((x, i) => x.ok ? i : -1).filter(i => i >= 0));
     if (l.quiz.some(q => q.why)) why[l.id] = l.quiz.map(q => q.why || '');
   }
-  program[slug] = { tytul: c.title, lekcje: ls.map(l => l.id), quizy, why, min, wideoMin: Math.round(ls.reduce((s, l) => s + (l.duration || 0), 0) / 60) };
+  program[slug] = { tytul: c.title, lang: c.lang || 'pl', lekcje: ls.map(l => l.id), quizy, why, min, wideoMin: Math.round(ls.reduce((s, l) => s + (l.duration || 0), 0) / 60) };
+}
+// Kurs bazowy wersji językowej (jeden certyfikat na kurs, decyzja Piotra 14.12): płatne z produkty.json „wersje”,
+// otwarte (np. ebm-001-en) po przyrostku -<lang>, gdy kurs bez przyrostka istnieje
+for (const [slug, p] of Object.entries(program)) {
+  const b = (PROD.wersje || {})[slug] || (p.lang !== 'pl' && slug.endsWith('-' + p.lang) && program[slug.slice(0, -p.lang.length - 1)] ? slug.slice(0, -p.lang.length - 1) : null);
+  if (b && b !== slug) p.baza = b;
 }
 const brak = pliki.filter(([p]) => !fs.existsSync(p));
 if (brak.length) { console.error('tresc: brak plików:\n  ' + brak.map(x => x[0]).join('\n  ')); process.exit(1); }

@@ -280,6 +280,48 @@ test('certyfikat kursu płatnego: tylko po ukończeniu, imię raz, publiczna wer
   assert.equal((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr))).d.wazny, false);
 });
 
+test('wersje językowe: kurs bazowy i język w programie (płatne z „wersje”, otwarte po przyrostku -en)', () => {
+  assert.deepEqual([PROGRAM['test-platny-en'].baza, PROGRAM['test-platny-en'].lang], ['test-platny', 'en']);
+  assert.deepEqual([PROGRAM['test-darmowy-en'].baza, PROGRAM['test-darmowy-en'].lang], ['test-darmowy', 'en']);
+  assert.deepEqual([PROGRAM['test-platny'].baza, PROGRAM['test-platny'].lang], [undefined, 'pl']);
+});
+
+test('jeden certyfikat na kurs: wersja ukończona jako pierwsza (EN) wydaje go po angielsku, wersja PL pokazuje ten sam', async () => {
+  const env = srodowisko(), email = 'wersje@example.com', h = await zaloguj(env, email);
+  await kup(env, email, 'test-platny');
+  const PE = '/api/postep/test-platny-en', CE = '/api/certyfikat/test-platny-en', C = '/api/certyfikat/test-platny';
+  await przejdz(env, h, 'test-platny-en', ['01-01', '01-02']);
+  assert.equal((await zJson(await zapytanie(env, 'GET', PE, null, h))).d.ukonczony, true);
+  maile = [];
+  const { status, d } = await zJson(await zapytanie(env, 'POST', CE, { imie: 'Jan Kowalski' }, h));
+  assert.equal(status, 200);
+  assert.match(d.nr, /^HOEBM-TESTPLAT-/);
+  assert.equal(maile.length, 1);
+  assert.ok(maile[0].subject === 'Certificate of completion: Test course' && maile[0].text.includes('Congratulations') && maile[0].text.includes(d.adres));
+  const w = (await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr))).d;
+  assert.deepEqual([w.kurs, w.tytul, w.lang], ['test-platny-en', 'Test course', 'en']);
+  // Wersja PL: postęp osobny (nieukończona), ale certyfikat ten sam; drugi wniosek nie wystawia nowego
+  const st = (await zJson(await zapytanie(env, 'GET', P, null, h))).d;
+  assert.deepEqual([st.ukonczony, st.certyfikat], [false, d.nr]);
+  assert.equal((await zJson(await zapytanie(env, 'POST', C, { imie: 'Jan Kowalski' }, h))).d.nr, d.nr);
+  await przejdz(env, h, 'test-platny', ['01-01', '01-02', '02-01'], DOBRZE_P);
+  assert.equal((await zJson(await zapytanie(env, 'POST', C, { imie: 'Jan Kowalski' }, h))).d.nr, d.nr);
+  assert.equal(maile.length, 1);
+  assert.deepEqual(JSON.parse(env.DOSTEP.m.get('u:' + email)).certyfikaty, { 'test-platny': d.nr });
+  assert.equal([...env.DOSTEP.m.keys()].filter(k => k.startsWith('cert:')).length, 1);
+});
+
+test('certyfikat PL: po polsku (lang pl), wersja EN pokazuje ten sam numer', async () => {
+  const env = srodowisko(), email = 'pl-pierwszy@example.com', h = await zaloguj(env, email);
+  await kup(env, email, 'test-platny');
+  await przejdz(env, h, 'test-platny', ['01-01', '01-02', '02-01'], DOBRZE_P);
+  maile = [];
+  const d = (await zJson(await zapytanie(env, 'POST', '/api/certyfikat/test-platny', { imie: 'Jan Kowalski' }, h))).d;
+  assert.ok(maile[0].subject.startsWith('Certyfikat ukończenia: '));
+  assert.equal((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr))).d.lang, 'pl');
+  assert.equal((await zJson(await zapytanie(env, 'GET', '/api/postep/test-platny-en', null, h))).d.certyfikat, d.nr);
+});
+
 test('weryfikacja: nieznany numer 404, numer w złym formacie nie jest kursem', async () => {
   const env = srodowisko();
   assert.equal((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/HOEBM-302-26-ABCDEF'))).d.blad, 'brak_certyfikatu');
