@@ -4,6 +4,8 @@
  "goatcounter": "houseofebm",
  "uwagiKlucz": "0d5925b3-5866-4265-a170-9536d2274130",
  "zapowiedzi": [
-  {"slug": "ebm-001-en", "title": "EBM 001 – Introduction (EN)"}
+  {"slug": "ebm-001-en", "title": "EBM 001 – Introduction (EN)"},
+  {"slug": "ebm-101-en", "title": "EBM 101 – Theory (EN)"},
+  {"slug": "ebm-201-en", "title": "EBM 201 – Practice (EN)"}
  ]
 }
