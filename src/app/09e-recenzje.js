@@ -1,0 +1,123 @@
+// Recenzje kursu na stronie kursu (Worker: worker/src/recenzje.js). Ocena przydatności 1–5 gwiazdek, krótki komentarz
+// i podpis. Publiczne są tylko recenzje zatwierdzone przez autora w /admin/; kursant widzi stan własnej recenzji.
+// Ocenić może zalogowany z dostępem do kursu (sprawdza Worker: pole „mozna”). Hak: stronaKursu (po 09b i 09c).
+const RECENZJE = (() => {
+  const API = KATALOG.api || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : null);
+  if (!API || typeof KONTO === 'undefined' || typeof document.createElement !== 'function') return {}; // bez Workera albo w testach Node
+  const TEKST_MAX = 1500;
+  const STAN = { oczekuje: 'czeka na zatwierdzenie przez autora', opublikowana: 'opublikowana', odrzucona: 'nieopublikowana' };
+  const BLEDY = { zla_ocena: 'Wybierz od 1 do 5 gwiazdek.', zly_podpis: 'Podpis: 2–40 znaków, np. imię i pierwsza litera nazwiska (bez e-maila i linków).',
+    za_dlugi_tekst: `Komentarz może mieć najwyżej ${TEKST_MAX} znaków.`, brak_dostepu: 'Kurs mogą ocenić osoby z dostępem do kursu.', za_duzo: 'Za dużo prób. Spróbuj za godzinę.',
+    niezalogowany: 'Zaloguj się ponownie.', siec: 'Brak połączenia. Spróbuj ponownie.' };
+  const gw = (n, kl = '') => { n = Math.min(5, Math.max(0, Math.round(Number(n) || 0))); return `<span class="r-gw${kl}" aria-hidden="true">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`; };
+  const ocenSlownie = n => `${n} ${n === 1 ? 'ocena' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'oceny' : 'ocen'}`;
+  const data = t => new Date(t * 1000).toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' });
+  const sesja = () => !!(KONTO.stan() && KONTO.stan().sesja);
+
+  function recenzja(r) {
+    const o = Math.min(5, Math.max(0, Math.round(Number(r.ocena) || 0)));
+    return `<li class="r-item"><p class="r-gora">${gw(o)}<span class="sr">Ocena ${o} na 5.</span> <b>${esc(r.podpis)}</b> <span class="r-data">${esc(data(r.kiedy))}</span></p>
+      ${r.tekst ? `<p class="r-tekst">${esc(r.tekst)}</p>` : ''}</li>`;
+  }
+  function wybor(ocena) {
+    return `<fieldset class="r-wybor"><legend>Na ile przydatny był dla Ciebie ten kurs?</legend><span class="r-gwiazdy">${[1, 2, 3, 4, 5].map(n =>
+      `<input type="radio" name="rOcena" id="rO${n}" value="${n}"${n === ocena ? ' checked' : ''}><label for="rO${n}" title="${n} na 5"><span aria-hidden="true">★</span><span class="sr">${n} na 5</span></label>`).join('')}</span></fieldset>`;
+  }
+
+  function rysuj(sek, k, d) {
+    const moja = d.moja, ile = d.ile || 0;
+    const naglowek = ile ? `<p class="r-srednia">${gw(d.srednia, ' duze')} <b>${esc(String(Number(d.srednia)).replace('.', ','))}</b> / 5 <span>· ${esc(ocenSlownie(ile))}</span></p>` : '<p class="r-brak">Ten kurs nie ma jeszcze opublikowanych recenzji.</p>';
+    let forma = '';
+    if (moja && !sek._edycja) {
+      forma = `<div class="r-moja"><p><b>Twoja recenzja</b> (${esc(STAN[moja.stan] || moja.stan)}): ${gw(moja.ocena)} ${moja.tekst ? esc(moja.tekst.length > 140 ? moja.tekst.slice(0, 140) + '…' : moja.tekst) : ''}</p>
+        <p><button type="button" class="link" data-r="edytuj">Popraw</button> · <button type="button" class="link" data-r="usun">Usuń</button></p></div>`;
+    } else if (d.mozna) {
+      const m = moja || {};
+      forma = `<form class="r-form" novalidate><h3>${moja ? 'Popraw recenzję' : 'Oceń kurs'}</h3>${wybor(m.ocena)}
+        <label for="rTekst">Komentarz <span class="wsk">(opcjonalnie)</span></label>
+        <textarea id="rTekst" rows="4" maxlength="${TEKST_MAX}" placeholder="Co Ci się przydało? Co warto poprawić?">${esc(m.tekst || '')}</textarea>
+        <label for="rPodpis">Podpis pod recenzją</label>
+        <input id="rPodpis" type="text" maxlength="40" autocomplete="off" placeholder="np. Anna K." value="${esc(m.podpis || '')}">
+        <p class="wsk">Recenzja ukaże się po zatwierdzeniu przez autora kursu. Podpis będzie widoczny publicznie, adres e-mail nie.</p>
+        <p class="r-stan" role="status" aria-live="polite"></p>
+        <p><button class="btn" type="submit">Wyślij recenzję</button>${moja ? ' <button type="button" class="btn jasny" data-r="anuluj">Anuluj</button>' : ''}</p></form>`;
+    } else if (!sesja()) {
+      forma = `<p class="r-zaloguj">Uczysz się w tym kursie? <button type="button" class="link" data-r="zaloguj">Zaloguj się</button>, żeby ocenić jego przydatność.</p>`;
+    }
+    sek.innerHTML = `<h2 id="recenzjeTytul">Recenzje</h2>${naglowek}${forma}${ile ? `<ol class="r-lista">${d.lista.map(recenzja).join('')}</ol>` : ''}`;
+    const f = $('form', sek);
+    if (f) f.addEventListener('submit', e => wyslij(e, sek, k, d));
+    $$('[data-r]', sek).forEach(b => b.addEventListener('click', async () => {
+      const a = b.dataset.r;
+      if (a === 'zaloguj') return KONTO.otworz();
+      if (a === 'edytuj') { sek._edycja = true; rysuj(sek, k, d); const p = $('input[name=rOcena]:checked', sek) || $('#rO5', sek); p.focus(); return; }
+      if (a === 'anuluj') { sek._edycja = false; return rysuj(sek, k, d); }
+      if (a === 'usun') {
+        if (!confirm('Usunąć Twoją recenzję tego kursu?')) return;
+        b.disabled = true;
+        await KONTO.api('POST', `/api/recenzje/${k.slug}/usun`);
+        return wczytaj(sek, k);
+      }
+    }));
+  }
+
+  async function wyslij(e, sek, k, d) {
+    e.preventDefault();
+    const f = e.target, st = $('.r-stan', f), btn = $('button[type=submit]', f);
+    const o = $('input[name=rOcena]:checked', f);
+    const pokaz = (t, zle) => { st.textContent = t; st.className = 'r-stan' + (zle ? ' zle' : ''); };
+    if (!o) { pokaz(BLEDY.zla_ocena, true); $('#rO1', f).focus(); return; }
+    btn.disabled = true; pokaz('Wysyłam…');
+    const { status, d: w } = await KONTO.api('POST', `/api/recenzje/${k.slug}`, { ocena: +o.value, tekst: $('#rTekst', f).value, podpis: $('#rPodpis', f).value });
+    btn.disabled = false;
+    if (status !== 200) { pokaz(BLEDY[w.blad] || 'Nie udało się wysłać. Spróbuj ponownie.', true); return; }
+    sek._edycja = false;
+    await wczytaj(sek, k);
+    const m = $('.r-moja', sek);
+    if (m) { m.insertAdjacentHTML('afterbegin', '<p class="r-ok" role="status">Dziękuję! Recenzja trafiła do zatwierdzenia.</p>'); m.querySelector('.r-ok').focus?.(); }
+  }
+
+  async function wczytaj(sek, k) {
+    const { status, d } = await KONTO.api('GET', `/api/recenzje/${k.slug}`);
+    if (status !== 200) { sek.hidden = true; return; }
+    sek.hidden = false;
+    sek._dane = d;
+    rysuj(sek, k, d);
+  }
+
+  // Sekcja na końcu strony kursu. 09c może przerysować stronę (postęp z innego urządzenia): wtedy wstawiamy ją z powrotem.
+  let obserwator = null;
+  const stronaKursuBez = stronaKursu;
+  stronaKursu = function (k) {
+    stronaKursuBez(k);
+    if (obserwator) obserwator.disconnect();
+    const sek = document.createElement('section');
+    sek.className = 'r-sekcja'; sek.id = 'recenzje'; sek.hidden = true; sek.setAttribute('aria-labelledby', 'recenzjeTytul');
+    const wstaw = () => { const s = $('.strona', app); if (s && !s.contains(sek)) s.appendChild(sek); };
+    wstaw();
+    const tu = location.hash;
+    obserwator = new MutationObserver(() => { if (location.hash !== tu) { obserwator.disconnect(); return; } wstaw(); });
+    obserwator.observe(app, { childList: true });
+    wczytaj(sek, k);
+  };
+
+  const css = document.createElement('style');
+  css.textContent = `.r-sekcja{margin-top:36px}.r-sekcja[hidden]{display:none}
+  .r-gw{color:#C9A227;letter-spacing:1px;font-size:15px}.r-gw i{font-style:normal;color:var(--hair)}.r-gw.duze{font-size:22px}
+  .r-srednia{display:flex;align-items:baseline;gap:8px;margin:0 0 14px;font:400 15px var(--sans)}.r-srednia b{font:700 22px var(--display);color:var(--ink)}.r-srednia span{color:var(--muted)}
+  .r-brak,.r-zaloguj{color:var(--muted);font-size:15px}
+  .r-lista{list-style:none;padding:0;margin:18px 0 0}.r-item{border-top:1px solid var(--hair);padding:14px 0}.r-item p{margin:0}
+  .r-gora{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}.r-data{color:var(--muted);font-size:13px}.r-tekst{margin-top:6px!important;white-space:pre-line}
+  .r-form,.r-moja{border:1px solid var(--hair);background:var(--sheet);padding:16px 20px;margin:8px 0 4px}.r-form h3{margin:0 0 8px}.r-moja p{margin:0 0 6px}.r-moja p:last-child{margin:0}
+  .r-form label{display:block;font:600 14px var(--sans);margin:12px 0 4px}.r-form .wsk{font-weight:400;color:var(--muted);font-size:13px}
+  .r-form textarea,.r-form input[type=text]{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--hair);background:#fff;color:var(--ink-2)}
+  .r-wybor{border:0;padding:0;margin:0}.r-wybor legend{font:600 14px var(--sans);padding:0;margin-bottom:2px}.r-gwiazdy{display:inline-flex}
+  .r-wybor input{position:absolute;opacity:0;width:1px;height:1px}
+  .r-wybor label{margin:0!important;font-size:30px!important;line-height:1;color:var(--hair);cursor:pointer;padding:0 2px}
+  .r-wybor label:has(~ input:checked),.r-wybor input:checked+label,.r-gwiazdy:hover label{color:#C9A227}
+  .r-gwiazdy label:hover~label{color:var(--hair)}
+  .r-wybor input:focus-visible+label{outline:2px solid var(--blood);outline-offset:2px}
+  .r-stan{min-height:1.2em;margin:8px 0 0;font-size:14px}.r-stan.zle{color:var(--blood)}.r-ok{color:var(--ink);font-weight:600}`;
+  document.head.appendChild(css);
+  return { wczytaj };
+})();

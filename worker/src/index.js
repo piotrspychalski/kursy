@@ -18,6 +18,7 @@
 //                                                 charge.refunded (pełny zwrot zdejmuje dostęp z tego zakupu)
 //   GET|POST /api/postep/<kurs>, POST /api/quiz/<kurs>/<lekcja>, POST /api/certyfikat/<kurs>, GET /api/certyfikat/<numer> → src/certyfikaty.js
 //   /api/admin/* → src/admin.js (tylko e-maile z sekretu ADMINI)
+//   GET|POST /api/recenzje/<kurs>, /api/admin/recenzje → src/recenzje.js (recenzje z oceną 1–5, publikacja po zatwierdzeniu)
 // Sesja: podpisany token (HMAC-SHA256, SEKRET) w nagłówku Authorization: Bearer; bez ciasteczek, więc działa też
 // między domenami (strona na GitHub Pages, Worker na workers.dev).
 // Cennik: worker/produkty.json (wspólny z build.js). Kursy spoza „platne” są otwarte dla wszystkich.
@@ -33,6 +34,7 @@
 import TRESC, { PRODUKTY } from './tresc.gen.js'; // cennik i płatna treść: tools/tresc.cjs
 import { obsluzCertyfikaty, usunDaneKursanta } from './certyfikaty.js'; // zapis postępu i certyfikaty: /api/postep/*, /api/certyfikat/*
 import { obsluzAdmin, admini } from './admin.js';
+import { obsluzRecenzje, usunRecenzje } from './recenzje.js'; // recenzje kursów: /api/recenzje/*, /api/admin/recenzje
 import { obsluzRabaty, rabatWKasie, odnotujRabat } from './rabaty.js'; // kody rabatowe: /api/rabat, /api/admin/rabaty* // panel właściciela: /api/admin/* (lista kont, postęp, ręczny dostęp, ruch z GoatCountera)
 
 const DZIEN = 86400;
@@ -690,6 +692,7 @@ async function obsluz(req, env) {
     if (a && a.id && !['canceled', 'incomplete_expired'].includes(a.status)) await stripe(env, 'DELETE', 'subscriptions/' + a.id);
     if (a && a.id) await env.DOSTEP.delete('sub:' + a.id);
     await usunDaneKursanta(env, email, rek); // postęp nauki; wydane certyfikaty zostają (Polityka 3.4)
+    await usunRecenzje(env, email);
     for (const k of ['u:', 'k:', 'g:']) await env.DOSTEP.delete(k + email);
     await uniewaznijSesje(env, email);
     return json({ ok: true });
@@ -703,6 +706,10 @@ async function obsluz(req, env) {
   }
   const rab = await obsluzRabaty(req, env, s, M, { Blad, json, cialo, zalogowany, produkt, stripe, limitIP, admini });
   if (rab) return rab;
+  // przed admin.js, który kończy każde inne /api/admin/* błędem 404
+  const rec = await obsluzRecenzje(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, limitIP, admini,
+    wyslij: async (e, do_, temat, tekst) => { const k = await kluczResend(e); if (!k) { console.log('recenzja (brak klucza Resend):', temat); return; } await mail(e, k, do_, temat, tekst); } });
+  if (rec) return rec;
   const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje });
   if (adm) return adm;
   const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, limitIP,
