@@ -1,6 +1,6 @@
 {"slug": "test-darmowy", "title": "Kurs darmowy", "lang": "pl", "summary": "Do testów.", "outcomes": [], "chapters": [{"title": "Jedyny", "lessons": [
  {"id": "01-01", "title": "Film", "type": "video", "duration": 120},
  {"id": "01-02", "title": "Quiz", "type": "quiz", "quiz": [
-  {"prompt": "<p>1</p>", "choices": [{"text": "a", "ok": true}, {"text": "b", "ok": false}]},
+  {"prompt": "<p>1</p>", "choices": [{"text": "a", "ok": true}, {"text": "b", "ok": false}], "why": "<p>Bo a.</p>"},
   {"prompt": "<p>2</p>", "multi": true, "choices": [{"text": "a", "ok": true}, {"text": "b", "ok": true}, {"text": "c", "ok": false}]},
   {"prompt": "<p>3</p>", "choices": [{"text": "a", "ok": false}, {"text": "b", "ok": true}]}]}]}]}

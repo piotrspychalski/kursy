@@ -111,6 +111,9 @@ for (const slug of slugs) {
       for (const id of Object.keys(media)) if (id === l.id || id.startsWith(l.id + '-')) delete media[id];
     }
   }
+  // Quizy bez kluczy (ok) i wyjaśnień (why) we wszystkich kursach, także otwartych: odpowiedzi ocenia Worker
+  // (POST /api/quiz, także bez logowania), więc kluczy nie da się przepisać z pliku kursu po certyfikat
+  for (const l of lessons) if (l.quiz) l.quiz = l.quiz.map(({ why, choices, ...q }) => ({ ...q, choices: choices.map(({ ok, ...x }) => x) }));
   const uzyte = {
     img: new Set(lessons.flatMap(l => [...(l.html || '').matchAll(/src="img\/[^/"]+\/([^"]+)"/g)].map(m => m[1]))),
     pliki: new Set(lessons.flatMap(l => (l.files || []).map(f => f.file))),
