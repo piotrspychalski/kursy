@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 const W = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'kursy-rec-'));
-for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js', 'recenzje.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
+for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js', 'recenzje.js', 'recenzje-thinkific.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore',
   env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), PUBLICZNE: path.join(FX, 'publiczne'), TRESC_WYJSCIE: TMP } });
 const { default: worker } = await import(path.join(TMP, 'index.js'));
@@ -114,6 +114,7 @@ test('moderacja: oczekująca niewidoczna; zatwierdzona publiczna (bez e-maila), 
   assert.equal((await zJson(await zapytanie(env, 'POST', A, { kurs: 'test-platny', email: 'c@example.com', akcja: 'odrzuc' }, adm))).d.recenzja.stan, 'odrzucona');
   const pub = (await zJson(await zapytanie(env, 'GET', R))).d;
   assert.equal(pub.ile, 2); assert.equal(pub.srednia, 4.5);
+  assert.deepEqual((await zJson(await zapytanie(env, 'GET', '/api/recenzje'))).d, { oceny: { 'test-platny': { srednia: 4.5, ile: 2 } } });
   assert.ok(!JSON.stringify(pub).includes('@'), 'lista publiczna bez e-maili');
   assert.deepEqual(Object.keys(pub.lista[0]).sort(), ['kiedy', 'ocena', 'podpis', 'tekst']);
   // Kursant widzi stan swojej (odrzuconej) recenzji
@@ -157,6 +158,28 @@ test('kursant usuwa swoją recenzję; admin usuwa cudzą; usunięcie konta usuwa
   assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, h3)).status, 200);
   assert.equal(await pub(), 0);
   assert.equal(env.DOSTEP.m.get('rec:test-platny:u3@example.com'), undefined);
+  assert.deepEqual((await zJson(await zapytanie(env, 'GET', '/api/recenzje'))).d, { oceny: {} });
+});
+
+test('import z Thinkific: tylko admin, jednorazowo, opublikowane ze źródłem, bez daty; usunięta nie wraca', async () => {
+  const { THINKIFIC } = await import(path.join(TMP, 'recenzje-thinkific.js'));
+  // W testach kursy z fixture: podmieniamy dane importu na kurs testowy
+  THINKIFIC['test-platny'] = [{ ocena: 5, tytul: 'Polecam', tekst: 'Świetny kurs.', podpis: 'Magda K.' }, { ocena: 4, tytul: '', tekst: '', podpis: 'Jan N.' }];
+  const env = srodowisko({ ADMINI: 'szef@example.com' }), adm = await zaloguj(env, 'szef@example.com');
+  assert.equal((await zapytanie(env, 'POST', A + '/import', {}, await zaloguj(env, 'x@example.com'))).status, 403);
+  assert.equal((await zJson(await zapytanie(env, 'POST', A + '/import', {}, adm))).d.dodane, 2);
+  const pub = (await zJson(await zapytanie(env, 'GET', R))).d;
+  assert.equal(pub.ile, 2); assert.equal(pub.srednia, 4.5);
+  assert.deepEqual(pub.lista[0], { ocena: 5, tekst: 'Świetny kurs.', podpis: 'Magda K.', kiedy: null, tytul: 'Polecam', zrodlo: 'thinkific' });
+  assert.equal((await zJson(await zapytanie(env, 'GET', A, null, adm))).d.thinkific, true);
+  await zapytanie(env, 'POST', A, { kurs: 'test-platny', email: 'thinkific-2', akcja: 'usun' }, adm);
+  assert.equal((await zJson(await zapytanie(env, 'POST', A + '/import', {}, adm))).d.dodane, 0);
+  assert.equal((await zJson(await zapytanie(env, 'GET', R))).d.ile, 1);
+  // Nowa recenzja kursanta jest przed przeniesionymi
+  const h = await zaloguj(env, 'nowy@example.com'); await kup(env, 'nowy@example.com', 'test-platny');
+  await zapytanie(env, 'POST', R, dobra, h);
+  await zapytanie(env, 'POST', A, { kurs: 'test-platny', email: 'nowy@example.com', akcja: 'zatwierdz' }, adm);
+  assert.equal((await zJson(await zapytanie(env, 'GET', R))).d.lista[0].podpis, 'Anna K.');
 });
 
 let ok = 0;

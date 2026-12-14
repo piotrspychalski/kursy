@@ -272,6 +272,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
         <button type="button" data-v="oczekuje">Do zatwierdzenia</button><button type="button" data-v="opublikowana">Opublikowane</button><button type="button" data-v="odrzucona">Odrzucone</button><button type="button" data-v="wszystkie">Wszystkie</button>
       </div>
     </div>
+    <p class="note" id="recImport" hidden>Na Thinkific kursy miały 18 recenzji (EBM 001: 15, EBM 101: 3). <button type="button" class="btn small" id="recImportBtn">Przenieś recenzje z Thinkific</button> Trafią od razu jako opublikowane, z oznaczeniem „opinia z Thinkific”; każdą możesz potem zdjąć albo usunąć.</p>
     <p class="note">Recenzja jest publiczna dopiero po zatwierdzeniu. Na stronie kursu widać ocenę, komentarz i podpis, bez e-maila. Poprawiona przez kursanta recenzja wraca tutaj do zatwierdzenia.</p>
     <div id="recLista"></div>
   </section>
@@ -676,8 +677,8 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     $('recLista').innerHTML = l.length ? l.map(function (r) {
       var i = REC.indexOf(r);
       return '<article class="card rec ' + esc(r.stan) + '"><header>' + gwiazdki(r.ocena) + '<b>' + esc(r.podpis) + '</b><span class="chip">' + esc(tytulKursu(r.kurs)) + '</span>' +
-        '<span class="small muted">' + esc(r.email) + ' · ' + esc(kiedy(r.zmieniono)) + ' · ' + esc(STAN_REC[r.stan] || r.stan) + '</span></header>' +
-        '<p class="tekst">' + (r.tekst ? esc(r.tekst) : '<span class="muted">(bez komentarza)</span>') + '</p><div class="akcje">' +
+        '<span class="small muted">' + (r.zrodlo === 'thinkific' ? 'z Thinkific' : esc(r.email) + ' · ' + esc(kiedy(r.zmieniono))) + ' · ' + esc(STAN_REC[r.stan] || r.stan) + '</span></header>' +
+        (r.tytul ? '<p class="tekst"><b>' + esc(r.tytul) + '</b></p>' : '') + '<p class="tekst">' + (r.tekst ? esc(r.tekst) : '<span class="muted">(bez komentarza)</span>') + '</p><div class="akcje">' +
         (r.stan !== 'opublikowana' ? '<button type="button" class="btn small" data-rec="zatwierdz" data-i="' + i + '">Zatwierdź</button>' : '') +
         (r.stan !== 'odrzucona' ? '<button type="button" class="btn small ghost" data-rec="odrzuc" data-i="' + i + '">' + (r.stan === 'opublikowana' ? 'Zdejmij' : 'Odrzuć') + '</button>' : '') +
         '<button type="button" class="btn small danger" data-rec="usun" data-i="' + i + '">Usuń</button></div></article>';
@@ -685,9 +686,14 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
   }
   function zaladujRec() {
     return produktyRab().catch(function () { return []; }).then(function () { return api('/api/admin/recenzje'); }).then(function (d) {
-      REC = d.recenzje || []; licznikRec(d.oczekuje); rysujRec();
+      REC = d.recenzje || []; licznikRec(d.oczekuje); $('recImport').hidden = !!d.thinkific; rysujRec();
     }).catch(blad);
   }
+  $('recImportBtn').addEventListener('click', function () {
+    var b = this; b.disabled = true;
+    api('/api/admin/recenzje/import', {}).then(function (d) { REC_FILTR = 'opublikowana'; $('recFiltr').querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x.dataset.v === REC_FILTR)); }); return zaladujRec(); }, blad)
+      .then(function () { b.disabled = false; });
+  });
   seg($('recFiltr'), REC_FILTR, function (v) { REC_FILTR = v; rysujRec(); });
   $('recLista').addEventListener('click', function (e) {
     var b = e.target.closest('[data-rec]');
