@@ -12,7 +12,8 @@ const KONTO = (() => {
   const BLEDY = { brak_regulaminu: 'Zaznacz pole „Akceptuję Regulamin”.', nie_mozna_odstapic: 'Od tego zakupu nie można już odstąpić w Koncie. Napisz na info@houseofebm.com.', sprzedaz_wkrotce: 'Sprzedaż kursów ruszy w ciągu kilku dni. Napisz na info@houseofebm.com, jeśli chcesz kupić wcześniej.', za_duzo: 'Wysłaliśmy już kilka linków. Sprawdź skrzynkę (także spam) albo spróbuj za godzinę.', zly_email: 'Sprawdź adres e-mail.',
     link_niewazny: 'Link logowania wygasł albo był już nieważny. Poproś o nowy.', google: 'Nie udało się zalogować przez Google.',
     brak_zgody_14: 'Zaznacz pole o rozpoczęciu dostępu przed upływem 14 dni.', nieoplacone: 'Płatność nie została jeszcze potwierdzona. Jeśli pieniądze zeszły z konta, odśwież stronę za minutę.', stara_sesja: 'Zaloguj się adresem e-mail użytym przy zakupie.',
-    kod_nieznany: 'Nie ma takiego kodu albo już nie działa.', kod_wygasl: 'Ten kod już wygasł.', kod_wyczerpany: 'Limit użyć tego kodu się wyczerpał.', kod_nie_dotyczy: 'Ten kod nie dotyczy wybranej opcji.', kod_ponizej_minimum: 'Tego kodu nie można użyć przy tej opcji.' };
+    kod_nieznany: 'Nie ma takiego kodu albo już nie działa.', kod_wygasl: 'Ten kod już wygasł.', kod_wyczerpany: 'Limit użyć tego kodu się wyczerpał.', kod_nie_dotyczy: 'Ten kod nie dotyczy wybranej opcji.', kod_ponizej_minimum: 'Tego kodu nie można użyć przy tej opcji.',
+    kod_wymaga_logowania: 'Kod daje bezpłatny dostęp do konta: najpierw się zaloguj (przycisk konta u góry strony).', kod_uzyty: 'Ten kod został już użyty na Twoim koncie dla tej opcji.' };
 
   let stan = (() => { try { return JSON.parse(localStorage.getItem(KLUCZ)); } catch (e) { return null; } })();
   const zapisz = s => { stan = s; try { s ? localStorage.setItem(KLUCZ, JSON.stringify(s)) : localStorage.removeItem(KLUCZ); } catch (e) { /* tryb prywatny */ } pokazKonto(); };
@@ -63,6 +64,8 @@ const KONTO = (() => {
     if (przycisk) { przycisk.disabled = true; przycisk.dataset.tekst = przycisk.innerHTML; przycisk.textContent = 'Przechodzę do płatności…'; }
     const { status, d } = await api('POST', '/api/kup', { produkt, regulamin: await regulamin(), ...(zgoda ? { zgoda14: true } : {}), ...(zgodaUsl && zgodaUsl.checked ? { zgodaUsluga: true } : {}), ...(kod ? { kod } : {}), ...wroc() });
     if (status === 200 && d.url) { location.href = d.url; return; }
+    // Kod −100% na kurs albo pakiet: Worker od razu nadaje dostęp, bez kasy Stripe
+    if (status === 200 && d.przyznano) { const { ok, przyznano, ...konto } = d; zapisz({ ...stan, ...konto }); pasek('Kod przyjęty: dostęp jest odblokowany. Potwierdzenie przyjdzie e-mailem.'); trasa(); return; }
     if (przycisk) { przycisk.disabled = false; przycisk.innerHTML = przycisk.dataset.tekst; }
     alert(komunikat(d));
   }
@@ -77,10 +80,11 @@ const KONTO = (() => {
     // Kod rabatowy: Worker sprawdza go dla wybranej opcji i podaje cenę po rabacie; zmiana opcji sprawdza kod jeszcze raz
     const pole = $('[name=kod]', el), info = $('.k-kod-info', el);
     let kod = null;
+    const tekstDalej = b.textContent, tekstPodp = podp.textContent;
     const cenaPrzed = o => { const c = $('.k-op-cena', o); if (!c.dataset.przed) c.dataset.przed = c.innerHTML; return c; };
     const sprawdzKod = async () => {
       opcje.forEach(o => { const c = cenaPrzed(o); c.innerHTML = c.dataset.przed; });
-      kod = null;
+      kod = null; b.textContent = tekstDalej; podp.textContent = tekstPodp;
       const k = pole.value.trim();
       if (!k) { info.hidden = true; return; }
       const o = wybrana(), { status, d } = await api('POST', '/api/rabat', { kod: k, produkt: o.dataset.kup });
@@ -89,7 +93,9 @@ const KONTO = (() => {
       kod = d.kod;
       const c = cenaPrzed(o), okres = c.dataset.przed.match(/\s\/\s.*$/);
       c.innerHTML = `<s>${zl(d.przed, d.waluta)}</s> ${zl(d.cena, d.waluta)}${okres ? okres[0] : ''}`;
-      info.textContent = `Kod ${d.kod}: ${d.opis}. Rabat odejmie się w kasie Stripe.`;
+      const zaDarmo = d.cena === 0 && !d.abonament;
+      if (zaDarmo) { b.textContent = 'Odbierz dostęp'; podp.textContent = tekstPodp.replace('przejść do płatności', 'odebrać dostęp'); }
+      info.textContent = zaDarmo ? `Kod ${d.kod}: dostęp bez płatności${stan ? '' : ' (wymaga zalogowania)'}.` : `Kod ${d.kod}: ${d.opis}. Rabat odejmie się w kasie Stripe.`;
     };
     $('[data-kod]', el).addEventListener('click', sprawdzKod);
     pole.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sprawdzKod(); } });

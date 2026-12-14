@@ -35,7 +35,7 @@ import TRESC, { PRODUKTY } from './tresc.gen.js'; // cennik i płatna treść: t
 import { obsluzCertyfikaty, usunDaneKursanta } from './certyfikaty.js'; // zapis postępu i certyfikaty: /api/postep/*, /api/certyfikat/*
 import { obsluzAdmin, admini } from './admin.js';
 import { obsluzRecenzje, usunRecenzje } from './recenzje.js'; // recenzje kursów: /api/recenzje/*, /api/admin/recenzje
-import { obsluzRabaty, rabatWKasie, odnotujRabat } from './rabaty.js'; // kody rabatowe: /api/rabat, /api/admin/rabaty* // panel właściciela: /api/admin/* (lista kont, postęp, ręczny dostęp, ruch z GoatCountera)
+import { obsluzRabaty, rabatWKasie, odnotujRabat, sprawdzKod } from './rabaty.js'; // kody rabatowe: /api/rabat, /api/admin/rabaty* // panel właściciela: /api/admin/* (lista kont, postęp, ręczny dostęp, ruch z GoatCountera)
 
 const DZIEN = 86400;
 const SESJA_S = 60 * DZIEN, LINK_S = 20 * 60, LINKOW_NA_GODZ = 5;
@@ -254,7 +254,7 @@ export function trescPotwierdzenia(env, z) {
     '',
     String(z.produkt || '').startsWith('usluga:') ? 'Potwierdzamy zawarcie umowy o świadczenie usługi:' : 'Potwierdzamy zawarcie umowy o dostarczanie treści cyfrowych:',
     `- produkt: ${z.nazwa}`,
-    `- cena: ${kwota} (zapłacono)`,
+    z.kwota === 0 && z.rabat ? `- cena: 0,00 zł (${(produkt(z.produkt) || {}).cena ? `cena regularna ${zlote(produkt(z.produkt).cena, z.waluta)}, ` : ''}kod rabatowy ${z.rabat}, bez płatności)` : `- cena: ${kwota} (zapłacono)`,
     `- data zawarcia umowy: ${data(z.kiedy)}`,
     String(z.produkt || '').startsWith('usluga:') ? null : z.abonament ? `- abonament odnawiany automatycznie co ${OKRES_TXT[z.abonament] || z.abonament}; anulujesz go w każdej chwili w Koncie („Zarządzaj abonamentem”), ze skutkiem na koniec opłaconego okresu`
       : z.do ? `- dostęp do: ${new Date(z.do * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' })}` : '- dostęp: bez ograniczenia czasu',
@@ -264,13 +264,13 @@ export function trescPotwierdzenia(env, z) {
       : `- konsultacje 1 h: ${z.konsultacje}; termin ustalimy e-mailem (napisz na info@houseofebm.com)`] : []),
     '',
     // Teksty zgód 13.12 (rozdz. 3): treść cyfrowa zawsze z żądaniem dostępu od razu (pole wymagane przy zakupie)
-    ...(z.zgoda14 ? [`Przed zapłatą (${data(Date.parse(z.zgoda14) / 1000)}) zażądałeś(-aś) rozpoczęcia dostępu przed upływem 14 dni na odstąpienie od umowy i przyjąłeś(-ęłaś) do wiadomości, że tracisz wtedy prawo odstąpienia. Dostęp rozpoczął się ${data(z.kiedy)}, więc prawo odstąpienia od tej umowy wygasło.`, ''] : []),
+    ...(z.zgoda14 ? [`Przed ${z.kwota === 0 ? 'zawarciem umowy' : 'zapłatą'} (${data(Date.parse(z.zgoda14) / 1000)}) zażądałeś(-aś) rozpoczęcia dostępu przed upływem 14 dni na odstąpienie od umowy i przyjąłeś(-ęłaś) do wiadomości, że tracisz wtedy prawo odstąpienia. Dostęp rozpoczął się ${data(z.kiedy)}, więc prawo odstąpienia od tej umowy wygasło.`, ''] : []),
     ...(z.konsultacje && !z.gratis ? [z.zgodaUsluga
       ? `Zażądałeś(-aś) rozpoczęcia konsultacji przed upływem 14 dni na odstąpienie od umowy (${data(Date.parse(z.zgodaUsluga) / 1000)}). Możesz nadal odstąpić od umowy; zapłacisz wtedy za konsultacje odbyte do tej chwili, proporcjonalnie do ceny. Po odbyciu wszystkich konsultacji (${z.konsultacje}) prawo odstąpienia wygaśnie. Propozycję pierwszego terminu wyślemy w ciągu 5 dni roboczych.`
       : 'Masz 14 dni od dnia zawarcia umowy na odstąpienie od niej bez podania przyczyny. Pierwszą konsultację wyznaczymy po upływie tych 14 dni.', ''] : []),
     `Kursy: ${env.ADRES_KURSOW || 'https://houseofebm.com/kursy/'} (zaloguj się tym adresem e-mail).`,
     // Brzmienie: sesja prawne (Regulamin § 10 ust. 5, Teksty zgód pkt 3)
-    FAKTURA_NA_ZADANIE,
+    z.kwota === 0 ? null : FAKTURA_NA_ZADANIE,  // bez płatności nie ma potwierdzenia Stripe ani faktury
     '',
     `Sprzedawca: ${sprzedawca}`,
     'Kontakt: info@houseofebm.com',
@@ -610,6 +610,20 @@ async function obsluz(req, env) {
     const usluga = p.rodzaj === 'usluga';
     if (!usluga && b.zgoda14 !== true) throw new Blad(400, 'brak_zgody_14');
     const zgUsl = usluga && b.zgodaUsluga === true ? new Date().toISOString() : null;
+    // Kod −100% na kurs albo pakiet: dostęp od razu, bez kasy Stripe (decyzja 14.12). Tylko dla zalogowanego,
+    // raz na konto i produkt (id zakupu z kodu i produktu); limit i termin kodu pilnuje sprawdzKod, użycie liczy przyznaj().
+    if (b.kod && p.rodzaj !== 'abonament') {
+      const { r, cena } = await sprawdzKod(env, b.kod, p, Blad);
+      if (cena === 0) {
+        let konto;
+        try { konto = await zalogowany(env, req); } catch (e) { throw new Blad(401, 'kod_wymaga_logowania'); }
+        const wynik = await przyznaj(env, { id: `rabat_${r.kod}_${p.id.replace(':', '_')}`, status: 'complete', payment_status: 'no_payment_required',
+          customer_details: { email: konto }, amount_total: 0, currency: 'pln',
+          metadata: { produkt: p.id, konto, regulamin: b.regulamin, rabat: r.kod, zgoda_14dni: new Date().toISOString() } });
+        if (!wynik.nowy) throw new Blad(409, 'kod_uzyty');
+        return json({ ok: true, przyznano: true, ...podsumowanie(konto, await wczytaj(env, konto)) });
+      }
+    }
     let email = null;
     try { email = await zalogowany(env, req); } catch (e) { /* zakup bez logowania: e-mail poda w Stripe */ }
     const powrot = b.hash && /^#\/[\w\-/]*$/.test(b.hash) ? b.hash : '#/';
