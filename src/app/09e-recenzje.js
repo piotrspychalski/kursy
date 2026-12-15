@@ -5,58 +5,58 @@ const RECENZJE = (() => {
   const API = KATALOG.api || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : null);
   if (!API || typeof KONTO === 'undefined' || typeof document.createElement !== 'function') return {}; // bez Workera albo w testach Node
   const TEKST_MAX = 1500;
-  const STAN = { oczekuje: 'czeka na zatwierdzenie przez autora', opublikowana: 'opublikowana', odrzucona: 'nieopublikowana' };
-  const BLEDY = { zla_ocena: 'Wybierz od 1 do 5 gwiazdek.', zly_podpis: 'Podpis: 2–40 znaków, np. imię i pierwsza litera nazwiska (bez e-maila i linków).',
-    za_dlugi_tekst: `Komentarz może mieć najwyżej ${TEKST_MAX} znaków.`, brak_dostepu: 'Kurs mogą ocenić osoby z dostępem do kursu.', za_duzo: 'Za dużo prób. Spróbuj za godzinę.',
-    niezalogowany: 'Zaloguj się ponownie.', siec: 'Brak połączenia. Spróbuj ponownie.' };
+  const STAN = () => ({ oczekuje: t('czeka na zatwierdzenie przez autora', 'awaiting approval by the author'), opublikowana: t('opublikowana', 'published'), odrzucona: t('nieopublikowana', 'not published') });
+  const BLEDY = () => ({ zla_ocena: t('Wybierz od 1 do 5 gwiazdek.', 'Choose from 1 to 5 stars.'), zly_podpis: t('Podpis: 2–40 znaków, np. imię i pierwsza litera nazwiska (bez e-maila i linków).', 'Signature: 2–40 characters, e.g. first name and last initial (no e-mail or links).'),
+    za_dlugi_tekst: t(`Komentarz może mieć najwyżej ${TEKST_MAX} znaków.`, `The comment can be at most ${TEKST_MAX} characters.`), brak_dostepu: t('Kurs mogą ocenić osoby z dostępem do kursu.', 'Only people with access to the course can rate it.'), za_duzo: t('Za dużo prób. Spróbuj za godzinę.', 'Too many attempts. Try again in an hour.'),
+    niezalogowany: t('Zaloguj się ponownie.', 'Sign in again.'), siec: t('Brak połączenia. Spróbuj ponownie.', 'No connection. Try again.') });
   const gw = (n, kl = '') => { n = Math.min(5, Math.max(0, Math.round(Number(n) || 0))); return `<span class="r-gw${kl}" aria-hidden="true">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`; };
   // Średnia jako gwiazdki z ułamkowym wypełnieniem i liczba „4,5”
-  const liczba = n => Number(n).toLocaleString('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const liczba = n => Number(n).toLocaleString(t('pl-PL', 'en-GB'), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   function odznaka(o) {
     const sr = Math.min(5, Math.max(0, Number(o.srednia) || 0)), ile = Math.max(0, Math.round(Number(o.ile) || 0));
     return `<span class="r-odz"><span class="r-pas" aria-hidden="true"><span style="width:${(sr / 5 * 100).toFixed(1)}%"></span></span>` +
-      `<b>${esc(liczba(sr))}</b><span class="sr"> na 5</span> <span class="r-ile">(${esc(ocenSlownie(ile))})</span></span>`;
+      `<b>${esc(liczba(sr))}</b><span class="sr"> ${t('na 5', 'out of 5')}</span> <span class="r-ile">(${esc(ocenSlownie(ile))})</span></span>`;
   }
   // Recenzje przeniesione z Thinkific: dopisek i objaśnienie w języku kursu (course.json → lang)
   const ZRODLO = {
     pl: { dopisek: 'opinia z Thinkific', nota: 'Recenzje oznaczone „opinia z Thinkific” wystawili kursanci na platformie Thinkific, na której kurs był dostępny do grudnia 2026. Przenieśliśmy je bez zmian w treści i ocenie; podpis skróciliśmy do imienia i inicjału.' },
     en: { dopisek: 'review from Thinkific', nota: 'Reviews marked “review from Thinkific” were written by learners on Thinkific, where this course was available until December 2026. We moved them here without changing their text or rating; names are shortened to first name and initial.' } };
   const zrodloTeksty = k => ZRODLO[((KATALOG.kursy.find(x => x.slug === k.slug) || {}).lang) === 'en' ? 'en' : 'pl'];
-  const ocenSlownie = n => `${n} ${n === 1 ? 'ocena' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'oceny' : 'ocen'}`;
-  const data = t => new Date(t * 1000).toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' });
+  const ocenSlownie = n => JEZYK === 'en' ? `${n} ${n === 1 ? 'rating' : 'ratings'}` : `${n} ${n === 1 ? 'ocena' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'oceny' : 'ocen'}`;
+  const data = sek => new Date(sek * 1000).toLocaleDateString(t('pl-PL', 'en-GB'), { month: 'long', year: 'numeric' });
   const sesja = () => !!(KONTO.stan() && KONTO.stan().sesja);
 
   function recenzja(r, zt = ZRODLO.pl) {
     const o = Math.min(5, Math.max(0, Math.round(Number(r.ocena) || 0)));
-    return `<li class="r-item"><p class="r-gora">${gw(o)}<span class="sr">Ocena ${o} na 5.</span> <b>${esc(r.podpis)}</b> <span class="r-data">${r.zrodlo === 'thinkific' ? zt.dopisek : r.kiedy ? esc(data(r.kiedy)) : ''}</span></p>
+    return `<li class="r-item"><p class="r-gora">${gw(o)}<span class="sr">${t(`Ocena ${o} na 5.`, `Rated ${o} out of 5.`)}</span> <b>${esc(r.podpis)}</b> <span class="r-data">${r.zrodlo === 'thinkific' ? zt.dopisek : r.kiedy ? esc(data(r.kiedy)) : ''}</span></p>
       ${r.tytul ? `<p class="r-tyt">${esc(r.tytul)}</p>` : ''}${r.tekst ? `<p class="r-tekst">${esc(r.tekst)}</p>` : ''}</li>`;
   }
   function wybor(ocena) {
-    return `<fieldset class="r-wybor"><legend>Na ile przydatny był dla Ciebie ten kurs?</legend><span class="r-gwiazdy">${[1, 2, 3, 4, 5].map(n =>
-      `<input type="radio" name="rOcena" id="rO${n}" value="${n}"${n === ocena ? ' checked' : ''}><label for="rO${n}" title="${n} na 5"><span aria-hidden="true">★</span><span class="sr">${n} na 5</span></label>`).join('')}</span></fieldset>`;
+    return `<fieldset class="r-wybor"><legend>${t('Na ile przydatny był dla Ciebie ten kurs?', 'How useful was this course for you?')}</legend><span class="r-gwiazdy">${[1, 2, 3, 4, 5].map(n =>
+      `<input type="radio" name="rOcena" id="rO${n}" value="${n}"${n === ocena ? ' checked' : ''}><label for="rO${n}" title="${n} ${t('na 5', 'out of 5')}"><span aria-hidden="true">★</span><span class="sr">${n} ${t('na 5', 'out of 5')}</span></label>`).join('')}</span></fieldset>`;
   }
 
   function rysuj(sek, k, d) {
     const moja = d.moja, ile = d.ile || 0, zt = zrodloTeksty(k);
-    const naglowek = ile ? `<p class="r-srednia">${odznaka(d)}</p>` : '<p class="r-brak">Ten kurs nie ma jeszcze opublikowanych recenzji.</p>';
+    const naglowek = ile ? `<p class="r-srednia">${odznaka(d)}</p>` : `<p class="r-brak">${t('Ten kurs nie ma jeszcze opublikowanych recenzji.', 'This course has no published reviews yet.')}</p>`;
     let forma = '';
     if (moja && !sek._edycja) {
-      forma = `<div class="r-moja"><p><b>Twoja recenzja</b> (${esc(STAN[moja.stan] || moja.stan)}): ${gw(moja.ocena)} ${moja.tekst ? esc(moja.tekst.length > 140 ? moja.tekst.slice(0, 140) + '…' : moja.tekst) : ''}</p>
-        <p><button type="button" class="link" data-r="edytuj">Popraw</button> · <button type="button" class="link" data-r="usun">Usuń</button></p></div>`;
+      forma = `<div class="r-moja"><p><b>${t('Twoja recenzja', 'Your review')}</b> (${esc(STAN()[moja.stan] || moja.stan)}): ${gw(moja.ocena)} ${moja.tekst ? esc(moja.tekst.length > 140 ? moja.tekst.slice(0, 140) + '…' : moja.tekst) : ''}</p>
+        <p><button type="button" class="link" data-r="edytuj">${t('Popraw', 'Edit')}</button> · <button type="button" class="link" data-r="usun">${t('Usuń', 'Delete')}</button></p></div>`;
     } else if (d.mozna) {
       const m = moja || {};
-      forma = `<form class="r-form" novalidate><h3>${moja ? 'Popraw recenzję' : 'Oceń kurs'}</h3>${wybor(m.ocena)}
-        <label for="rTekst">Komentarz <span class="wsk">(opcjonalnie)</span></label>
-        <textarea id="rTekst" rows="4" maxlength="${TEKST_MAX}" placeholder="Co Ci się przydało? Co warto poprawić?">${esc(m.tekst || '')}</textarea>
-        <label for="rPodpis">Podpis pod recenzją</label>
-        <input id="rPodpis" type="text" maxlength="40" autocomplete="off" placeholder="np. Anna K." value="${esc(m.podpis || '')}">
-        <p class="wsk">Recenzja ukaże się po zatwierdzeniu przez autora kursu. Podpis będzie widoczny publicznie, adres e-mail nie.</p>
+      forma = `<form class="r-form" novalidate><h3>${moja ? t('Popraw recenzję', 'Edit your review') : t('Oceń kurs', 'Rate the course')}</h3>${wybor(m.ocena)}
+        <label for="rTekst">${t('Komentarz', 'Comment')} <span class="wsk">(${t('opcjonalnie', 'optional')})</span></label>
+        <textarea id="rTekst" rows="4" maxlength="${TEKST_MAX}" placeholder="${t('Co Ci się przydało? Co warto poprawić?', 'What was useful? What could be improved?')}">${esc(m.tekst || '')}</textarea>
+        <label for="rPodpis">${t('Podpis pod recenzją', 'Signature under your review')}</label>
+        <input id="rPodpis" type="text" maxlength="40" autocomplete="off" placeholder="${t('np. Anna K.', 'e.g. Anna K.')}" value="${esc(m.podpis || '')}">
+        <p class="wsk">${t('Recenzja ukaże się po zatwierdzeniu przez autora kursu. Podpis będzie widoczny publicznie, adres e-mail nie.', 'Your review will appear after the course author approves it. The signature will be public, your e-mail address will not.')}</p>
         <p class="r-stan" role="status" aria-live="polite"></p>
-        <p><button class="btn" type="submit">Wyślij recenzję</button>${moja ? ' <button type="button" class="btn jasny" data-r="anuluj">Anuluj</button>' : ''}</p></form>`;
+        <p><button class="btn" type="submit">${t('Wyślij recenzję', 'Submit review')}</button>${moja ? ` <button type="button" class="btn jasny" data-r="anuluj">${t('Anuluj', 'Cancel')}</button>` : ''}</p></form>`;
     } else if (!sesja()) {
-      forma = `<p class="r-zaloguj">Uczysz się w tym kursie? <button type="button" class="link" data-r="zaloguj">Zaloguj się</button>, żeby ocenić jego przydatność.</p>`;
+      forma = `<p class="r-zaloguj">${t('Uczysz się w tym kursie? <button type="button" class="link" data-r="zaloguj">Zaloguj się</button>, żeby ocenić jego przydatność.', 'Taking this course? <button type="button" class="link" data-r="zaloguj">Sign in</button> to rate how useful it is.')}</p>`;
     }
-    sek.innerHTML = `<h2 id="recenzjeTytul">Recenzje</h2>${naglowek}${forma}${ile ? `<ol class="r-lista">${d.lista.map(r => recenzja(r, zt)).join('')}</ol>` : ''}${(d.lista || []).some(r => r.zrodlo === 'thinkific') ? `<p class="r-zrodlo"${zt === ZRODLO.en ? ' lang="en"' : ''}>${esc(zt.nota)}</p>` : ''}`;
+    sek.innerHTML = `<h2 id="recenzjeTytul">${t('Recenzje', 'Reviews')}</h2>${naglowek}${forma}${ile ? `<ol class="r-lista">${d.lista.map(r => recenzja(r, zt)).join('')}</ol>` : ''}${(d.lista || []).some(r => r.zrodlo === 'thinkific') ? `<p class="r-zrodlo"${zt === ZRODLO.en ? ' lang="en"' : ''}>${esc(zt.nota)}</p>` : ''}`;
     const f = $('form', sek);
     if (f) f.addEventListener('submit', e => wyslij(e, sek, k, d));
     $$('[data-r]', sek).forEach(b => b.addEventListener('click', async () => {
@@ -65,7 +65,7 @@ const RECENZJE = (() => {
       if (a === 'edytuj') { sek._edycja = true; rysuj(sek, k, d); const p = $('input[name=rOcena]:checked', sek) || $('#rO5', sek); p.focus(); return; }
       if (a === 'anuluj') { sek._edycja = false; return rysuj(sek, k, d); }
       if (a === 'usun') {
-        if (!confirm('Usunąć Twoją recenzję tego kursu?')) return;
+        if (!confirm(t('Usunąć Twoją recenzję tego kursu?', 'Delete your review of this course?'))) return;
         b.disabled = true;
         await KONTO.api('POST', `/api/recenzje/${k.slug}/usun`);
         return wczytaj(sek, k);
@@ -77,16 +77,16 @@ const RECENZJE = (() => {
     e.preventDefault();
     const f = e.target, st = $('.r-stan', f), btn = $('button[type=submit]', f);
     const o = $('input[name=rOcena]:checked', f);
-    const pokaz = (t, zle) => { st.textContent = t; st.className = 'r-stan' + (zle ? ' zle' : ''); };
-    if (!o) { pokaz(BLEDY.zla_ocena, true); $('#rO1', f).focus(); return; }
-    btn.disabled = true; pokaz('Wysyłam…');
+    const pokaz = (tekst, zle) => { st.textContent = tekst; st.className = 'r-stan' + (zle ? ' zle' : ''); };
+    if (!o) { pokaz(BLEDY().zla_ocena, true); $('#rO1', f).focus(); return; }
+    btn.disabled = true; pokaz(t('Wysyłam…', 'Sending…'));
     const { status, d: w } = await KONTO.api('POST', `/api/recenzje/${k.slug}`, { ocena: +o.value, tekst: $('#rTekst', f).value, podpis: $('#rPodpis', f).value });
     btn.disabled = false;
-    if (status !== 200) { pokaz(BLEDY[w.blad] || 'Nie udało się wysłać. Spróbuj ponownie.', true); return; }
+    if (status !== 200) { pokaz(BLEDY()[w.blad] || t('Nie udało się wysłać. Spróbuj ponownie.', 'Could not send. Try again.'), true); return; }
     sek._edycja = false;
     await wczytaj(sek, k);
     const m = $('.r-moja', sek);
-    if (m) { m.insertAdjacentHTML('afterbegin', '<p class="r-ok" role="status">Dziękuję! Recenzja trafiła do zatwierdzenia.</p>'); m.querySelector('.r-ok').focus?.(); }
+    if (m) { m.insertAdjacentHTML('afterbegin', `<p class="r-ok" role="status">${t('Dziękuję! Recenzja trafiła do zatwierdzenia.', 'Thank you! Your review has been sent for approval.')}</p>`); m.querySelector('.r-ok').focus?.(); }
   }
 
   async function wczytaj(sek, k) {
@@ -98,7 +98,7 @@ const RECENZJE = (() => {
     let n = $('.r-tytul', app);
     if (h1 && d.ile && !n) { n = document.createElement('p'); n.className = 'r-tytul'; h1.after(n); }
     if (n) {
-      if (d.ile) { n.innerHTML = `<button type="button" class="r-do" title="Przejdź do recenzji">${odznaka(d)}</button>`; $('button', n).addEventListener('click', () => sek.scrollIntoView({ behavior: 'smooth' })); }
+      if (d.ile) { n.innerHTML = `<button type="button" class="r-do" title="${t('Przejdź do recenzji', 'Go to reviews')}">${odznaka(d)}</button>`; $('button', n).addEventListener('click', () => sek.scrollIntoView({ behavior: 'smooth' })); }
       else n.parentNode.removeChild(n);
     }
     rysuj(sek, k, d);
