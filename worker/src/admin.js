@@ -10,13 +10,14 @@
 // Panel pisze tylko do g:<email> (metadane: {slug: do}), nigdy do u:<email> z zakupami — bez ryzyka nadpisania zakupu.
 // Odebranie usuwa tylko dostęp nadany ręcznie — zakupionego nie rusza. Lista czyta metadane z list(), nie każdy rekord.
 import { PROGRAM } from './tresc.gen.js';
-import { stanKursu, zablokowane } from './certyfikaty.js';
+import { stanKursu, zablokowane, skrotPostepu, zapiszPostep, czasWLekcji } from './certyfikaty.js';
 
 const teraz = () => Math.floor(Date.now() / 1000);
 const normEmail = e => String(e || '').trim().toLowerCase();
 const okEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 254;
 export const admini = env => String(env.ADMINI || '').split(',').map(normEmail).filter(Boolean);
 const LIMIT_KLUCZY = 20000;   // na prefiks; powyżej lista mówi „obcięto”
+const LIMIT_POSTEPU = 200;    // zapisy postępu p: bez metadanych (sprzed 15.12.2026), jw.
 const LIMIT_ODCZYTOW = 300;   // stare rekordy u: bez metadanych czytane pojedynczo (Worker: 1000 operacji KV na zapytanie)
 
 async function klucze(env, prefix) {
@@ -64,7 +65,16 @@ export async function obsluzAdmin(req, env, s, M, h) {
     const reczne = {};
     for (const k of G.keys) { const e = k.name.slice(2); ja2(e); reczne[e] = Object.fromEntries(Object.entries(k.metadata || {}).map(([sl, d]) => [sl, { do: d }])); }
     const zPostepem = {};
-    for (const k of P.keys) { const [, e, sl] = /^p:(.+):([a-z0-9-]+)$/.exec(k.name) || []; if (e) (zPostepem[e] = zPostepem[e] || []).push(sl); }
+    let bezSkrotu = 0;
+    await Promise.all(P.keys.map(async k => {
+      const [, e, sl] = /^p:(.+):([a-z0-9-]+)$/.exec(k.name) || [], prog = PROGRAM[sl];
+      if (!e || !prog) return;
+      let m = k.metadata && k.metadata.v === 1 ? k.metadata : null;
+      if (!m && bezSkrotu++ < LIMIT_POSTEPU) m = skrotPostepu(prog, (await env.DOSTEP.get(k.name, 'json')) || {});
+      const lekcji = prog.lekcje.length, quizow = Object.keys(prog.quizy).length;
+      (zPostepem[e] = zPostepem[e] || []).push({ kurs: sl, lekcji, quizow, ukonczonych: m ? m.u : null, zaliczonych: m ? m.q : null,
+        ukonczony: !!m && m.u >= lekcji && m.q >= quizow, ostatnio: m ? m.o : null });
+    }));
     let odczytow = 0, bezDanych = 0;
     for (const k of U.keys) {
       const e = k.name.slice(2), u = ja2(e);
@@ -81,8 +91,9 @@ export async function obsluzAdmin(req, env, s, M, h) {
     }
     const lista = Object.values(konta).map(u => {
       const rek = u.rek || { ...zeSkrotu({ w: -1 }, reczne[u.email] || {}) }, dostep = {};
+      const postepy = (zPostepem[u.email] || []).sort((a, b) => (b.ostatnio || 0) - (a.ostatnio || 0));
       for (const sl of kursy) { const z = zrodloDostepu(rek, sl, h); if (z && z !== 'bezpłatny') dostep[sl] = z; }
-      return { email: u.email, utworzone: u.utworzone || null, ostatnio: u.ostatnio || null, dostep, postep: zPostepem[u.email] || [],
+      return { email: u.email, utworzone: u.utworzone || null, ostatnio: u.ostatnio || null, dostep, postep: postepy.map(x => x.kurs), postepy,
         zakupow: u.zakupow || 0, wydano: u.wydano || 0, testowych: u.testowych || 0, kody: u.kody || [] };
     });
     const wszystkie = [...new Set([...kursy, ...Object.keys(PROGRAM)])];
@@ -102,7 +113,9 @@ export async function obsluzAdmin(req, env, s, M, h) {
         zablokowane: zablokowane(PROGRAM[sl], { done: {}, quiz: {}, ...p }),
         // Ile razy admin odblokował każdy quiz (pierwsze odblokowanie przysługuje zawsze, Regulamin § 8)
         odblokowania: ((g && g.zmiany) || []).filter(z => z.akcja === 'odblokuj_quiz' && z.kurs === sl).reduce((a, z) => ({ ...a, [z.quiz]: (a[z.quiz] || 0) + 1 }), {}),
-        ostatnio: Math.max(0, ...Object.values(p.done || {})) || null, tytul: PROGRAM[sl].tytul };
+        ostatnio: skrotPostepu(PROGRAM[sl], p).o, tytul: PROGRAM[sl].tytul, quizow: Object.keys(PROGRAM[sl].quizy).length,
+        lista: PROGRAM[sl].lekcje.map(id => ({ id, tytul: (PROGRAM[sl].tytuly || {})[id] || id, kiedy: (p.done || {})[id] || null, czas: czasWLekcji(p, id, teraz()),
+          quiz: PROGRAM[sl].quizy[id] ? { z: PROGRAM[sl].quizy[id].length, dobrze: p.quiz && p.quiz[id] ? p.quiz[id].dobrze : null, proby: (p.proby || {})[id] || 0 } : null })) };
     }
     const dostep = {};
     for (const sl of kursy) dostep[sl] = { zrodlo: zrodloDostepu(rek, sl, h), reczny: recznyDostep(rek, sl) };
@@ -157,7 +170,7 @@ export async function obsluzAdmin(req, env, s, M, h) {
     if (!p || !p.proby || !p.proby[quiz]) throw new h.Blad(409, 'brak_prob');
     const bylo = p.proby[quiz];
     delete p.proby[quiz];
-    await env.DOSTEP.put(klucz, JSON.stringify(p));
+    await zapiszPostep(env, klucz, PROGRAM[slug], p);
     // Historia osoby jak przy dostępie: g:<email>.zmiany (metadane g: bez zmian — tylko ręczny dostęp)
     const g = { kursy: {}, zmiany: [], ...((await env.DOSTEP.get('g:' + email, 'json')) || {}) };
     g.zmiany = [...g.zmiany, { kiedy: teraz(), kto: ja, akcja: 'odblokuj_quiz', kurs: slug, quiz, bylo }].slice(-200);

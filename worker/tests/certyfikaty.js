@@ -205,6 +205,26 @@ test('admin odblokowuje quiz: zeruje próby, wpis w historii; tylko admin, tylko
   assert.equal(d.zaliczony, true);
 });
 
+test('panel: postęp na liście kont (metadane i starszy zapis bez nich tak samo) i lekcje w szczegółach', async () => {
+  const env = srodowisko({ ADMINI: 'szef@example.com' }), email = 'post@example.com', h = await zaloguj(env, email), szef = await zaloguj(env, 'szef@example.com');
+  const naLiscie = async () => (await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, szef))).d.uczestnicy.find(x => x.email === email);
+  assert.deepEqual((await naLiscie()).postepy, []);
+  await zapytanie(env, 'POST', '/api/quiz/test-darmowy/01-02', { odp: DOBRZE_D['01-02'] }, h);
+  const u = await naLiscie(), p = u.postepy[0], prog = PROGRAM['test-darmowy'];
+  assert.deepEqual([u.postep, p.kurs, p.ukonczonych, p.lekcji, p.zaliczonych, p.quizow], [['test-darmowy'], 'test-darmowy', 1, prog.lekcje.length, 1, Object.keys(prog.quizy).length]);
+  assert.ok(p.ostatnio > 0);
+  // zapis sprzed metadanych: panel czyta rekord i pokazuje to samo
+  const klucz = `p:${email}:test-darmowy`;
+  await env.DOSTEP.put(klucz, env.DOSTEP.m.get(klucz));
+  assert.deepEqual((await naLiscie()).postepy, u.postepy);
+  const { d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnik?email=' + email, null, szef)), l = d.postep['test-darmowy'].lista;
+  assert.deepEqual(l.map(x => x.id), prog.lekcje);
+  const q = l.find(x => x.id === '01-02');
+  assert.ok(q.kiedy > 0 && q.tytul && q.tytul !== '01-02');
+  assert.deepEqual(q.quiz, { z: 3, dobrze: 3, proby: 1 });
+  assert.equal(l.find(x => x.id !== '01-02').kiedy, null);
+});
+
 test('/api/tresc bez kluczy quizów i wyjaśnień: przeglądarka dostaje same pytania i odpowiedzi do wyboru', async () => {
   const env = srodowisko(), h = await zaloguj(env, 'k@example.com');
   await kup(env, 'k@example.com', 'test-platny');
