@@ -723,7 +723,7 @@ async function obsluz(req, env) {
     if (!maDostep(await wczytaj(env, email), mt[1])) throw new Blad(403, 'brak_dostepu');
     return json(await trescKursu(env, mt[1], url.origin));
   }
-  const rab = await obsluzRabaty(req, env, s, M, { Blad, json, cialo, zalogowany, produkt, stripe, limitIP, admini });
+  const rab = await obsluzRabaty(req, env, s, M, { Blad, json, cialo, zalogowany, produkt, stripe, limitIP, admini, historiaCen: id => (PRODUKTY.historiaCen || {})[id] || null });
   if (rab) return rab;
   // przed admin.js, który kończy każde inne /api/admin/* błędem 404
   const rec = await obsluzRecenzje(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, limitIP, admini,
