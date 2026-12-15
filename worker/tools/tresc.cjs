@@ -45,7 +45,7 @@ for (const slug of [...(PROD.platne || []), ...(PROD.logowanie || [])]) {
   tresc[slug] = { lekcje, wideo: filmy };
   console.log(`tresc: ${slug} — zamkniętych lekcji ${Object.keys(lekcje).length}, filmów ${Object.keys(filmy).length}`);
 }
-// Program każdego kursu dla zapisu postępu i certyfikatów (src/certyfikaty.js): lista lekcji, klucze quizów
+// Program każdego kursu dla zapisu postępu i certyfikatów (src/certyfikaty.js): lista lekcji i ich tytuły (panel /admin/), klucze quizów
 // (indeksy poprawnych odpowiedzi), wyjaśnienia (why, wydawane po zaliczeniu), minimalny czas w lekcji, tytuł i minuty wideo. Klucze quizów zostają w Workerze, quizy ocenia serwer.
 const program = {};
 const zamkniete = new Set([...(PROD.platne || []), ...(PROD.logowanie || [])]);
@@ -70,7 +70,7 @@ for (const [slug, dir] of katalogi) {
     quizy[l.id] = l.quiz.map(q => q.choices.map((x, i) => x.ok ? i : -1).filter(i => i >= 0));
     if (l.quiz.some(q => q.why)) why[l.id] = l.quiz.map(q => q.why || '');
   }
-  program[slug] = { tytul: c.title, lang: c.lang || 'pl', lekcje: ls.map(l => l.id), quizy, why, min, wideoMin: Math.round(ls.reduce((s, l) => s + (l.duration || 0), 0) / 60) };
+  program[slug] = { tytul: c.title, lang: c.lang || 'pl', lekcje: ls.map(l => l.id), tytuly: Object.fromEntries(ls.map(l => [l.id, l.title || l.id])), quizy, why, min, wideoMin: Math.round(ls.reduce((s, l) => s + (l.duration || 0), 0) / 60) };
 }
 // Kurs bazowy wersji językowej (jeden certyfikat na kurs, decyzja Piotra 14.12): płatne z produkty.json „wersje”,
 // otwarte (np. ebm-001-en) po przyrostku -<lang>, gdy kurs bez przyrostka istnieje

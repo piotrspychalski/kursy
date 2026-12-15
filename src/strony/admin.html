@@ -118,6 +118,15 @@ td.mail { font-weight: 600; word-break: break-all; }
 .kursrow .op { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
 .bar { height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; margin-top: 4px; }
 .bar i { display: block; height: 100%; background: var(--s-jeden); }
+.post1 { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; min-width: 120px; white-space: nowrap; }
+.post1 + .post1 { margin-top: 6px; }
+.post1 .bar { grid-column: 1 / -1; margin-top: 2px; }
+.lekcje { margin-top: 6px; }
+.lekcje summary { cursor: pointer; color: var(--accent); }
+.lekcje ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.lekcje li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 3px 0; color: var(--ink2); }
+.lekcje li.ok { color: var(--ink); }
+.lekcje li .num { white-space: nowrap; }
 .log { font-size: 13px; color: var(--ink2); margin: 0; padding-left: 18px; }
 .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .25); z-index: 19; }
 @media (max-width: 700px) {
@@ -207,7 +216,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
         </div>
       </header>
       <div class="tablewrap"><table>
-        <thead><tr><th>E-mail</th><th>Kursy płatne</th><th class="ukryj-tel">Postęp w</th><th class="r ukryj-tel">Założone</th><th class="r">Ostatnio</th><th class="ukryj-tel">Kod rabatowy</th><th class="r ukryj-tel">Wydał(a)</th></tr></thead>
+        <thead><tr><th>E-mail</th><th>Kursy płatne</th><th class="ukryj-tel">Postęp</th><th class="r ukryj-tel">Założone</th><th class="r">Ostatnio</th><th class="ukryj-tel">Kod rabatowy</th><th class="r ukryj-tel">Wydał(a)</th></tr></thead>
         <tbody id="lista"></tbody>
       </table></div>
       <p class="note" id="listaNote"></p>
@@ -378,6 +387,23 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
   var krotki = function (sl) { return tytul(sl).replace(/\s+[–-].*$/, ''); };
   var ZRODLO = { admin: 'nadany', zakup: 'kupiony', pakiet: 'pakiet', abonament: 'abonament', 'bezpłatny': 'bezpłatny' };
 
+  var procent = function (p) { return p.lekcji ? Math.min(100, Math.round(100 * p.ukonczonych / p.lekcji)) : 0; };
+  var pasek = function (p) { return '<div class="bar"><i style="width:' + procent(p) + '%"></i></div>'; };
+  function postepKrotko(p) {
+    var nazwa = krotki(p.kurs) + (/-en$/.test(p.kurs) ? ' EN' : '');
+    if (p.ukonczonych === null) return '<div class="post1">' + esc(nazwa) + '</div>';
+    return '<div class="post1" title="' + esc(tytul(p.kurs) + ': lekcje ' + p.ukonczonych + ' z ' + p.lekcji + ', zaliczone quizy ' + p.zaliczonych + ' z ' + p.quizow + ', ostatnio ' + kiedy(p.ostatnio)) + '"><span>' + esc(nazwa) +
+      '</span><span class="num">' + (p.ukonczony ? 'ukończony' : procent(p) + '%') + '</span>' + pasek(p) + '</div>';
+  }
+  // Szczegóły: wszystkie lekcje kursu, z datą ukończenia i najlepszym wynikiem quizu
+  function lekcjeKursu(p) {
+    return '<details class="lekcje"><summary>Lekcje</summary><ul>' + (p.lista || []).map(function (l) {
+      var q = l.quiz, st = l.kiedy ? esc(data(l.kiedy)) : l.czas ? 'zaczęta' : '—';
+      return '<li' + (l.kiedy ? ' class="ok"' : '') + '><span>' + (l.kiedy ? '✓ ' : '') + esc(l.id) + ' ' + esc(l.tytul) + '</span><span class="num">' +
+        (q && q.dobrze !== null ? 'quiz: ' + esc(q.dobrze + '/' + q.z) + ' · ' : '') + st + '</span></li>';
+    }).join('') + '</ul></details>';
+  }
+
   function zaladujUcz() {
     $('meta').textContent = 'Wczytuję…';
     return api('/api/admin/uczestnicy').then(function (d) {
@@ -410,7 +436,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     $('lista').innerHTML = w.length ? w.map(function (u) {
       return '<tr tabindex="0" data-email="' + esc(u.email) + '"' + (u.email === WYBRANY ? ' aria-selected="true"' : '') + '><td class="mail">' + esc(u.email) + '</td><td><div class="chips">' +
         (Object.keys(u.dostep).map(function (k) { return '<span class="chip ' + esc(u.dostep[k]) + '" title="' + esc(tytul(k) + ' · ' + (ZRODLO[u.dostep[k]] || u.dostep[k])) + '">' + esc(krotki(k)) + '</span>'; }).join('') || '<span class="muted small">—</span>') +
-        '</div></td><td class="ukryj-tel small">' + (u.postep.map(krotki).map(esc).join(', ') || '<span class="muted">—</span>') + '</td><td class="r ukryj-tel small">' + esc(data(u.utworzone)) +
+        '</div></td><td class="ukryj-tel small">' + ((u.postepy || []).map(postepKrotko).join('') || '<span class="muted">—</span>') + '</td><td class="r ukryj-tel small">' + esc(data(u.utworzone)) +
         '</td><td class="r small">' + esc(kiedy(u.ostatnio)) + '</td><td class="ukryj-tel small">' + ((u.kody || []).map(esc).join(', ') || '<span class="muted">—</span>') + '</td><td class="r ukryj-tel small">' + (u.wydano ? esc(zl(u.wydano)) : '—') + '</td></tr>';
     }).join('') : '<tr><td colspan="7" class="empty">Brak kont' + (q || FILTR !== 'wszyscy' ? ' dla tego filtra' : '') + '.</td></tr>';
     $('listaNote').textContent = (U.obcieto ? 'Uwaga: kont jest tyle, że lista jest niepełna — panel trzeba rozbudować o stronicowanie. ' : '') + 'Kolor znacznika: zielony — kupiony, niebieski — nadany ręcznie, szary — z pakietu albo abonamentu. Konto pojawia się tu przy pierwszym logowaniu po wdrożeniu panelu; wcześniejsze konta widać, jeśli coś kupiły albo zapisały zgody.';
@@ -466,11 +492,11 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     }).join('') + '<p class="note">„Pakiet” i „abonament” wynikają z zakupu; ręcznie można dodać pojedynczy kurs. Zakup kursu zastępuje dostęp nadany ręcznie.</p></section>';
     var P = Object.keys(d.postep);
     html += '<section><h3>Postęp</h3>' + (P.length ? P.map(function (sl) {
-      var p = d.postep[sl], proc = p.lekcji ? Math.round(100 * p.ukonczonych / p.lekcji) : 0;
-      return '<div class="kursrow"><div>' + esc(p.tytul) + '</div><div class="small num">' + p.ukonczonych + ' / ' + p.lekcji + ' lekcji</div>' +
-        '<div class="op" style="display:block"><div class="bar"><i style="width:' + proc + '%"></i></div><div class="muted">' +
-        (p.ukonczony ? 'ukończony' + (d.certyfikaty[sl] ? ' · certyfikat ' + esc(d.certyfikaty[sl]) : '') : (p.quizyDoZaliczenia.length ? 'quizy do zaliczenia: ' + p.quizyDoZaliczenia.length : 'w trakcie')) +
-        ' · ostatnio ' + esc(kiedy(p.ostatnio)) + '</div></div></div>' +
+      var p = d.postep[sl];
+      return '<div class="kursrow"><div>' + esc(p.tytul) + '</div><div class="small num">' + p.ukonczonych + ' / ' + p.lekcji + ' lekcji · ' + procent(p) + '%</div>' +
+        '<div class="op" style="display:block">' + pasek(p) + '<div class="muted">' +
+        (p.ukonczony ? 'ukończony' + (d.certyfikaty[sl] ? ' · certyfikat ' + esc(d.certyfikaty[sl]) : '') : (p.quizyDoZaliczenia.length ? 'zaliczone quizy: ' + (p.quizow - p.quizyDoZaliczenia.length) + ' z ' + p.quizow : 'w trakcie')) +
+        ' · ostatnio ' + esc(kiedy(p.ostatnio)) + '</div>' + (p.lista ? lekcjeKursu(p) : '') + '</div></div>' +
         // Quiz po 3 nieudanych próbach: odblokowuje tylko admin (zeruje próby)
         // Pierwsze odblokowanie przysługuje zawsze (Regulamin § 8), kolejne według uznania: licznik z historii zmian
         (p.zablokowane || []).map(function (q) {

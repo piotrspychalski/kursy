@@ -9,7 +9,7 @@ function quiz(k, l, el) {
   const zalogowany = () => typeof KONTO !== 'undefined' && KONTO.stan && KONTO.stan() && KONTO.stan().sesja;
   const adres = () => `/api/quiz/${encodeURIComponent(k.slug)}/${encodeURIComponent(l.id)}`;
   const ODBLOKUJ = t('Możesz poprosić o odblokowanie (3 nowe próby): napisz na info@houseofebm.com. Pierwsze odblokowanie przysługuje zawsze (<a href="../regulamin/#certyfikat">Regulamin, § 8</a>).',
-    'You can ask for it to be unlocked (3 new attempts): write to info@houseofebm.com. The first unlock is always granted (<a href="../regulamin/#certyfikat">Terms, § 8</a>).');
+    'You can ask for it to be unlocked (3 new attempts): write to info@houseofebm.com. The first unlock is always granted (<a href="../terms/#certyfikat">Terms of Service, § 8</a>).');
   // Licznik prób: d = {proby, limit, zostalo, zaliczony, zablokowany} z GET/POST /api/quiz
   const pokazProby = d => {
     const p = $('#proby', el), s = $('#sprawdz', el);
