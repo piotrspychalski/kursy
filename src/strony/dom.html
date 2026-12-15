@@ -52,8 +52,8 @@
 <script>
 // Język strony: wybór zapisany w przeglądarce, inaczej język przeglądarki (polski albo angielski). Ustawiany przed rysowaniem.
 (function () {
-  var l = null;
-  try { l = localStorage.getItem('hoebm-lang'); } catch (e) {}
+  var l = (/[?&]lang=(pl|en)(?:&|$)/.exec(location.search) || [])[1] || null;   // ?lang= ze wspólnego paska (src/publiczne/pasek.js)
+  try { l = l || localStorage.getItem('hoebm-lang'); } catch (e) {}
   if (l !== 'pl' && l !== 'en') l = /^pl\b/i.test(navigator.language || '') ? 'pl' : 'en';
   document.documentElement.lang = l;
 })();
@@ -81,11 +81,8 @@ html[lang="pl"] [lang="en"]:not(html), html[lang="en"] [lang="pl"]:not(html) { d
 .top nav .sekcje { display: contents; }
 .top nav a { color: var(--ink-2); text-decoration: none; white-space: nowrap; }
 .top nav a:hover { color: var(--ink); text-decoration: underline; }
-.jezyk { display: flex; border: 1px solid var(--ink); }
 .menu-btn { display: none; border: 1px solid var(--ink); background: transparent; color: var(--ink); font: 400 18px/1 var(--sans); width: 36px; height: 30px; cursor: pointer; }
 .menu-btn[aria-expanded="true"] { background: var(--ink); color: #fff; }
-.jezyk button { font: 600 12px var(--mono); border: 0; background: transparent; color: var(--ink); padding: 4px 8px; cursor: pointer; }
-html[lang="pl"] .jezyk [data-l="pl"], html[lang="en"] .jezyk [data-l="en"] { background: var(--ink); color: #fff; }
 .soc { display: flex; gap: 10px; }
 .soc a { display: block; color: var(--ink-2); }
 .soc a:hover { color: var(--ink); }
@@ -221,11 +218,7 @@ footer span.v { font-family: var(--mono); }
       <a href="kursy/"><span lang="pl">Kursy on-line</span><span lang="en">Online courses</span></a>
       <a href="#doradztwo"><span lang="pl">Doradztwo</span><span lang="en">Consultancy</span></a>
       <a href="#granty"><span lang="pl">Granty</span><span lang="en">Grants</span></a>
-      <a href="#o-autorze"><span lang="pl">O autorze</span><span lang="en">About</span></a>
       <a href="#kontakt"><span lang="pl">Kontakt</span><span lang="en">Contact</span></a>
-    </span>
-    <span class="jezyk" role="group" aria-label="Język / Language">
-      <button type="button" data-l="pl" aria-label="Polski">PL</button><button type="button" data-l="en" aria-label="English">EN</button>
     </span>
     <span class="soc">
       <a href="https://www.facebook.com/House-of-EBM-112179820701393" aria-label="House of EBM na Facebooku" rel="noopener"><svg><use href="#fb"/></svg></a>
@@ -409,12 +402,8 @@ footer span.v { font-family: var(--mono); }
   menu.addEventListener('click', function (e) { if (e.target.closest('a')) ustaw(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') ustaw(false); });
 })();
-document.querySelectorAll('.jezyk button').forEach(function (b) {
-  b.addEventListener('click', function () {
-    document.documentElement.lang = b.dataset.l;
-    try { localStorage.setItem('hoebm-lang', b.dataset.l); } catch (e) {}
-  });
-});
+// PL/EN jest we wspólnym pasku (pasek.js, on też zapamiętuje wybór): obie wersje są w tej stronie, więc wystarczy zmienić lang
+document.addEventListener('pasek:jezyk', function (e) { e.preventDefault(); document.documentElement.lang = e.detail; });
 </script>
 </body>
 </html>

@@ -63,3 +63,10 @@ function brakKursu(slug) {
 }
 
 window.addEventListener('hashchange', trasa);
+// PL/EN we wspólnym pasku (src/publiczne/pasek.js): w kursie przejście do jego drugiej wersji językowej, jeśli jest.
+// Bez niej pasek otwiera stronę z <link hreflang>: /kursy/ po polsku, /courses/ po angielsku.
+document.addEventListener('pasek:jezyk', e => {
+  const slug = decodeURIComponent(location.hash.replace(/^#\/?/, '').split('/')[0]);
+  const druga = slug && (e.detail === 'en' ? `${slug}-en` : slug.replace(/-en$/, ''));
+  if (druga && druga !== slug && KATALOG.kursy.some(k => k.slug === druga)) { e.preventDefault(); location.hash = `#/${druga}`; }
+});
