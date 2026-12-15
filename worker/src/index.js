@@ -98,15 +98,18 @@ async function wczytaj(env, email) {
   return { ...pusty(), ...(u || {}), reczne: (g && g.kursy) || {} };
 }
 // Metadane u:<email> (skrót dla listy w /admin/ bez czytania każdego rekordu): kursy kupione, pakiet, abonament, zakupy
-// Zakupy testowe Stripe (sesja cs_test_…) nie liczą się do sprzedaży; v: 2 = skrót bez nich (starszy skrót panel czyta z rekordu)
+// Zakupy testowe Stripe (sesja cs_test_…) nie liczą się do sprzedaży; v: 3 = skrót bez nich i z kodami r (starszy skrót: panel czyta rekord)
 const zakupTestowy = id => /^cs_test_/.test(id);
+// Kody rabatowe użyte przez konto (bez powtórzeń, od najnowszego, także z zakupów zwróconych); 10, bo metadane KV mają limit 1024 B
+const uzyteKody = zakupy => [...new Set(Object.entries(zakupy || {}).filter(([id, x]) => !zakupTestowy(id) && x.rabat)
+  .sort(([, a], [, b]) => (b.kiedy || 0) - (a.kiedy || 0)).map(([, x]) => x.rabat))].slice(0, 10);
 function skrot(r) {
   // Sprzedaż bez zakupów testowych, zwróconych (charge.refunded) i odstąpionych
   const z = Object.entries(r.zakupy || {}).filter(([id, x]) => !zakupTestowy(id) && !x.zwrot && !x.odstapiono).map(([, x]) => x), a = r.abonament;
   return { k: Object.keys(r.kursy || {}).filter(sl => r.kursy[sl].zrodlo !== 'admin'),
     w: r.wszystkie ? r.wszystkie.do || 0 : -1, a: a ? { s: a.status || null, d: a.do || null, k: kursyAbonamentu(a) } : null,
     z: z.length, s: z.reduce((x, y) => x + (y.kwota || 0), 0), p: z.length ? Math.min(...z.map(y => y.kiedy || 0)) : null,
-    t: Object.keys(r.zakupy || {}).filter(zakupTestowy).length, v: 2 };
+    t: Object.keys(r.zakupy || {}).filter(zakupTestowy).length, r: uzyteKody(r.zakupy), v: 3 };
 }
 async function zapisz(env, email, rek) {
   const { reczne, ...r } = rek;
@@ -789,7 +792,7 @@ async function obsluz(req, env) {
   const rec = await obsluzRecenzje(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, limitIP, admini,
     wyslij: async (e, do_, temat, tekst) => { const k = await kluczResend(e); if (!k) { console.log('recenzja (brak klucza Resend):', temat); return; } await mail(e, k, do_, temat, tekst); } });
   if (rec) return rec;
-  const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, kursBazowy, platne, zLogowaniem, pakietAktywny, abonamentDaje });
+  const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, kursBazowy, platne, zLogowaniem, pakietAktywny, abonamentDaje, uzyteKody });
   if (adm) return adm;
   const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, limitIP,
     adresWeryfikacji: (e, nr) => `${e.ADRES_CERTYFIKATU || 'https://houseofebm.com/certyfikat/'}?nr=${nr}`,

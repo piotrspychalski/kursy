@@ -200,14 +200,14 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
       <header>
         <h2>Konta</h2>
         <div class="filters" style="margin:0">
-          <input type="search" id="szukaj" placeholder="Szukaj e-maila" aria-label="Szukaj e-maila">
+          <input type="search" id="szukaj" placeholder="E-mail lub kod" aria-label="Szukaj e-maila lub kodu rabatowego">
           <div class="seg" id="filtr" role="group" aria-label="Filtr">
             <button type="button" data-v="wszyscy">Wszyscy</button><button type="button" data-v="platni">Z kursem płatnym</button><button type="button" data-v="darmowi">Bez kursu płatnego</button>
           </div>
         </div>
       </header>
       <div class="tablewrap"><table>
-        <thead><tr><th>E-mail</th><th>Kursy płatne</th><th class="ukryj-tel">Postęp w</th><th class="r ukryj-tel">Założone</th><th class="r">Ostatnio</th><th class="r ukryj-tel">Wydał(a)</th></tr></thead>
+        <thead><tr><th>E-mail</th><th>Kursy płatne</th><th class="ukryj-tel">Postęp w</th><th class="r ukryj-tel">Założone</th><th class="r">Ostatnio</th><th class="ukryj-tel">Kod rabatowy</th><th class="r ukryj-tel">Wydał(a)</th></tr></thead>
         <tbody id="lista"></tbody>
       </table></div>
       <p class="note" id="listaNote"></p>
@@ -405,14 +405,14 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     var q = $('szukaj').value.trim().toLowerCase();
     var w = L.filter(function (u) {
       var p = Object.keys(u.dostep).length > 0;
-      return (!q || u.email.indexOf(q) >= 0) && (FILTR === 'wszyscy' || (FILTR === 'platni') === p);
+      return (!q || u.email.indexOf(q) >= 0 || (u.kody || []).some(function (k) { return k.toLowerCase().indexOf(q) >= 0; })) && (FILTR === 'wszyscy' || (FILTR === 'platni') === p);
     }).sort(function (a, b) { return (b.ostatnio || b.utworzone || 0) - (a.ostatnio || a.utworzone || 0); });
     $('lista').innerHTML = w.length ? w.map(function (u) {
       return '<tr tabindex="0" data-email="' + esc(u.email) + '"' + (u.email === WYBRANY ? ' aria-selected="true"' : '') + '><td class="mail">' + esc(u.email) + '</td><td><div class="chips">' +
         (Object.keys(u.dostep).map(function (k) { return '<span class="chip ' + esc(u.dostep[k]) + '" title="' + esc(tytul(k) + ' · ' + (ZRODLO[u.dostep[k]] || u.dostep[k])) + '">' + esc(krotki(k)) + '</span>'; }).join('') || '<span class="muted small">—</span>') +
         '</div></td><td class="ukryj-tel small">' + (u.postep.map(krotki).map(esc).join(', ') || '<span class="muted">—</span>') + '</td><td class="r ukryj-tel small">' + esc(data(u.utworzone)) +
-        '</td><td class="r small">' + esc(kiedy(u.ostatnio)) + '</td><td class="r ukryj-tel small">' + (u.wydano ? esc(zl(u.wydano)) : '—') + '</td></tr>';
-    }).join('') : '<tr><td colspan="6" class="empty">Brak kont' + (q || FILTR !== 'wszyscy' ? ' dla tego filtra' : '') + '.</td></tr>';
+        '</td><td class="r small">' + esc(kiedy(u.ostatnio)) + '</td><td class="ukryj-tel small">' + ((u.kody || []).map(esc).join(', ') || '<span class="muted">—</span>') + '</td><td class="r ukryj-tel small">' + (u.wydano ? esc(zl(u.wydano)) : '—') + '</td></tr>';
+    }).join('') : '<tr><td colspan="7" class="empty">Brak kont' + (q || FILTR !== 'wszyscy' ? ' dla tego filtra' : '') + '.</td></tr>';
     $('listaNote').textContent = (U.obcieto ? 'Uwaga: kont jest tyle, że lista jest niepełna — panel trzeba rozbudować o stronicowanie. ' : '') + 'Kolor znacznika: zielony — kupiony, niebieski — nadany ręcznie, szary — z pakietu albo abonamentu. Konto pojawia się tu przy pierwszym logowaniu po wdrożeniu panelu; wcześniejsze konta widać, jeśli coś kupiły albo zapisały zgody.';
   }
   $('szukaj').addEventListener('input', function () { U && rysujUcz(); });
@@ -481,7 +481,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
         }).join('');
     }).join('') : '<p class="muted small">Brak zapisanego postępu (zapisuje się po zalogowaniu, od zalogowania w kursie).</p>') + '</section>';
     if (d.zakupy.length) html += '<section><h3>Zakupy</h3><ul class="log">' + d.zakupy.map(function (z) {
-      return '<li>' + esc(data(z.kiedy)) + ' — ' + esc(z.nazwa || z.produkt) + ', ' + esc(zl(z.kwota || 0)) + (z.do ? ' (do ' + esc(data(z.do)) + ')' : '') + (z.test ? ' <span class="muted">(testowy, poza sprzedażą)</span>' : '') + '</li>';
+      return '<li>' + esc(data(z.kiedy)) + ' — ' + esc(z.nazwa || z.produkt) + ', ' + esc(zl(z.kwota || 0)) + (z.rabat ? ', kod <b>' + esc(z.rabat) + '</b>' : '') + (z.do ? ' (do ' + esc(data(z.do)) + ')' : '') + (z.test ? ' <span class="muted">(testowy, poza sprzedażą)</span>' : '') + '</li>';
     }).join('') + '</ul></section>';
     if (d.abonament) html += '<section><h3>Abonament</h3><p class="small">' + esc(d.abonament.status) + (d.abonament.do ? ', opłacony do ' + esc(data(d.abonament.do)) : '') + '</p></section>';
     if (d.konsultacje) html += '<section><h3>Konsultacje</h3><p class="small">wykorzystane ' + d.konsultacje.wykorzystane + ' z ' + d.konsultacje.kupione + '</p></section>';
