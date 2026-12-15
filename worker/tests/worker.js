@@ -1082,6 +1082,12 @@ test('kod na abonament: tylko po zalogowaniu i raz na konto, także innym kodem;
   assert.ok(adresy.findIndex(u => u.endsWith('cs_test_k1/expire')) >= 0 && adresy.findIndex(u => u.endsWith('cs_test_k1/expire')) < adresy.findIndex(u => u.endsWith('checkout/sessions')));
   stripeOdp['checkout/sessions/cs_test_k2'] = { id: 'cs_test_k2', status: 'complete' };
   assert.equal((await kup('PARTNER_A', ala)).d.blad, 'kod_abonament_uzyty');
+  // Angielska kasa i e-mail: te same warunki po angielsku
+  { const ida = await zaloguj(env, 'ida@example.com'); zadania = [];
+    await zapytanie(env, 'POST', '/api/kup', { produkt: 'abonament:miesiac', wroc: SITE + '/kursy/', zgoda14: true, kod: 'PARTNER_A', jezyk: 'en' }, bearer(ida.sesja));
+    const f = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
+    assert.ok(f.get('custom_text[submit][message]').includes(`With code PARTNER_A: ${pod.warunki.en} ${pod.zasady.en}`)); assert.equal(f.get('metadata[rabat_warunki]'), pod.warunki.en);
+    assert.ok(trescPotwierdzenia(env, { produkt: 'abonament:miesiac', nazwa: 'x', kwota: 1225, waluta: 'pln', kiedy: teraz(), abonament: 'month', jezyk: 'en', rabat: 'PARTNER_A', rabatWarunki: pod.warunki.en }).text.includes(`- Discount code PARTNER_A: ${pod.warunki.en}\n- Code terms: ${pod.zasady.en}`)); }
   // Po opłaceniu: żaden kod na abonament, w podglądzie i w kasie, także po zakończeniu abonamentu; pełna cena i inne konto — tak
   await oplac('cs_test_k2', 'ala@example.com', 'ala@example.com', 'PARTNER_B', 'sub_ala');
   const mailAli = trescPotwierdzenia(env, (await env.DOSTEP.get('u:ala@example.com', 'json')).zakupy.cs_test_k2).text;
