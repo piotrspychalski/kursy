@@ -2,6 +2,10 @@
 // Jeden plik dla wszystkich stron (houseofebm.com i piotrspychalski.pl): zmiana tutaj zmienia pasek wszędzie.
 // Użycie, zaraz po <body>:  <script src="https://houseofebm.com/pasek.js" data-strona="ebm|sa|surgitome|autor|foto"></script>
 //   data-tryb="aplikacja"   strona na całą wysokość okna: pasek jest przypięty, a strona odejmuje var(--pasek-h, 0px)
+//   data-naglowek=".top" data-logo=".brand"   jeden rząd: nagłówek strony (menu, wyszukiwarka, konto) przechodzi do paska, a jego logo
+//                           znika, bo zastępuje je podświetlona zakładka. <html> dostaje data-pasek="pelny". Bez skryptu zostaje stary nagłówek.
+//   data-telefon="menu"     na telefonie menu strony (same linki) chowa się pod przyciskiem ☰
+//   data-telefon="znak"     na telefonie aktywna zakładka to sam znak, bez nazwy (dużo narzędzi w nagłówku, np. kursy)
 //   CSS strony: --pasek-tlo, --pasek-tekst (kolory paska; domyślnie papier i fiolet House of EBM)
 // Język: pasek czyta <html lang>. Klik PL/EN wysyła zdarzenie „pasek:jezyk” (detail: 'pl' | 'en') na document; strona, która
 // sama zmienia język, wywołuje preventDefault(). W pozostałych pasek przechodzi pod adres z <link rel="alternate" hreflang>.
@@ -10,7 +14,7 @@
   'use strict';
   var ten = document.currentScript, html = document.documentElement;
   if (!ten || document.getElementById('hoebm-pasek')) return;
-  var strona = ten.getAttribute('data-strona'), aplikacja = ten.getAttribute('data-tryb') === 'aplikacja';
+  var strona = ten.getAttribute('data-strona'), aplikacja = ten.getAttribute('data-tryb') === 'aplikacja', naglowek = ten.getAttribute('data-naglowek'), telefon = ten.getAttribute('data-telefon');
   var KLUCZE = ['hoebm-lang', 'lang', 'surgitome-lang'];   // pod tymi nazwami język zapamiętują poszczególne strony
 
   function zapisz(l) { KLUCZE.forEach(function (k) { try { localStorage.setItem(k, l); } catch (e) { /* prywatne okno */ } }); }
@@ -32,11 +36,11 @@
     foto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2.500 7h4.600L9 4.200h6L16.900 7h4.600v12.800h-19z"/><circle cx="12" cy="13.200" r="4"/></svg>'
   };
   var CSS = ':host{all:initial;display:block;position:relative;box-sizing:border-box;height:var(--pasek-h);--t:var(--pasek-tlo,#F2F0F1);--k:var(--pasek-tekst,#38305F);--ebm:#1B5996;--sur:#12807C;--saj:#B98FA9}' +
-    ':host(.przypiety){position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;z-index:30}' +
-    ':host(.ciemny){--ebm:#D9C0CF;--sur:#63CFC6;--saj:#D9C0CF}' +
+    ':host(.pasek-przypiety){position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;z-index:30}' +
+    ':host(.pasek-ciemny){--ebm:#D9C0CF;--sur:#63CFC6;--saj:#D9C0CF}' +
     '*{box-sizing:border-box}' +
     'nav{display:flex;align-items:stretch;height:100%;padding:0 22px;background:var(--t);color:var(--k);border-bottom:1px solid color-mix(in srgb,var(--k) 20%,var(--t));font:500 13px/1 "IBM Plex Sans","Helvetica Neue",Arial,sans-serif;white-space:nowrap}' +
-    'ul{display:flex;flex:1;gap:4px;margin:0;padding:0;list-style:none;min-width:0}li{display:flex}li:nth-child(4){margin-left:auto}' +
+    'ul{display:flex;gap:4px;margin:0;padding:0;list-style:none;min-width:0}li{display:flex}ul{flex:none}.m{flex:1;min-width:0;display:flex;align-items:stretch;white-space:normal}.w,.p,.h,.q{display:none}' +
     'a{display:flex;align-items:center;gap:7px;padding:0 12px;text-decoration:none;color:color-mix(in srgb,var(--k) 80%,var(--t))}' +
     'a:hover{color:var(--k);background:color-mix(in srgb,var(--k) 6%,var(--t))}' +
     'a[aria-current]{color:var(--k);font-weight:600;background:color-mix(in srgb,var(--k) 11%,var(--t));box-shadow:inset 0 -3px var(--k)}' +
@@ -46,44 +50,106 @@
     'button{appearance:none;margin:0;border:0;border-radius:0;background:transparent;color:var(--k);font:600 11px/1 "IBM Plex Mono",ui-monospace,Menlo,monospace;padding:5px 7px;cursor:pointer}' +
     'button[aria-pressed=true]{background:var(--k);color:var(--t)}' +
     ':focus-visible{outline:2px solid #C2185B;outline-offset:-2px}.j :focus-visible{outline-offset:2px}' +
-    '@media(max-width:880px){b{display:none}i{display:inline}nav{padding:0 10px 0 0}ul{gap:0}li:nth-child(4){margin-left:0}a{padding:0 11px;font-size:12.5px}a:not([aria-current]) span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}svg,img{width:20px;height:20px}.j{margin-left:6px}button{padding:8px 8px}}' +
+    '@media(max-width:880px){b{display:none}i{display:inline}nav{padding:0 10px 0 0}ul{gap:0}a{padding:0 11px;font-size:12.5px}a:not([aria-current]) span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}svg,img{width:20px;height:20px}.j{margin-left:6px}button{padding:8px 8px}}' +
     '@media(max-width:375px){a{padding:0 8px}}' +
+    // Jeden rząd (data-naglowek): menu strony w środku; im węziej, tym więcej samych znaków; telefon: lista stron pod aktywną zakładką
+    ':host(.pasek-pelny){position:sticky;top:0;z-index:36}:host(.pasek-pelny.pasek-przypiety){position:fixed;top:env(safe-area-inset-top,0px)}' +
+    ':host(.pasek-pelny) nav{position:relative;padding:0 18px 0 12px}:host(.pasek-pelny) .m{padding:0 14px 0 22px}' +
+    ':host(.pasek-pelny) ul a{font-size:13.5px}:host(.pasek-pelny) ul a[aria-current]{font-weight:700}' +
+    '@media(max-width:1500px){:host(.pasek-pelny) .a a:not([aria-current]){padding:0 9px}:host(.pasek-pelny) .a a:not([aria-current]) span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}' +
+    '@media(max-width:1180px){:host(.pasek-pelny) ul a:not([aria-current]){padding:0 9px}:host(.pasek-pelny) ul a:not([aria-current]) span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}' +
+    '@media(max-width:880px){:host(.pasek-pelny) nav{padding:0 10px 0 0}:host(.pasek-pelny) ul{display:none}:host(.pasek-pelny) .m{padding:0 0 0 8px}:host(.pasek-pelny) .j{margin-left:10px}' +
+    ':host(.pasek-pelny) .w{display:flex;align-items:center;gap:7px;flex:none;padding:0 10px 0 12px;font:700 13.5px/1 "IBM Plex Sans","Helvetica Neue",Arial,sans-serif;background:color-mix(in srgb,var(--k) 11%,var(--t));box-shadow:inset 0 -3px var(--k)}' +
+    '.w::after{content:"";width:7px;height:7px;margin:-4px 2px 0 1px;border:solid var(--k);border-width:0 2px 2px 0;transform:rotate(45deg)}.w[aria-expanded=true]::after{margin-top:4px;transform:rotate(225deg)}' +
+    ':host(.pasek-znak) .w span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}' +
+    '.h{display:grid;place-items:center;align-self:center;margin-left:auto;width:36px;height:32px;padding:0;border:1px solid var(--k);font:400 18px/1 "IBM Plex Sans",Arial,sans-serif}.h[aria-expanded=true]{background:var(--k);color:var(--t)}' +
+    ':host(.pasek-pelny) .q.otw{display:block;left:auto;right:0}' +
+    ':host(.pasek-pelny) .p.otw{display:block;left:0}.p,.q{position:absolute;top:100%;min-width:min(290px,100vw);background:var(--t);border:1px solid color-mix(in srgb,var(--k) 30%,var(--t));border-top:0;box-shadow:0 12px 28px rgba(0,0,0,.2)}' +
+    '.p a,.p a:not([aria-current]){height:48px;padding:0 14px;font-size:15px;gap:11px}.p a span,.p a:not([aria-current]) span{position:static;width:auto;height:auto;clip-path:none}.p b{display:inline}.p i{display:none}.p svg,.p img{width:22px;height:22px}.p a[aria-current]{box-shadow:inset 3px 0 var(--k)}}' +
     '@media print{:host{display:none}}';
 
   // Wysokość paska zna też strona: calc(100dvh - var(--pasek-h, 0px)). Bez paska (brak skryptu) zmiennej nie ma i nic się nie przesuwa.
   var st = document.createElement('style');
-  st.textContent = ':root{--pasek-h:34px}@media(max-width:880px){:root{--pasek-h:40px}}@media print{:root{--pasek-h:0px}}' + (aplikacja ? ':root{padding-top:calc(var(--pasek-h) + env(safe-area-inset-top,0px))}' : '');
+  st.textContent = ':root{--pasek-h:34px}@media(max-width:880px){:root{--pasek-h:40px}}@media print{:root{--pasek-h:0px}}' + (naglowek ? ':root[data-pasek]{--pasek-h:46px;--top:var(--pasek-h)}@media(max-width:880px){:root[data-pasek]{--pasek-h:48px}}@media print{:root[data-pasek]{--pasek-h:0px}}' +
+    '#hoebm-pasek>*{position:static;flex:1;display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-end;min-width:0;min-height:0;height:auto;margin:0;padding:0;border:0;background:none;box-shadow:none}' +
+    '@media(max-width:880px){#hoebm-pasek>[slot=menu],#hoebm-pasek>[slot=menu] nav{display:block;margin:0}#hoebm-pasek>[slot=menu] nav a{display:block;padding:14px 16px;font-size:15px;border:0}#hoebm-pasek>[slot=menu] nav a+a{border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}}' +
+    (ten.getAttribute('data-logo') ? '#hoebm-pasek ' + ten.getAttribute('data-logo') + '{display:none!important}' : '') : '') + (aplikacja ? ':root{padding-top:calc(var(--pasek-h) + env(safe-area-inset-top,0px))}' : '');
   document.head.appendChild(st);
 
   var el = document.createElement('div');
   el.id = 'hoebm-pasek';
-  if (aplikacja) el.classList.add('przypiety');
+  if (aplikacja) el.classList.add('pasek-przypiety');
   var cien = el.attachShadow({ mode: 'open' });
-  cien.innerHTML = '<style>' + CSS + '</style><nav><ul>' + STRONY.map(function (s) {
-    return '<li><a data-id="' + s.id + '"' + (s.id === strona ? ' aria-current="page"' : '') + '>' + ZNAKI[s.id].replace(/^<svg/, '<svg aria-hidden="true"') + '<span><b></b><i></i></span></a></li>';
-  }).join('') + '</ul><div class="j" role="group" aria-label="Język / Language"><button type="button" data-l="pl" aria-label="Polski">PL</button><button type="button" data-l="en" aria-label="English">EN</button></div></nav>';
+  function pozycja(s) { return '<a data-id="' + s.id + '"' + (s.id === strona ? ' aria-current="page"' : '') + '>' + ZNAKI[s.id].replace(/^<svg/, '<svg aria-hidden="true"') + '<span><b></b><i></i></span></a>'; }
+  function lista(k, t) { return '<ul class="' + k + '">' + t.map(function (s) { return '<li>' + pozycja(s) + '</li>'; }).join('') + '</ul>'; }
+  var tu = STRONY.filter(function (s) { return s.id === strona; })[0] || STRONY[0];
+  cien.innerHTML = '<style>' + CSS + '</style><nav>' + (naglowek ? '<button type="button" class="w" aria-expanded="false" aria-controls="p">' + ZNAKI[tu.id].replace(/^<svg/, '<svg aria-hidden="true"') + '<span></span></button>' : '') +
+    lista('s', STRONY.slice(0, 3)) + '<div class="m"><slot></slot>' + (telefon === 'menu' ? '<button type="button" class="h" aria-label="Menu" aria-expanded="false" aria-controls="q"><span aria-hidden="true">☰</span></button>' : '') + '</div>' + lista('a', STRONY.slice(3)) +
+    '<div class="j" role="group" aria-label="Język / Language"><button type="button" data-l="pl" aria-label="Polski">PL</button><button type="button" data-l="en" aria-label="English">EN</button></div>' +
+    (naglowek ? '<div class="p" id="p">' + STRONY.map(pozycja).join('') + '</div>' + (telefon === 'menu' ? '<div class="q" id="q"><slot name="menu"></slot></div>' : '') : '') + '</nav>';
   ten.parentNode.insertBefore(el, ten);
+  if (naglowek) {
+    el.classList.add('pasek-pelny'); html.setAttribute('data-pasek', 'pelny');
+    // Nagłówek jest w kodzie strony niżej: przenoszony od razu, gdy przeglądarka go wczyta (bez mignięcia starego układu)
+    var przenies = function () { var h = document.querySelector(naglowek); if (!h) return false; el.appendChild(h);
+      if (telefon === 'menu') { var waski = matchMedia('(max-width:880px)'), gdzie = function () { if (waski.matches) h.slot = 'menu'; else h.removeAttribute('slot'); }; gdzie(); waski.addEventListener('change', gdzie); }
+      return true; };
+    if (telefon === 'znak') el.classList.add('pasek-znak');
+    if (!przenies()) {
+      var czeka = new MutationObserver(function () { if (przenies()) czeka.disconnect(); });
+      czeka.observe(html, { childList: true, subtree: true });
+      document.addEventListener('DOMContentLoaded', function () { czeka.disconnect(); });
+    }
+    // Rozwijane listy (telefon): ▾ strony, ☰ menu tej strony; zamyka Escape i każde kliknięcie poza przyciskiem
+    var rozwijane = [['.w', '.p'], ['.h', '.q']].map(function (x) { return x.map(function (y) { return cien.querySelector(y); }); }).filter(function (x) { return x[0]; });
+    var rozwin = function (x, tak) { x[1].classList.toggle('otw', tak); x[0].setAttribute('aria-expanded', String(tak)); };
+    document.addEventListener('click', function (e) { var t = e.composedPath(); rozwijane.forEach(function (x) { rozwin(x, t.indexOf(x[0]) > -1 && !x[1].classList.contains('otw')); }); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') rozwijane.forEach(function (x) { if (x[1].classList.contains('otw')) { rozwin(x, false); x[0].focus(); } }); });
+  }
 
-  var linki = [].slice.call(cien.querySelectorAll('a')), guziki = [].slice.call(cien.querySelectorAll('button'));
+  var linki = [].slice.call(cien.querySelectorAll('a')), guziki = [].slice.call(cien.querySelectorAll('.j button'));
+  function ta(a) { return STRONY.filter(function (s) { return s.id === a.getAttribute('data-id'); })[0]; }
   function jezyk() { return /^pl/i.test(html.lang) ? 'pl' : 'en'; }
   function adres(s, l) { return l === 'pl' && s.urlPl || s.url; }
   function odswiez() {
     var l = jezyk();
     cien.querySelector('nav').setAttribute('aria-label', l === 'pl' ? 'Strony House of EBM i autora' : 'House of EBM and author sites');
-    linki.forEach(function (a, i) { var s = STRONY[i]; a.href = adres(s, l); a.title = s[l]; a.querySelector('b').textContent = s[l]; a.querySelector('i').textContent = (l === 'pl' ? s.krPl : s.krEn) || s[l]; });
+    var wn = cien.querySelector('.w span'); if (wn) { wn.textContent = (l === 'pl' ? tu.krPl : tu.krEn) || tu[l]; wn.parentNode.setAttribute('aria-label', tu[l] + (l === 'pl' ? ': pokaż wszystkie strony' : ': show all sites')); }
+    linki.forEach(function (a) { var s = ta(a); a.href = adres(s, l); a.title = s[l]; a.querySelector('b').textContent = s[l]; a.querySelector('i').textContent = (l === 'pl' ? s.krPl : s.krEn) || s[l]; });
     guziki.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.l === l)); });
   }
   // Ciemne tło paska (portfolio, ciemny motyw SURGITOME) = jaśniejsze znaki
   function kolory() {
     var m = /rgba?\((\d+)\D+(\d+)\D+(\d+)/.exec(getComputedStyle(cien.querySelector('nav')).backgroundColor);
-    el.classList.toggle('ciemny', !!m && (m[1] * 299 + m[2] * 587 + m[3] * 114) / 1000 < 110);
+    el.classList.toggle('pasek-ciemny', !!m && (m[1] * 299 + m[2] * 587 + m[3] * 114) / 1000 < 110);
   }
-  // Język dopisany dopiero przy kliknięciu: w kodzie strony zostają czyste adresy
-  function zJezykiem(e) {
-    var a = e.target.closest && e.target.closest('a'); if (!a) return;
-    var l = jezyk(); a.href = adres(STRONY[linki.indexOf(a)], l) + '?lang=' + l;
+  // Język i źródło ruchu dopisane dopiero przy kliknięciu: w kodzie strony zostają czyste adresy.
+  // ?ref= czyta GoatCounter strony docelowej (kolumna „Referrers”), np. surgitome = wejście z SURGITOME.
+  // Dotyczy zakładek i każdego linku w treści, który prowadzi do innej z naszych stron.
+  var ZRODLO = { ebm: 'houseofebm', sa: 'sports-academy', surgitome: 'surgitome', autor: 'o-autorze', foto: 'fotografia' };
+  function dokad(u) {
+    if (/(^|\.)piotrspychalski\.pl$/.test(u.hostname)) return /^\/surgitome(\/|$)/.test(u.pathname) ? (/^\/surgitome\/(study|admin)/.test(u.pathname) ? null : 'surgitome') : /^\/photography(\/|$)/.test(u.pathname) ? 'foto' : 'autor';
+    if (!/(^|\.)houseofebm\.com$/.test(u.hostname) && u.host !== location.host) return null;
+    return /^\/surgitome(\/|$)/.test(u.pathname) ? 'surgitome' : /^\/sports-academy(\/|$)/.test(u.pathname) ? 'sa' : /(^|\.)houseofebm\.com$/.test(u.hostname) || strona === 'ebm' || strona === 'sa' || strona === 'surgitome' ? 'ebm' : strona;
   }
-  ['pointerdown', 'click', 'auxclick'].forEach(function (z) { cien.addEventListener(z, zJezykiem, true); });
+  function zeZrodlem(adr) {
+    var u; try { u = new URL(adr, location.href); } catch (e) { return adr; }
+    var cel = /^https?:$/.test(u.protocol) ? dokad(u) : null;
+    if (!cel || cel === strona || !ZRODLO[strona] || u.searchParams.has('ref')) return adr;
+    u.searchParams.set('ref', ZRODLO[strona]); return u.href;
+  }
+  function zakladka(e) {
+    var a = e.target.closest && e.target.closest('a'), l = jezyk(); if (!a || e.button === 2) return;   // prawy przycisk: kopiowany adres zostaje czysty
+    a.href = zeZrodlem(adres(ta(a), l) + '?lang=' + l); setTimeout(odswiez, 1500);
+  }
+  ['pointerdown', 'click', 'auxclick'].forEach(function (z) { cien.addEventListener(z, zakladka, true); });
+  ['click', 'auxclick'].forEach(function (z) {
+    document.addEventListener(z, function (e) {
+      var a = e.button !== 2 && e.target.closest && e.target.closest('a[href]'); if (!a) return;
+      var stary = a.getAttribute('href'), nowy = zeZrodlem(a.href);
+      if (nowy !== a.href) { a.href = nowy; setTimeout(function () { a.setAttribute('href', stary); }, 1500); }
+    }, true);
+  });
 
   function zmien(l) {
     if (l === jezyk()) return;
@@ -100,10 +166,14 @@
   odswiez(); kolory();
   new MutationObserver(function () { odswiez(); kolory(); }).observe(html, { attributes: true, attributeFilter: ['lang', 'data-theme', 'class'] });
   if (window.matchMedia) { var mq = matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', kolory); }
-  // Po wczytaniu ?lang= jest już zapamiętany, więc znika z paska adresu
+  // Po wczytaniu ?lang= jest już zapamiętany, a ?ref= policzony: znikają z paska adresu (kolejne odsłony i skopiowany adres bez źródła)
+  function usun(k) { if (!window.history.replaceState) return; var u = new URL(location.href); if (u.searchParams.has(k)) { u.searchParams.delete(k); history.replaceState(history.state, '', u); } }
   addEventListener('load', function () {
     kolory();
-    if (!zAdresu || !window.history.replaceState) return;
-    var u = new URL(location.href); u.searchParams.delete('lang'); history.replaceState(history.state, '', u);
+    if (zAdresu) usun('lang');
+    var r = new URLSearchParams(location.search).get('ref');
+    if (!Object.keys(ZRODLO).some(function (k) { return ZRODLO[k] === r; })) return;
+    var poChwili = function () { if (document.visibilityState === 'hidden') return; document.removeEventListener('visibilitychange', poChwili); setTimeout(function () { usun('ref'); }, 2000); };   // GoatCounter liczy dopiero widoczną kartę
+    document.addEventListener('visibilitychange', poChwili); poChwili();
   });
 })();
