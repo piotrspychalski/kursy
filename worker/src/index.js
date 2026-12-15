@@ -331,6 +331,7 @@ export function trescPotwierdzeniaEn(env, z) {
     `- Product: ${nazwa}`,
     z.kwota === 0 && z.rabat ? `- Price: PLN 0.00 (regular price ${kwotaEn(p.cena || 0)}, discount code ${z.rabat}, no payment)`
       : `- Price: ${kwotaEn(z.kwota)} (final price; the Seller is exempt from VAT under Article 113(1) of the Polish VAT Act), paid on ${dataEn(z.kiedy)}`,
+    ...(z.rabatWarunki ? [`- Discount code ${z.rabat}: ${z.rabatWarunki}`, `- Code terms: ${ZASADY_KODU_ABONAMENTU.en}`] : []),
     `- Date of the contract: ${dataEn(z.kiedy)}`,
     usluga ? null : z.abonament ? `- Access: Subscription renewing automatically every ${z.abonament === 'year' ? 'year' : 'month'}; cancel at any time in your Account (“Manage subscription”), effective at the end of the paid period`
       : z.do ? `- Access: from ${dataEn(z.kiedy)} to ${dataEn(z.do)}` : `- Access: unlimited, from ${dataEn(z.kiedy)}`,

@@ -69,15 +69,17 @@ const KONTO = (() => {
   // reg: wymagane „Akceptuję Regulamin”
   // Język kursu na otwartej stronie (#/ebm-201-en → 'en'): kasa Stripe i nazwy produktów w tym języku
   const jezykStrony = () => { const sl = (location.hash.match(/^#\/([\w-]+)/) || [])[1]; return ((KATALOG.kursy || []).find(k => k.slug === sl) || {}).lang || 'pl'; };
+  // Cena w ramce zakupu: „99 zł”, po angielsku „PLN 99” (jak w kasie i w Terms)
+  const cenaTxt = (gr, waluta) => t(zl(gr, waluta), `${String(waluta || 'pln').toUpperCase()} ${(gr / 100).toFixed(gr % 100 ? 2 : 0)}`);
   const nazwaProduktu = x => (jezykStrony() === 'en' && x.nazwa_en) || x.nazwa;
   async function kup(produkt, przycisk, zgoda, zgodaUsl, reg, kod) {
     if (zgoda && !zgoda.checked) return brakPola(zgoda);
     if (reg && !reg.checked) return brakPola(reg);
-    if (przycisk) { przycisk.disabled = true; przycisk.dataset.tekst = przycisk.innerHTML; przycisk.textContent = 'Przechodzę do płatności…'; }
+    if (przycisk) { przycisk.disabled = true; przycisk.dataset.tekst = przycisk.innerHTML; przycisk.textContent = t('Przechodzę do płatności…', 'Going to payment…'); }
     const { status, d } = await api('POST', '/api/kup', { produkt, regulamin: await regulamin(), ...(jezykStrony() === 'en' ? { jezyk: 'en' } : {}), ...(zgoda ? { zgoda14: true } : {}), ...(zgodaUsl && zgodaUsl.checked ? { zgodaUsluga: true } : {}), ...(kod ? { kod } : {}), ...wroc() });
     if (status === 200 && d.url) { location.href = d.url; return; }
     // Kod −100% na kurs albo pakiet: Worker od razu nadaje dostęp, bez kasy Stripe
-    if (status === 200 && d.przyznano) { const { ok, przyznano, ...konto } = d; zapisz({ ...stan, ...konto }); pasek('Kod przyjęty: dostęp jest odblokowany. Potwierdzenie przyjdzie e-mailem.'); trasa(); return; }
+    if (status === 200 && d.przyznano) { const { ok, przyznano, ...konto } = d; zapisz({ ...stan, ...konto }); pasek(t('Kod przyjęty: dostęp jest odblokowany. Potwierdzenie przyjdzie e-mailem.', 'Code accepted: your access is unlocked. We will send a confirmation by e-mail.')); trasa(); return; }
     if (przycisk) { przycisk.disabled = false; przycisk.innerHTML = przycisk.dataset.tekst; }
     alert(komunikat(d));
   }
@@ -110,20 +112,20 @@ const KONTO = (() => {
       // Rabat na część opłat abonamentu: nie „9,75 zł / mies.”, bo to nie jest stała cena
       const okresZKodem = d.czas === 'once' ? (d.interwal === 'year' ? t(' za pierwszy rok', ' for the first year') : t(' za pierwszy miesiąc', ' for the first month'))
         : `${okres ? t(okres[0], d.interwal === 'year' ? ' / year' : ' / month') : ''}${d.czas === 'repeating' ? t(` przez ${d.miesiace} mies.`, ` for ${d.miesiace} months`) : ''}`;
-      const kw = gr => t(zl(gr, d.waluta), `PLN ${(gr / 100).toFixed(gr % 100 ? 2 : 0)}`);
+      const kw = gr => cenaTxt(gr, d.waluta);
       const naj = d.najnizsza, odniesienie = naj ? naj.cena : d.przed;
       c.innerHTML = `${odniesienie > d.cena ? `<s>${kw(odniesienie)}</s> ` : ''}${kw(d.cena)}<span class="k-op-okres">${okresZKodem}</span>`;
       if (naj) c.insertAdjacentHTML('afterend', `<span class="k-op-opis k-op-naj">${naj.od === 'sprzedaz' ? t('Najniższa cena od rozpoczęcia sprzedaży', 'Lowest price since the start of sales') : t('Najniższa cena z 30 dni przed obniżką', 'Lowest price in the 30 days before the reduction')}: ${kw(naj.cena)}</span>`);
       const zaDarmo = d.cena === 0 && !d.abonament;
-      if (zaDarmo) { b.textContent = 'Odbierz dostęp'; podp.textContent = tekstPodp.replace('przejść do płatności', 'odebrać dostęp'); }
+      if (zaDarmo) { b.textContent = t('Odbierz dostęp', 'Get access'); podp.textContent = tekstPodp.replace(t('przejść do płatności', 'go to payment'), t('odebrać dostęp', 'get access')); }
       // Zasady kodu widoczne przed kasą: termin i limit użyć (Regulamin § 10 ust. 8)
       const dzien = d.do && new Date(d.do * 1000).toLocaleDateString(t('pl-PL', 'en-GB'), { timeZone: 'Europe/Warsaw', day: 'numeric', month: 'long', year: 'numeric' });
       const granice = (dzien ? t(` Kod ważny do ${dzien} włącznie.`, ` Code valid until ${dzien} (inclusive).`) : '') + (d.limit ? t(` Limit użyć kodu: ${d.limit} (łącznie dla wszystkich klientów).`, ` The code can be used ${d.limit} ${d.limit === 1 ? 'time' : 'times'} in total across all customers.`) : '');
-      info.textContent = (zaDarmo ? `Kod ${d.kod}: dostęp bez płatności${stan ? '' : ' (wymaga zalogowania)'}.` : d.abonament ? `${t('Kod', 'Code')} ${d.kod}: ${t(d.warunki.pl, d.warunki.en)} ${t(d.zasady.pl, d.zasady.en)}${zalogowany() ? '' : t(' Przed zapłatą zaloguj się.', ' Sign in before you pay.')}` : t(`Kod ${d.kod}: ${d.opis}. Rabat odejmie się w kasie Stripe.`, `Code ${d.kod} applied. The discount will be deducted at the Stripe checkout.`)) + granice;
+      info.textContent = (zaDarmo ? t(`Kod ${d.kod}: dostęp bez płatności${stan ? '' : ' (wymaga zalogowania)'}.`, `Code ${d.kod}: access without payment${stan ? '' : ' (sign-in required)'}.`) : d.abonament ? `${t('Kod', 'Code')} ${d.kod}: ${t(d.warunki.pl, d.warunki.en)} ${t(d.zasady.pl, d.zasady.en)}${zalogowany() ? '' : t(' Przed zapłatą zaloguj się.', ' Sign in before you pay.')}` : t(`Kod ${d.kod}: ${d.opis}. Rabat odejmie się w kasie Stripe.`, `Code ${d.kod} applied. The discount will be deducted at the Stripe checkout.`)) + granice;
     };
     $('[data-kod]', el).addEventListener('click', sprawdzKod);
     pole.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sprawdzKod(); } });
-    opcje.forEach(o => o.addEventListener('click', () => { opcje.forEach(x => x.setAttribute('aria-pressed', String(x === o))); if (pole.value.trim()) sprawdzKod(); }));
+    opcje.forEach(o => o.addEventListener('click', () => { opcje.forEach(x => x.setAttribute('aria-pressed', String(x === o))); if (kod || pole.value.trim()) sprawdzKod(); })); // skasowany kod przestaje działać
     const stan = () => { const ok = wymagane.every(p => p.checked); b.disabled = !ok; podp.hidden = ok; };
     wymagane.forEach(p => p.addEventListener('change', () => { p.closest('.k-zgoda').classList.remove('brak'); stan(); }));
     b.addEventListener('click', () => naDalej(wybrana().dataset.kup, b, kod));
@@ -136,20 +138,20 @@ const KONTO = (() => {
     const slug = kursBazowy(kursSlug); // wersja EN kupuje kurs bazowy
     const p = (KATALOG.produkty || {})[slug];
     const rysuj = c => {
-      if (c && c.sprzedaz === false) { el.innerHTML = `<p class="k-meta">Sprzedaż kursów ruszy w ciągu kilku dni. Jeśli chcesz kupić wcześniej albo dostać wiadomość o starcie, napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>. Logowanie, darmowe kursy i lekcje z podglądem działają już teraz.</p>`; return; }
+      if (c && c.sprzedaz === false) { el.innerHTML = t(`<p class="k-meta">Sprzedaż kursów ruszy w ciągu kilku dni. Jeśli chcesz kupić wcześniej albo dostać wiadomość o starcie, napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>. Logowanie, darmowe kursy i lekcje z podglądem działają już teraz.</p>`, `<p class="k-meta">Course sales are currently paused. To buy a course or hear when sales open, write to <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>. Sign-in, free courses and preview lessons are available now.</p>`); return; }
       const lista = c ? c.produkty : p ? [{ id: `kurs:${slug}`, rodzaj: 'kurs', kurs: slug, nazwa: p.nazwa, cena: p.cena, waluta: p.waluta }] : [];
       // Pakiety i abonamenty z listą „kursy” pokazujemy tylko przy kursach, które obejmują (np. Ścieżka EBM)
       const obejmuje = x => !x.kursy || x.kursy.includes(slug);
       const kurs = lista.find(x => x.rodzaj === 'kurs' && x.kurs === slug), pakiety = lista.filter(x => x.rodzaj === 'pakiet' && obejmuje(x));
       const abo = lista.filter(x => x.rodzaj === 'abonament' && obejmuje(x)).sort((a, b) => a.cena - b.cena);
-      const ile = x => x.kursy ? `${x.kursy.length} ${x.kursy.length < 5 ? 'kursy' : 'kursów'}` : 'wszystkie kursy';
+      const ile = x => x.kursy ? t(`${x.kursy.length} ${x.kursy.length < 5 ? 'kursy' : 'kursów'}`, `${x.kursy.length} courses`) : t('wszystkie kursy', 'all courses');
+      const czas = x => !x.dni ? t('bez limitu czasu', 'with no time limit') : x.dni >= 360 ? t(`na ${Math.round(x.dni / 365) * 12} miesięcy, bez odnawiania`, `for ${x.dni} days, no automatic renewal`) : t(`na ${x.dni} dni, bez odnawiania`, `for ${x.dni} days, no automatic renewal`);
       const opcja = (x, glowna, nazwa, cena, opis) => `<button type="button" class="k-opcja" aria-pressed="${glowna}" data-kup="${esc(x.id)}"><span class="k-op-nazwa">${nazwa}</span><span class="k-op-cena">${cena}</span><span class="k-op-opis">${opis}</span></button>`;
       // Kolejność: wybór opcji (cennik), potem zgody, potem kod rabatowy i przycisk płatności
       el.innerHTML = `<div class="k-opcje">` +
-        (kurs ? opcja(kurs, true, 'Kurs', zl(kurs.cena, kurs.waluta), 'jednorazowo · dostęp bez limitu czasu') : '') +
-        pakiety.map(pakiet => opcja(pakiet, false, esc(nazwaProduktu(pakiet)), zl(pakiet.cena, pakiet.waluta), `jednorazowo · ${ile(pakiet)} ${pakiet.dni
-          ? `na ${pakiet.dni >= 360 ? `${Math.round(pakiet.dni / 365) * 12} miesięcy` : `${pakiet.dni} dni`}, bez odnawiania` : 'bez limitu czasu'}${pakiet.konsultacje ? ` · w Pakiecie bezpłatnie dodajemy ${pakiet.konsultacje} h konsultacji` : ''}`)).join('') +
-        abo.map(a => opcja(a, false, esc(nazwaProduktu(a)), `${zl(a.cena, a.waluta)} / ${OKRES[a.interwal] || a.interwal}`, `${ile(a)} · odnawia się automatycznie, anulujesz w każdej chwili · płatność kartą`)).join('') +
+        (kurs ? opcja(kurs, true, t('Kurs', 'Course'), cenaTxt(kurs.cena, kurs.waluta), t('jednorazowo · dostęp bez limitu czasu', 'one-off payment · access with no time limit')) : '') +
+        pakiety.map(pakiet => opcja(pakiet, false, esc(nazwaProduktu(pakiet)), cenaTxt(pakiet.cena, pakiet.waluta), `${t('jednorazowo', 'one-off payment')} · ${ile(pakiet)} ${czas(pakiet)}${pakiet.konsultacje ? t(` · w Pakiecie bezpłatnie dodajemy ${pakiet.konsultacje} h konsultacji`, ` · with the Package we add ${pakiet.konsultacje} h of consultation free of charge`) : ''}`)).join('') +
+        abo.map(a => opcja(a, false, esc(nazwaProduktu(a)), `${cenaTxt(a.cena, a.waluta)} / ${t(OKRES[a.interwal] || a.interwal, a.interwal)}`, `${ile(a)} · ${t('odnawia się automatycznie, anulujesz w każdej chwili · płatność kartą', 'renews automatically, cancel at any time · card payment')}`)).join('') +
         `</div>${zgodyZakupu()}${dalej(jezykStrony() === 'en' ? 'Tick both boxes above to go to payment.' : 'Zaznacz oba pola powyżej, żeby przejść do płatności.')}`;
       // Pola „dostęp od razu” i „Akceptuję Regulamin” wymagane: bez nich przycisk płatności jest nieaktywny
       wyborOpcji(el, [$('[name=zgoda14]', el), $('[name=regulamin]', el)], (id, b, kod) => kup(id, b, $('[name=zgoda14]', el), null, $('[name=regulamin]', el), kod));
