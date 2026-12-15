@@ -45,6 +45,15 @@ export function stanKursu(prog, p) {
     quizyDoZaliczenia, ukonczony: !brakLekcji.length && !quizyDoZaliczenia.length };
 }
 
+// Metadane p:<email>:<kurs> — skrót dla listy w /admin/ bez czytania każdego rekordu: u = ukończone lekcje, q = zaliczone quizy,
+// o = ostatnia aktywność (wejście, ukończenie albo quiz). Każdy zapis postępu idzie przez zapiszPostep, żeby skrót był aktualny.
+export function skrotPostepu(prog, p) {
+  const st = stanKursu(prog, { done: {}, quiz: {}, ...p });
+  return { u: st.ukonczonych, q: Object.keys(prog.quizy).length - st.quizyDoZaliczenia.length, v: 1,
+    o: Math.max(0, (p.akt && p.akt.t) || 0, ...Object.values(p.done || {}), ...Object.values(p.quiz || {}).map(x => x.kiedy || 0)) || null };
+}
+export const zapiszPostep = (env, klucz, prog, p) => env.DOSTEP.put(klucz, JSON.stringify(p), { metadata: skrotPostepu(prog, p) });
+
 // Czas spędzony w lekcji (s): zamknięte wejścia + bieżące, jeśli to ta lekcja
 export function czasWLekcji(p, id, t) {
   const biez = p.akt && p.akt.id === id ? Math.max(0, Math.min(t - p.akt.t, SESJA_MAX)) : 0;
@@ -117,7 +126,7 @@ async function obsluzQuiz(req, env, slug, id, M, h) {
   if (!p.done[id]) p.done[id] = t;
   if (!p.quiz[id] || dobrze > p.quiz[id].dobrze) p.quiz[id] = { dobrze, z, kiedy: t };
   p.od = p.od || t;
-  await env.DOSTEP.put(kluczP, JSON.stringify(p));
+  await zapiszPostep(env, kluczP, prog, p);
   const po = stanProb(p, id);
   return h.json({ kurs: slug, id, dobrze, z, wyniki, prog: PROG, zapisano: true, ...po, zaliczony: ok, zaliczonyKiedys: po.zaliczony,
     ...(po.zaliczony ? { poprawne: klucz, why: (prog.why || {})[id] || null } : {}) });
@@ -169,7 +178,7 @@ export async function obsluzCertyfikaty(req, env, s, M, h) {
       const brak = brakCzasu(prog, p, id, t);
       if (brak) zaMalo[id] = brak; else { p.done[id] = t; zmiana = true; }
     }
-    if (zmiana) { p.od = p.od || t; await env.DOSTEP.put(kluczP, JSON.stringify(p)); } // KV: zapis tylko przy zmianie
+    if (zmiana) { p.od = p.od || t; await zapiszPostep(env, kluczP, prog, p); } // KV: zapis tylko przy zmianie
     extra = { zaMalo };
     if (typeof b.start === 'string' && prog.lekcje.includes(b.start))
       extra.lekcja = { id: b.start, ukonczona: !!p.done[b.start], brakuje: brakCzasu(prog, p, b.start, t) };
