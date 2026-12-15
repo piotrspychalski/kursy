@@ -155,17 +155,17 @@ const KONTO = (() => {
   // Akceptacja zapamiętana w tej karcie (sessionStorage, z wersją Regulaminu), więc ponowne otwarcie okna jej nie powtarza.
   const AKC = 'hoebm-kursy:regulamin';
   function logowanie(el, poZalogowaniu) {
-    el.innerHTML = `<div class="k-akc"><p class="k-meta">${t('Logowanie i Konto działają według <a href="../regulamin/" target="_blank" rel="noopener">Regulaminu</a> House of EBM.', 'Sign-in and the Account are governed by the House of EBM <a href="../regulamin/" target="_blank" rel="noopener">Terms of Service</a> (in Polish).')}</p>
+    el.innerHTML = `<div class="k-akc"><p class="k-meta">${t('Logowanie i Konto działają według <a href="../regulamin/" target="_blank" rel="noopener">Regulaminu</a> House of EBM.', 'Sign-in and the Account are governed by the House of EBM <a href="../terms/" target="_blank" rel="noopener">Terms of Service</a>.')}</p>
         <p><button type="button" class="btn k-akc-btn">${t('Zaakceptuj Regulamin i przejdź do logowania', 'Accept the Terms and continue to sign-in')}</button></p></div>
       <div class="k-krok2" hidden><form class="k-login" novalidate>
         <label for="kEmail">${t('Adres e-mail', 'E-mail address')}</label>
         <div class="k-wiersz"><input id="kEmail" type="email" autocomplete="email" inputmode="email" required placeholder="${t('imie@przyklad.pl', 'name@example.com')}">
         <button class="btn jasny" type="submit">${t('Wyślij link', 'Send link')}</button></div>
-        <label class="k-pole"><input type="checkbox" name="newsletter"><span>${t('Chcę dostawać newsletter House of EBM na podany e-mail: informacje o nowych kursach, materiałach i ofertach. Mogę się wypisać w każdej chwili. <a href="../regulamin/#newsletter" target="_blank" rel="noopener">Regulamin newslettera</a>.', 'I want to receive the House of EBM newsletter at this e-mail: news about courses, materials and offers. I can unsubscribe at any time. <a href="../regulamin/#newsletter" target="_blank" rel="noopener">Newsletter terms</a> (in Polish).')}</span></label>
+        <label class="k-pole"><input type="checkbox" name="newsletter"><span>${t('Chcę dostawać newsletter House of EBM na podany e-mail: informacje o nowych kursach, materiałach i ofertach. Mogę się wypisać w każdej chwili. <a href="../regulamin/#newsletter" target="_blank" rel="noopener">Regulamin newslettera</a>.', 'I want to receive the House of EBM newsletter at this e-mail: news about courses, materials and offers. I can unsubscribe at any time. <a href="../terms/#newsletter" target="_blank" rel="noopener">Newsletter terms</a>.')}</span></label>
         <p class="k-info" role="status" hidden></p>
       </form><div class="k-google" hidden><span>${t('albo', 'or')}</span><div class="k-gbtn"></div>
         <p class="k-meta">${t('Google przekaże nam Twój adres e-mail. Nie dostaniemy dostępu do Twojego konta Google.', 'Google will share your e-mail address with us. We do not get access to your Google account.')}</p></div></div>
-      <p class="k-adm">${t('Administrator danych: House of EBM (Piotr Spychalski, Gdańsk). Do Konta wystarczy adres e-mail. <a href="../prywatnosc/" target="_blank" rel="noopener">Polityka prywatności</a>', 'Data controller: House of EBM (Piotr Spychalski, Gdańsk, Poland). An e-mail address is all the Account needs. <a href="../prywatnosc/" target="_blank" rel="noopener">Privacy Policy</a> (in Polish)')}</p>`;
+      <p class="k-adm">${t('Administrator danych: House of EBM (Piotr Spychalski, Gdańsk). Do Konta wystarczy adres e-mail. <a href="../prywatnosc/" target="_blank" rel="noopener">Polityka prywatności</a>', 'Data controller: House of EBM (Piotr Spychalski, Gdańsk, Poland). An e-mail address is all the Account needs. <a href="../privacy/" target="_blank" rel="noopener">Privacy Policy</a>')}</p>`;
     const f = $('form', el), info = $('.k-info', el), krok1 = $('.k-akc', el), krok2 = $('.k-krok2', el);
     const zgody = () => ({ newsletter: f.newsletter.checked });
     let wersja = null;

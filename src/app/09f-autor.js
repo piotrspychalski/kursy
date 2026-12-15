@@ -12,10 +12,10 @@
 })();
 
 // Stałe napisy z shell.html (pasek, stopka, okno „O autorze”) w języku kursu: wersja angielska w data-en (treść)
-// i data-en-title / data-en-alt / data-en-aria-label (atrybuty); polska zapamiętana przy pierwszej zmianie
+// i data-en-title / data-en-alt / data-en-aria-label / data-en-href (atrybuty); polska zapamiętana przy pierwszej zmianie
 (() => {
   if (typeof document.querySelectorAll !== 'function') return;
-  const ATR = ['title', 'alt', 'aria-label'];
+  const ATR = ['title', 'alt', 'aria-label', 'href'];
   function przelacz() {
     const en = JEZYK === 'en';
     document.querySelectorAll('[data-en]').forEach(el => {
