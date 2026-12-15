@@ -4,8 +4,8 @@ function spisTresci(k, l) {
   const zrob = k.lekcje.filter(x => done.has(x.id)).length;
   // Nagłówek widać tylko w arkuszu na telefonie: uchwyt, licznik, „Zamknij”
   return `<div class="glowa"><span class="uchwyt" aria-hidden="true"></span>
-      <b>Spis treści</b><span class="ile" id="spisIle">${zrob}/${k.lekcje.length}</span>
-      <button type="button" class="link zamknij" id="spisZamknij">Zamknij</button></div>` +
+      <b>${t('Spis treści', 'Contents')}</b><span class="ile" id="spisIle">${zrob}/${k.lekcje.length}</span>
+      <button type="button" class="link zamknij" id="spisZamknij">${t('Zamknij', 'Close')}</button></div>` +
     k.chapters.map((ch, ci) => rozdzial(k, ch, ci, done, l)).join('');
 }
 
@@ -17,7 +17,7 @@ const ADRES_PLIKU = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)
 const adresPliku = (k, f) => f.url && ADRES_PLIKU.test(f.url) ? f.url : `pliki/${k.slug}/${f.file}`;
 function materialy(k, l) {
   if (!l.files || !l.files.length) return '';
-  return `<section class="pliki"><h2>Materiały do pobrania</h2><ul>${l.files.map(f => {
+  return `<section class="pliki"><h2>${t('Materiały do pobrania', 'Downloads')}</h2><ul>${l.files.map(f => {
     const ext = ((f.file || '').split('.').pop() || '').toUpperCase();
     const href = adresPliku(k, f);
     return `<li><a href="${esc(href)}" download>${esc(f.name)}</a> <span class="typ">${esc(ext)}${f.size ? ` · ${rozmiar(f.size)}` : ''}</span></li>`;
@@ -34,8 +34,8 @@ function powiekszanieObrazkow(el) {
       let d = $('#powiekszenie');
       if (!d) {
         d = document.createElement('dialog');
-        d.id = 'powiekszenie'; d.className = 'powiekszenie'; d.setAttribute('aria-label', 'Powiększony obrazek');
-        d.innerHTML = `<form method="dialog"><button class="zamknij" aria-label="Zamknij powiększenie">✕</button></form><img alt="">`;
+        d.id = 'powiekszenie'; d.className = 'powiekszenie'; d.setAttribute('aria-label', t('Powiększony obrazek', 'Enlarged image'));
+        d.innerHTML = `<form method="dialog"><button class="zamknij" aria-label="${t('Zamknij powiększenie', 'Close')}">✕</button></form><img alt="">`;
         // Klik w tło zamyka; klik w obrazek przełącza „cały na ekranie” ↔ „2× większy, z przewijaniem”
         d.addEventListener('click', e => {
           if (e.target === d) d.close();
@@ -67,35 +67,35 @@ function lekcja(k, l) {
   const ch = k.chapters[l.ci], prev = k.lekcje[l.nr - 1], next = k.lekcje[l.nr + 1];
   const link = x => `#/${k.slug}/${x.id}`;
   const dalej = next
-    ? `<a class="btn" href="${link(next)}" data-ukoncz title="Następna lekcja (Shift+N)">Dalej<small>${esc(next.title)}</small></a>`
-    : `<a class="btn" href="#/${k.slug}" data-ukoncz>Zakończ kurs<small>wróć do programu</small></a>`;
+    ? `<a class="btn" href="${link(next)}" data-ukoncz title="${t('Następna lekcja', 'Next lesson')} (Shift+N)">${t('Dalej', 'Next')}<small>${esc(next.title)}</small></a>`
+    : `<a class="btn" href="#/${k.slug}" data-ukoncz>${t('Zakończ kurs', 'Finish the course')}<small>${t('wróć do programu', 'back to the syllabus')}</small></a>`;
   app.innerHTML = `<div class="odtw">
-    <nav class="spis" id="spis" aria-label="Spis treści kursu">${spisTresci(k, l)}</nav>
+    <nav class="spis" id="spis" aria-label="${t('Spis treści kursu', 'Course contents')}">${spisTresci(k, l)}</nav>
     <div class="zaslona" id="zaslona"></div>
     <article class="lekcja${l.type === 'video' ? ' z-wideo' : ''}">
-      <p class="kicker"><a href="#/${k.slug}">Rozdział ${l.ci + 1}</a> · ${esc(ch.title)} · lekcja ${l.li + 1} z ${ch.lessons.length}</p>
+      <p class="kicker"><a href="#/${k.slug}">${t('Rozdział', 'Chapter')} ${l.ci + 1}</a> · ${esc(ch.title)} · ${t('lekcja', 'lesson')} ${l.li + 1} ${t('z', 'of')} ${ch.lessons.length}</p>
       <h1>${esc(l.title)}</h1>
       ${zamk ? `<div class="blokada" id="blokada" data-dostep="${esc(dostepKursu(k.slug))}"><p>${dostepKursu(k.slug) === 'logowanie'
-        ? '<b>Ta lekcja jest dostępna po zalogowaniu.</b> Kurs jest bezpłatny, wystarczy konto House of EBM. Program kursu i lekcje z podglądem są otwarte bez logowania.'
-        : '<b>Ta lekcja jest w pełnej wersji kursu.</b> Program kursu i lekcje z podglądem są otwarte bez logowania.'}</p></div>` : `
+        ? t('<b>Ta lekcja jest dostępna po zalogowaniu.</b> Kurs jest bezpłatny, wystarczy konto House of EBM. Program kursu i lekcje z podglądem są otwarte bez logowania.', '<b>This lesson is available after signing in.</b> The course is free, a House of EBM account is enough. The syllabus and preview lessons are open without signing in.')
+        : t('<b>Ta lekcja jest w pełnej wersji kursu.</b> Program kursu i lekcje z podglądem są otwarte bez logowania.', '<b>This lesson is part of the full course.</b> The syllabus and preview lessons are open without signing in.')}</p></div>` : `
       ${l.type === 'video' ? `<div class="wideo" id="wideo"></div><p class="wznow" id="wznow" hidden></p>` : ''}
       ${l.html ? `<div class="tresc">${l.html}</div>` : ''}
       ${materialy(k, l)}
       ${l.quiz ? `<div class="quiz" id="quiz"></div>` : ''}`}
       <div class="koniec"${zamk ? ' hidden' : ''}>
-        <p class="ukonczona" id="ukonczona" role="status"${p.done.includes(l.id) ? '' : ' hidden'}><span class="znak ok" aria-hidden="true"></span>Lekcja ukończona <button type="button" class="link" id="cofnij">cofnij</button></p>
-        <button type="button" class="link skroty" id="skrotyBtn" aria-haspopup="dialog">Skróty klawiszowe</button>
+        <p class="ukonczona" id="ukonczona" role="status"${p.done.includes(l.id) ? '' : ' hidden'}><span class="znak ok" aria-hidden="true"></span>${t('Lekcja ukończona', 'Lesson completed')} <button type="button" class="link" id="cofnij">${t('cofnij', 'undo')}</button></p>
+        <button type="button" class="link skroty" id="skrotyBtn" aria-haspopup="dialog">${t('Skróty klawiszowe', 'Keyboard shortcuts')}</button>
       </div>
-      <nav class="dalej" aria-label="Nawigacja lekcji">
-        ${prev ? `<a class="wstecz" href="${link(prev)}" title="Poprzednia lekcja (Shift+P)"><small>← Poprzednia</small>${esc(prev.title)}</a>` : '<span></span>'}
+      <nav class="dalej" aria-label="${t('Nawigacja lekcji', 'Lesson navigation')}">
+        ${prev ? `<a class="wstecz" href="${link(prev)}" title="${t('Poprzednia lekcja', 'Previous lesson')} (Shift+P)"><small>← ${t('Poprzednia', 'Previous')}</small>${esc(prev.title)}</a>` : '<span></span>'}
         ${dalej}
       </nav>
     </article>
   </div>
   <div class="dol">
-    ${prev ? `<a href="${link(prev)}" aria-label="Poprzednia lekcja">←</a>` : '<span class="nic" aria-hidden="true">←</span>'}
-    <button class="spisbtn" id="spisBtn" aria-controls="spis" aria-expanded="false">Spis treści<small>${l.nr + 1}/${k.lekcje.length}</small></button>
-    <a href="${next ? link(next) : `#/${k.slug}`}" data-ukoncz aria-label="${next ? 'Następna lekcja' : 'Zakończ kurs'}">${next ? '→' : '✓'}</a>
+    ${prev ? `<a href="${link(prev)}" aria-label="${t('Poprzednia lekcja', 'Previous lesson')}">←</a>` : '<span class="nic" aria-hidden="true">←</span>'}
+    <button class="spisbtn" id="spisBtn" aria-controls="spis" aria-expanded="false">${t('Spis treści', 'Contents')}<small>${l.nr + 1}/${k.lekcje.length}</small></button>
+    <a href="${next ? link(next) : `#/${k.slug}`}" data-ukoncz aria-label="${next ? t('Następna lekcja', 'Next lesson') : t('Zakończ kurs', 'Finish the course')}">${next ? '→' : '✓'}</a>
   </div>`;
 
   // Linki zewnętrzne w nowej karcie, żeby nie gubić miejsca w kursie
@@ -158,7 +158,7 @@ function odswiezZnaki(k, l) {
   $$('.spis a[data-id]', app).forEach(a => {
     const ok = done.has(a.dataset.id);
     $('.znak', a).classList.toggle('ok', ok);
-    $('.sr', a).textContent = ok ? ' (ukończona)' : '';
+    $('.sr', a).textContent = ok ? t(' (ukończona)', ' (completed)') : '';
   });
   $$('.spis .ile[data-rozdz]', app).forEach(s => { const ch = k.chapters[+s.dataset.rozdz]; s.textContent = `${ch.lessons.filter(x => done.has(x.id)).length}/${ch.lessons.length}`; });
   const ile = $('#spisIle', app);

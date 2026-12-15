@@ -50,7 +50,7 @@ function zrodloDostepu(rek, slug, h) {
   return h.abonamentDaje(rek.abonament, slug) ? 'abonament' : null;
 }
 
-// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje}
+// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje, skrot}
 export async function obsluzAdmin(req, env, s, M, h) {
   if (!s.startsWith('/api/admin/')) return null;
   const ja = await h.zalogowany(env, req);
@@ -69,24 +69,21 @@ export async function obsluzAdmin(req, env, s, M, h) {
     for (const k of U.keys) {
       const e = k.name.slice(2), u = ja2(e);
       let rek;
-      if (k.metadata && k.metadata.v === 2) rek = zeSkrotu(k.metadata, reczne[e] || {});
+      if (k.metadata && k.metadata.v === 3) rek = zeSkrotu(k.metadata, reczne[e] || {});
       else if (odczytow < LIMIT_ODCZYTOW) { odczytow++; rek = await h.wczytaj(env, e); }
       else { bezDanych++; continue; }
-      const m = k.metadata && k.metadata.v === 2 ? k.metadata : null;
-      const zakupy = m ? null : Object.entries(rek.zakupy || {}).filter(([id]) => !/^cs_test_/.test(id)).map(([, x]) => x);
+      // Starszy rekord: ten sam skrót co przy zapisie (skrot w index.js), żeby zwroty i testy liczyły się tak samo
+      const m = k.metadata && k.metadata.v === 3 ? k.metadata : h.skrot(rek);
       u.rek = rek;
-      u.zakupow = m ? m.z : zakupy.length;
-      u.testowych = m ? m.t || 0 : Object.keys(rek.zakupy || {}).filter(id => /^cs_test_/.test(id)).length;
-      u.wydano = m ? m.s : zakupy.reduce((a, z) => a + (z.kwota || 0), 0);
-      const pierwszy = m ? m.p : (zakupy.length ? Math.min(...zakupy.map(z => z.kiedy || 0)) : null);
-      u.utworzone = u.utworzone || (rek.konto && rek.konto.utworzone) || pierwszy || null;
+      u.zakupow = m.z; u.testowych = m.t; u.kody = m.r; u.wydano = m.s;
+      u.utworzone = u.utworzone || (rek.konto && rek.konto.utworzone) || m.p || null;
       u.ostatnio = u.ostatnio || (rek.konto && rek.konto.ostatnio) || null;
     }
     const lista = Object.values(konta).map(u => {
       const rek = u.rek || { ...zeSkrotu({ w: -1 }, reczne[u.email] || {}) }, dostep = {};
       for (const sl of kursy) { const z = zrodloDostepu(rek, sl, h); if (z && z !== 'bezpłatny') dostep[sl] = z; }
       return { email: u.email, utworzone: u.utworzone || null, ostatnio: u.ostatnio || null, dostep, postep: zPostepem[u.email] || [],
-        zakupow: u.zakupow || 0, wydano: u.wydano || 0, testowych: u.testowych || 0 };
+        zakupow: u.zakupow || 0, wydano: u.wydano || 0, testowych: u.testowych || 0, kody: u.kody || [] };
     });
     const wszystkie = [...new Set([...kursy, ...Object.keys(PROGRAM)])];
     return h.json({ kursy: wszystkie.map(sl => ({ slug: sl, tytul: (PROGRAM[sl] && PROGRAM[sl].tytul) || sl, platny: h.platne().includes(sl) })),

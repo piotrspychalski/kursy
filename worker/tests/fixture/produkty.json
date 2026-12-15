@@ -15,6 +15,18 @@
    "01-01"
   ]
  },
+ "historiaCen": {
+  "kurs:test-platny": [{ "od": "2026-01-01T00:00:00+01:00", "cena": 9900 }],
+  "pakiet:wszystkie": [{ "od": "2026-01-01T00:00:00+01:00", "cena": 49900 }],
+  "pakiet:rok": [{ "od": "2026-01-01T00:00:00+01:00", "cena": 39900 }],
+  "pakiet:sciezka": [{ "od": "2026-01-01T00:00:00+01:00", "cena": 29900 }],
+  "abonament:miesiac": [{ "od": "2026-01-01T00:00:00+01:00", "cena": 4900 }],
+  "abonament:rok": [{ "od": "2026-01-01T00:00:00+01:00", "cena": 39900 }],
+  "abonament:sciezka": [{ "od": "2026-01-01T00:00:00+01:00", "cena": 2900 }],
+  "usluga:konsultacja": [{ "od": "2026-01-01T00:00:00+01:00", "cena": 39900 }],
+  "usluga:konsultacje-5": [{ "od": "2026-01-01T00:00:00+01:00", "cena": 149900 }],
+  "usluga:bez-liczby": [{ "od": "2026-01-01T00:00:00+01:00", "cena": 100 }]
+ },
  "produkty": {
   "test-platny": {
    "nazwa": "Kurs testowy",

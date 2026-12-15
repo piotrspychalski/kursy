@@ -9,9 +9,10 @@ const POSTEP_SERWER = (() => {
   const konto = () => typeof KONTO !== 'undefined' && KONTO.stan() && KONTO.stan().sesja ? KONTO : null;
   // Kurs otwarty (EBM 001, AI 001): certyfikat tylko przy płatnym dostępie (Regulamin § 8 ust. 2, worker platnyDostep)
   const otwarty = slug => !(KATALOG.kursy.find(x => x.slug === slug) || {}).dostep;
-  const CERT_OTWARTY = 'Certyfikat za ten kurs jest w każdym płatnym dostępie: w kursie płatnym, Ścieżce EBM, Abonamencie i Pakiecie rocznym.';
-  const BLEDY = { kurs_nieukonczony: 'Serwer nie ma jeszcze wszystkich ukończonych lekcji. Odśwież stronę za chwilę.',
-    zle_imie: 'Wpisz imię i nazwisko (litery, spacje, łącznik).', certyfikat_platny: 'Certyfikat jest dostępny przy płatnym dostępie.' };
+  const certOtwarty = () => t('Certyfikat za ten kurs jest w każdym płatnym dostępie: w kursie płatnym, Ścieżce EBM, Abonamencie i Pakiecie rocznym.',
+    'A certificate for this course comes with any paid access: a paid course, the EBM Path, the Subscription or the Annual Pass.');
+  const BLEDY = () => ({ kurs_nieukonczony: t('Serwer nie ma jeszcze wszystkich ukończonych lekcji. Odśwież stronę za chwilę.', 'The server does not have all your completed lessons yet. Refresh the page in a moment.'),
+    zle_imie: t('Wpisz imię i nazwisko (litery, spacje, łącznik).', 'Enter your first and last name (letters, spaces, hyphen).'), certyfikat_platny: t('Certyfikat jest dostępny przy płatnym dostępie.', 'The certificate is available with paid access.') });
 
   // Kolejka zdarzeń do wysłania: kurs → {ukonczone}; wysyłka po chwili ciszy, ponowienie przy błędzie sieci
   const kolejka = {};
@@ -91,13 +92,13 @@ const POSTEP_SERWER = (() => {
     box.className = 'c-cert';
     const tytul = id => (k.lekcje.find(l => l.id === id) || { title: id }).title;
     if (d.certyfikat) {
-      box.innerHTML = `<h2>Certyfikat ukończenia</h2><p>Kurs ukończony. Certyfikat nr <b class="c-nr">${esc(d.certyfikat)}</b>${d.imie ? ` dla: ${esc(d.imie)}` : ''}.</p>
-        <p><a class="btn" href="${adresCert(d.certyfikat)}">Zobacz i pobierz PDF</a></p>`;
+      box.innerHTML = `<h2>${t('Certyfikat ukończenia', 'Certificate of completion')}</h2><p>${t('Kurs ukończony. Certyfikat nr', 'Course completed. Certificate no.')} <b class="c-nr">${esc(d.certyfikat)}</b>${d.imie ? ` ${t('dla', 'for')}: ${esc(d.imie)}` : ''}.</p>
+        <p><a class="btn" href="${adresCert(d.certyfikat)}">${t('Zobacz i pobierz PDF', 'View and download PDF')}</a></p>`;
     } else if (!d.uprawniony) {
-      box.innerHTML = `<h2>Certyfikat ukończenia</h2><p>Postęp zapisuje się na Twoim koncie (ukończone ${d.ukonczonych}/${d.lekcji}). ${CERT_OTWARTY}</p>`;
+      box.innerHTML = `<h2>${t('Certyfikat ukończenia', 'Certificate of completion')}</h2><p>${t(`Postęp zapisuje się na Twoim koncie (ukończone ${d.ukonczonych}/${d.lekcji}).`, `Your progress is saved to your account (completed ${d.ukonczonych}/${d.lekcji}).`)} ${certOtwarty()}</p>`;
     } else if (d.ukonczony) {
-      box.innerHTML = `<h2>Certyfikat ukończenia</h2><p>Gratulacje, kurs ukończony. Wpisz imię i nazwisko tak, jak mają być na certyfikacie. Sprawdź pisownię: później zmiana jest możliwa tylko przez info@houseofebm.com.</p>
-        <form class="k-wiersz c-form"><input name="imie" autocomplete="name" required minlength="3" maxlength="80" placeholder="Imię i nazwisko" value="${esc(d.imie || '')}" aria-label="Imię i nazwisko na certyfikacie"><button class="btn" type="submit">Wystaw certyfikat</button></form>
+      box.innerHTML = `<h2>${t('Certyfikat ukończenia', 'Certificate of completion')}</h2><p>${t('Gratulacje, kurs ukończony. Wpisz imię i nazwisko tak, jak mają być na certyfikacie. Sprawdź pisownię: później zmiana jest możliwa tylko przez info@houseofebm.com.', 'Congratulations, you have completed the course. Enter your name exactly as it should appear on the certificate. Check the spelling: later changes are only possible via info@houseofebm.com.')}</p>
+        <form class="k-wiersz c-form"><input name="imie" autocomplete="name" required minlength="3" maxlength="80" placeholder="${t('Imię i nazwisko', 'First and last name')}" value="${esc(d.imie || '')}" aria-label="${t('Imię i nazwisko na certyfikacie', 'Name on the certificate')}"><button class="btn" type="submit">${t('Wystaw certyfikat', 'Issue certificate')}</button></form>
         <p class="k-info" role="status" hidden></p>`;
       const f = $('form', box), info = $('.k-info', box);
       f.addEventListener('submit', async e => {
@@ -106,16 +107,20 @@ const POSTEP_SERWER = (() => {
         const { status, d: r } = await KONTO.api('POST', `/api/certyfikat/${k.slug}`, { imie: f.imie.value });
         b.disabled = false;
         if (status === 200) { location.href = adresCert(r.nr); return; }
-        info.hidden = false; info.textContent = BLEDY[r && r.blad] || 'Nie udało się wystawić certyfikatu. Spróbuj ponownie albo napisz na info@houseofebm.com.';
+        info.hidden = false; info.textContent = BLEDY()[r && r.blad] || t('Nie udało się wystawić certyfikatu. Spróbuj ponownie albo napisz na info@houseofebm.com.', 'Could not issue the certificate. Try again or write to info@houseofebm.com.');
       });
     } else {
       const q = d.quizyDoZaliczenia || [], blok = d.zablokowane || [], linki = ids => ids.map(id => `<a href="#/${k.slug}/${esc(id)}">${esc(tytul(id))}</a>`).join(', ');
       // Ukończone w tej przeglądarce, ale nie na koncie (przed zalogowaniem albo za krótko w lekcji)
       const lok = Postep.wczytaj(k.slug).done.filter(id => !(d.done || []).includes(id) && !q.includes(id));
-      box.innerHTML = `<h2>Certyfikat ukończenia</h2><p>Certyfikat wystawisz po ukończeniu wszystkich lekcji${Object.keys(d.quiz || {}).length || q.length ? ` i zaliczeniu każdego quizu (co najmniej ${Math.round(d.prog * 100)}% poprawnych odpowiedzi, najwyżej ${d.limitProb || 3} próby na quiz)` : ''}. Na koncie: ukończone ${d.ukonczonych}/${d.lekcji}.</p>
-        ${q.filter(id => !blok.includes(id)).length ? `<p>Quizy do zaliczenia: ${linki(q.filter(id => !blok.includes(id)))}.</p>` : ''}
-        ${blok.length ? `<p>Quizy zablokowane po wykorzystaniu prób: ${linki(blok)}. Możesz poprosić o odblokowanie każdego z nich (3 nowe próby): napisz na info@houseofebm.com. Pierwsze odblokowanie przysługuje zawsze (<a href="../regulamin/#certyfikat">Regulamin, § 8</a>).</p>` : ''}
-        ${lok.length ? `<p>Ukończone w tej przeglądarce, ale jeszcze niepotwierdzone na koncie (${lok.length}): ${lok.length <= 12 ? linki(lok) : linki(lok.slice(0, 12)) + ' i inne'}. Lekcja liczy się do certyfikatu, gdy po zalogowaniu obejrzysz w niej film albo przeczytasz tekst; potwierdzenie przyjdzie samo.</p>` : ''}`;
+      const zQuizem = Object.keys(d.quiz || {}).length || q.length, proc = Math.round(d.prog * 100), prob = d.limitProb || 3;
+      box.innerHTML = `<h2>${t('Certyfikat ukończenia', 'Certificate of completion')}</h2><p>${t(`Certyfikat wystawisz po ukończeniu wszystkich lekcji${zQuizem ? ` i zaliczeniu każdego quizu (co najmniej ${proc}% poprawnych odpowiedzi, najwyżej ${prob} próby na quiz)` : ''}. Na koncie: ukończone ${d.ukonczonych}/${d.lekcji}.`,
+          `You can issue the certificate after completing all lessons${zQuizem ? ` and passing every quiz (at least ${proc}% correct answers, at most ${prob} attempts per quiz)` : ''}. On your account: completed ${d.ukonczonych}/${d.lekcji}.`)}</p>
+        ${q.filter(id => !blok.includes(id)).length ? `<p>${t('Quizy do zaliczenia', 'Quizzes to pass')}: ${linki(q.filter(id => !blok.includes(id)))}.</p>` : ''}
+        ${blok.length ? `<p>${t(`Quizy zablokowane po wykorzystaniu prób: ${linki(blok)}. Możesz poprosić o odblokowanie każdego z nich (3 nowe próby): napisz na info@houseofebm.com. Pierwsze odblokowanie przysługuje zawsze (<a href="../regulamin/#certyfikat">Regulamin, § 8</a>).`,
+          `Quizzes locked after all attempts were used: ${linki(blok)}. You can ask to unlock each of them (3 new attempts): write to info@houseofebm.com. The first unlock is always granted (<a href="../terms/#certyfikat">Terms of Service, § 8</a>).`)}</p>` : ''}
+        ${lok.length ? `<p>${t(`Ukończone w tej przeglądarce, ale jeszcze niepotwierdzone na koncie (${lok.length}): ${lok.length <= 12 ? linki(lok) : linki(lok.slice(0, 12)) + ' i inne'}. Lekcja liczy się do certyfikatu, gdy po zalogowaniu obejrzysz w niej film albo przeczytasz tekst; potwierdzenie przyjdzie samo.`,
+          `Completed in this browser but not yet confirmed on your account (${lok.length}): ${lok.length <= 12 ? linki(lok) : linki(lok.slice(0, 12)) + ' and others'}. A lesson counts towards the certificate once you watch its video or read its text while signed in; the confirmation will follow automatically.`)}</p>` : ''}`;
     }
     const cel = $('.start', app);
     cel ? cel.after(box) : app.firstElementChild.appendChild(box);
@@ -124,7 +129,7 @@ const POSTEP_SERWER = (() => {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return { polacz, kolejka, scal };
   // Bez logowania: zachęta do konta (certyfikat i postęp na każdym urządzeniu). Baner na stronie kursu można zamknąć
   // i nie wraca do końca sesji karty; w lekcji krótka uwaga pod „Lekcja ukończona”, widoczna po ukończeniu.
-  const ZACHETA = 'Chcesz certyfikat i postęp na każdym urządzeniu? Załóż bezpłatne konto.', ZAMKNIETY = 'hoebm-baner-konto';
+  const ZAMKNIETY = 'hoebm-baner-konto';
   const wylogowany = () => API && typeof KONTO !== 'undefined' && KONTO.otworz && !konto();
   function baner(k) {
     let zamk = null; try { zamk = sessionStorage.getItem(ZAMKNIETY); } catch (e) { /* tryb prywatny */ }
@@ -132,9 +137,9 @@ const POSTEP_SERWER = (() => {
     const b = document.createElement('aside');
     b.className = 'c-baner'; b.setAttribute('role', 'note');
     b.innerHTML = (otwarty(k.slug)
-      ? `<p><b>Załóż bezpłatne konto, a postęp zapisze się na każdym urządzeniu.</b> Bez konta zostaje tylko w tej przeglądarce. ${CERT_OTWARTY}</p>`
-      : `<p><b>${ZACHETA}</b> Bez konta postęp zostaje tylko w tej przeglądarce, a quizy i lekcje nie liczą się do certyfikatu.</p>`) + `
-      <p><button type="button" class="btn" data-konto>Załóż konto / Zaloguj się</button> <button type="button" class="link" data-zamknij>Nie teraz</button></p>`;
+      ? `<p>${t('<b>Załóż bezpłatne konto, a postęp zapisze się na każdym urządzeniu.</b> Bez konta zostaje tylko w tej przeglądarce.', '<b>Create a free account and your progress will be saved on every device.</b> Without an account it stays only in this browser.')} ${certOtwarty()}</p>`
+      : `<p>${t('<b>Chcesz certyfikat i postęp na każdym urządzeniu? Załóż bezpłatne konto.</b> Bez konta postęp zostaje tylko w tej przeglądarce, a quizy i lekcje nie liczą się do certyfikatu.', '<b>Want a certificate and your progress on every device? Create a free account.</b> Without an account your progress stays only in this browser, and quizzes and lessons do not count towards the certificate.')}</p>`) + `
+      <p><button type="button" class="btn" data-konto>${t('Załóż konto / Zaloguj się', 'Create account / Sign in')}</button> <button type="button" class="link" data-zamknij>${t('Nie teraz', 'Not now')}</button></p>`;
     $('[data-konto]', b).addEventListener('click', () => KONTO.otworz());
     $('[data-zamknij]', b).addEventListener('click', () => { try { sessionStorage.setItem(ZAMKNIETY, '1'); } catch (e) { /* tryb prywatny */ } b.remove(); });
     const cel = $('.start', app);
@@ -146,8 +151,10 @@ const POSTEP_SERWER = (() => {
     const p = document.createElement('p');
     p.className = 'c-uwaga';
     p.innerHTML = otwarty(k.slug)
-      ? `Postęp zapisuje się tylko w tej przeglądarce. <button type="button" class="link">Załóż bezpłatne konto albo zaloguj się</button>, żeby mieć go na każdym urządzeniu.`
-      : `Postęp zapisuje się tylko w tej przeglądarce i nie liczy się do certyfikatu. <button type="button" class="link">Załóż konto albo zaloguj się</button>`;
+      ? t('Postęp zapisuje się tylko w tej przeglądarce. <button type="button" class="link">Załóż bezpłatne konto albo zaloguj się</button>, żeby mieć go na każdym urządzeniu.',
+        'Your progress is saved only in this browser. <button type="button" class="link">Create a free account or sign in</button> to have it on every device.')
+      : t('Postęp zapisuje się tylko w tej przeglądarce i nie liczy się do certyfikatu. <button type="button" class="link">Załóż konto albo zaloguj się</button>',
+        'Your progress is saved only in this browser and does not count towards the certificate. <button type="button" class="link">Create an account or sign in</button>');
     $('button', p).addEventListener('click', () => KONTO.otworz());
     // Widoczna tylko razem z „Lekcja ukończona” (06-lekcja.js przełącza hidden przy zmianie postępu)
     const zgodnie = () => { p.hidden = u.hidden; };

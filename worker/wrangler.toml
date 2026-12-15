@@ -12,10 +12,10 @@ command = "node tools/tresc.cjs"
 SITE = "https://houseofebm.com,https://www.houseofebm.com"
 MAIL_OD = "House of EBM <kursy@houseofebm.com>"
 # Załączniki e-maila potwierdzenia zakupu (PDF z houseofebm.com/umowa/, generuje tools/pdf_umowy.sh)
-REGULAMIN_WERSJA = "2026-12-15"
+REGULAMIN_WERSJA = "2026-12-16"
 # Sprzedaż na houseofebm.com: "wlaczona" dopiero po akceptacji prawnika i zdjęciu banera PROJEKT (i przy kluczu sk_live)
 SPRZEDAZ = "wlaczona"
-REGULAMIN_PDF = "https://houseofebm.com/umowa/regulamin-2026-12-15.pdf"
+REGULAMIN_PDF = "https://houseofebm.com/umowa/regulamin-2026-12-16.pdf"
 FORMULARZ_PDF = "https://houseofebm.com/umowa/formularz-odstapienia.pdf"
 # Po angielsku (zakup ze strony wersji EN): tłumaczenia od PRAWNE; wiążą polskie powyżej, dołączane razem z nimi
 TERMS_PDF = "https://houseofebm.com/umowa/terms-2026-12-16.pdf"
