@@ -65,7 +65,8 @@
 :root { --paper: #F2F0F1; --sheet: #FAF9F9; --ink: #1B5996; --ink-2: #38305F; --muted: #6E6787; --hair: #D9C0CF; --pink: #A0457A; --top: 64px;
   --display: "Montserrat", "Helvetica Neue", Arial, sans-serif; --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-padding-top: calc(var(--top) + 12px); }
+html { scroll-padding-top: calc(var(--top) + 12px); }
+html.plynnie { scroll-behavior: smooth; }   /* klasa dopiero po wczytaniu: wejście z linku /#granty od razu pokazuje sekcję */
 body { margin: 0; background: var(--paper); color: var(--ink-2); font: 400 16px/1.6 var(--sans); }
 a { color: var(--ink); }
 :focus-visible { outline: 2px solid #C2185B; outline-offset: 2px; }
@@ -403,6 +404,7 @@ footer span.v { font-family: var(--mono); }
   menu.addEventListener('click', function (e) { if (e.target.closest('a')) ustaw(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') ustaw(false); });
 })();
+addEventListener('load', function () { setTimeout(function () { document.documentElement.classList.add('plynnie'); }, 300); });
 // PL/EN jest we wspólnym pasku (pasek.js, on też zapamiętuje wybór): obie wersje są w tej stronie, więc wystarczy zmienić lang
 document.addEventListener('pasek:jezyk', function (e) { e.preventDefault(); document.documentElement.lang = e.detail; });
 </script>
