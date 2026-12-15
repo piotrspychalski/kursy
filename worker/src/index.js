@@ -29,13 +29,15 @@
 // Dane w KV (DOSTEP): k:<email> = konto (metadane u/o: założone, ostatnie logowanie); g:<email> = dostęp nadany w /admin/
 // {kursy:{slug:{od,do,przez}}, zmiany}; u:<email> = {kursy:{slug:{od,zrodlo}}, wszystkie, abonament:{id,status,do,produkt,kursy}, klient,
 //                     konsultacje:{kupione, wykorzystane, zakupy:[{zrodlo,ile,kiedy}], wizyty:[{kiedy,opis}]}}
+//                     rabatAbonament:{kod, kiedy} = rabat na abonament już wykorzystany (raz na konto) · ab:<email> = otwarta kasa z tym rabatem
+//                     op:<id subskrypcji> = {<id faktury>: {kiedy, kwota, zwrot?, zwrocona?}} = pobrane opłaty abonamentu (zostają po anulowaniu)
 //                     sub:<id subskrypcji> = email · lim:<email> = licznik wysłanych linków
 //                     plik:<slug>/img|pliki/<nazwa> = obrazek/załącznik płatnej lekcji (tools/wyslij_pliki.sh)
 import TRESC, { PRODUKTY } from './tresc.gen.js'; // cennik i płatna treść: tools/tresc.cjs
 import { obsluzCertyfikaty, usunDaneKursanta } from './certyfikaty.js'; // zapis postępu i certyfikaty: /api/postep/*, /api/certyfikat/*
 import { obsluzAdmin, admini } from './admin.js';
 import { obsluzRecenzje, usunRecenzje } from './recenzje.js'; // recenzje kursów: /api/recenzje/*, /api/admin/recenzje
-import { obsluzRabaty, rabatWKasie, odnotujRabat, sprawdzKod } from './rabaty.js'; // kody rabatowe: /api/rabat, /api/admin/rabaty* // panel właściciela: /api/admin/* (lista kont, postęp, ręczny dostęp, ruch z GoatCountera)
+import { obsluzRabaty, rabatWKasie, odnotujRabat, sprawdzKod, ZASADY_KODU_ABONAMENTU } from './rabaty.js'; // kody rabatowe: /api/rabat, /api/admin/rabaty* // panel właściciela: /api/admin/* (lista kont, postęp, ręczny dostęp, ruch z GoatCountera)
 
 const DZIEN = 86400;
 const SESJA_S = 60 * DZIEN, LINK_S = 20 * 60, LINKOW_NA_GODZ = 5;
@@ -197,6 +199,23 @@ export async function sprawdzPodpisStripe(sekret, cialo, naglowek, tol = 300) {
   return v1.some(s => rowne(s, oczek));
 }
 
+// Rabat na abonament: raz na konto, dowolnym kodem (także kodem innego partnera), tylko po zalogowaniu i bez trwającego abonamentu.
+// Zwrot albo anulowanie nie przywraca rabatu.
+async function wymagajRabatuAbonamentu(env, email) {
+  if (!email) throw new Blad(401, 'kod_abonament_logowanie');
+  const rek = await wczytaj(env, email);
+  if (rek.rabatAbonament || Object.values(rek.zakupy).some(z => z.rabat && z.abonament)) throw new Blad(409, 'kod_abonament_uzyty');
+  if (abonamentAktywny(rek.abonament)) throw new Blad(409, 'abonament_trwa');
+}
+// Najwyżej jedna otwarta kasa z rabatem na abonament: poprzednią zamykamy, żeby nie dało się opłacić dwóch (ab:<email> = id sesji, 25 h)
+async function zamknijKaseAbonamentu(env, email) {
+  const id = await env.DOSTEP.get('ab:' + email);
+  if (!id) return;
+  const ses = await stripe(env, 'GET', 'checkout/sessions/' + id);
+  if (ses.status === 'complete') throw new Blad(409, 'kod_abonament_uzyty'); // zapłacona, webhook jeszcze nie dotarł
+  if (ses.status === 'open') await stripe(env, 'POST', `checkout/sessions/${id}/expire`);
+}
+
 // Przyznanie dostępu po zakończonej płatności (z webhooka albo po powrocie z Checkout; idempotentne)
 async function przyznaj(env, sesja) {
   const email = normEmail(sesja.customer_details && sesja.customer_details.email || sesja.customer_email);
@@ -222,6 +241,9 @@ async function przyznaj(env, sesja) {
     const sub = typeof sesja.subscription === 'object' ? sesja.subscription : await stripe(env, 'GET', 'subscriptions/' + subId);
     rek.abonament = { id: subId, status: sub.status, do: koniecOkresu(sub), produkt: p.id, kursy: p.kursy || null };
     await env.DOSTEP.put('sub:' + subId, email);
+    // Pierwsza opłata (kolejne zapisuje invoice.paid, zdarzenieFaktury)
+    const fv = sesja.invoice && (sesja.invoice.id || sesja.invoice);
+    await zapiszOplate(env, subId, fv || sesja.id, sesja.amount_total ?? p.cena, od);
   }
   // Konsultacje (kupione jako usługa albo dodane w pakiecie): prawo do n godzin, zużycie odnotowuje właściciel (tools/konsultacje.cjs)
   if (p.konsultacje > 0) {
@@ -232,8 +254,14 @@ async function przyznaj(env, sesja) {
   const md = sesja.metadata || {};
   rek.zakupy[sesja.id] = { produkt: p.id, nazwa: p.nazwa, kwota: sesja.amount_total ?? p.cena, waluta: sesja.currency || p.waluta, kiedy: od,
     do: p.rodzaj === 'pakiet' && !(p.kursy && !p.dni) ? rek.wszystkie.do : null, abonament: p.rodzaj === 'abonament' ? p.interwal : null,
-    zgoda14: md.zgoda_14dni || null, konsultacje: p.konsultacje || 0, zgodaUsluga: md.zgoda_usluga || null, regulamin: md.regulamin || null, rabat: md.rabat || null };
+    zgoda14: md.zgoda_14dni || null, konsultacje: p.konsultacje || 0, zgodaUsluga: md.zgoda_usluga || null, regulamin: md.regulamin || null, rabat: md.rabat || null, ...(p.rodzaj === 'abonament' && rek.abonament ? { subskrypcja: rek.abonament.id } : {}), ...(md.rabat_warunki ? { rabatWarunki: md.rabat_warunki } : {}) };
   if (md.rabat) await odnotujRabat(env, md.rabat);
+  if (md.rabat && p.rodzaj === 'abonament') {
+    rek.rabatAbonament = { kod: md.rabat, kiedy: od };
+    // E-mail w Stripe może być inny niż konto, które otworzyło kasę (zmiana w Portalu): rabat zużywa też to konto
+    const konto = normEmail(md.konto);
+    if (konto && konto !== email) { const r2 = await wczytaj(env, konto); r2.rabatAbonament = rek.rabatAbonament; await zapisz(env, konto, r2); }
+  }
   if (md.regulamin && (!rek.regulamin || rek.regulamin.wersja !== md.regulamin)) rek.regulamin = { wersja: md.regulamin, data: new Date(od * 1000).toISOString(), zrodlo: 'zakup' };
   // Konsultacja dołączona do pakietu treści to bezpłatny dodatek (nie część ceny), więc bez pola 14 dni dla usługi
   if (p.rodzaj !== 'usluga') rek.zakupy[sesja.id].gratis = !!p.konsultacje;
@@ -255,6 +283,7 @@ export function trescPotwierdzenia(env, z) {
     String(z.produkt || '').startsWith('usluga:') ? 'Potwierdzamy zawarcie umowy o świadczenie usługi:' : 'Potwierdzamy zawarcie umowy o dostarczanie treści cyfrowych:',
     `- produkt: ${z.nazwa}`,
     z.kwota === 0 && z.rabat ? `- cena: 0,00 zł (${(produkt(z.produkt) || {}).cena ? `cena regularna ${zlote(produkt(z.produkt).cena, z.waluta)}, ` : ''}kod rabatowy ${z.rabat}, bez płatności)` : `- cena: ${kwota} (zapłacono)`,
+    ...(z.rabatWarunki ? [`- kod rabatowy ${z.rabat}: ${z.rabatWarunki}`, `- zasady kodu: ${ZASADY_KODU_ABONAMENTU.pl}`] : []),
     `- data zawarcia umowy: ${data(z.kiedy)}`,
     String(z.produkt || '').startsWith('usluga:') ? null : z.abonament ? `- abonament odnawiany automatycznie co ${OKRES_TXT[z.abonament] || z.abonament}; anulujesz go w każdej chwili w Koncie („Zarządzaj abonamentem”), ze skutkiem na koniec opłaconego okresu`
       : z.do ? `- dostęp do: ${new Date(z.do * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' })}` : '- dostęp: bez ograniczenia czasu',
@@ -350,13 +379,41 @@ export function trescFaktury(env, typ, inv, nazwa) {
     'Jeśli płatność się nie uda w ciągu 14 dni, abonament wygaśnie, a z nim dostęp do kursów objętych abonamentem (kursy kupione osobno, certyfikaty i postęp zostają).',
     ...stopka].filter(x => x !== '').join('\n') };
 }
+// Pobrane opłaty abonamentu. Osobny klucz, nie rekord konta: przy odnowieniu invoice.paid i customer.subscription.updated
+// przychodzą razem, a KV nie ma transakcji, więc licznik w u: mógłby zginąć. Id faktury = powtórzone zdarzenie nie liczy się dwa razy.
+async function zapiszOplate(env, subId, faktura, kwota, kiedy) {
+  const o = await env.DOSTEP.get('op:' + subId, 'json') || {};
+  if (o[faktura]) return;
+  o[faktura] = { kiedy, kwota };
+  await env.DOSTEP.put('op:' + subId, JSON.stringify(o));
+}
+// Zwrot opłaty abonamentu: zwrot = zwrócona kwota (także część), zwrocona: true tylko przy zwrocie całości. Nie odbiera dostępu.
+async function odnotujZwrotOplaty(env, ch) {
+  // Nowsze wersje API Stripe nie podają faktury w zdarzeniu: pytamy o płatność w naszej wersji API
+  const faktura = ch.invoice !== undefined ? ch.invoice : (await stripe(env, 'GET', 'charges/' + ch.id)).invoice;
+  const fv = faktura && (faktura.id || faktura);
+  if (!fv) return; // zakup jednorazowy
+  const s = (await stripe(env, 'GET', 'invoices/' + fv)).subscription, subId = s && (s.id || s);
+  const o = subId && await env.DOSTEP.get('op:' + subId, 'json');
+  if (!o || !o[fv]) return;
+  o[fv] = { ...o[fv], zwrot: ch.amount_refunded, ...(ch.amount_refunded >= ch.amount ? { zwrocona: true } : {}) };
+  await env.DOSTEP.put('op:' + subId, JSON.stringify(o));
+}
+// Abonamenty konta, w których pierwszą opłatę obniżył kod: [{od, kod, subskrypcja, oplaty: [{kiedy, kwota, zwrot?, zwrocona?}]}], też anulowane.
+// Dla zasady certyfikatu (8 tygodni od zakupu i druga opłata, decyzja Piotra 15.12); samą blokadę robi certyfikaty.js.
+export async function abonamentyZKodem(env, rek) {
+  return Promise.all(Object.values(rek.zakupy || {}).filter(z => z.abonament && z.rabat).map(async z => ({ od: z.kiedy, kod: z.rabat, subskrypcja: z.subskrypcja || null,
+    oplaty: z.subskrypcja ? Object.values(await env.DOSTEP.get('op:' + z.subskrypcja, 'json') || {}).sort((a, b) => a.kiedy - b.kiedy) : [] })));
+}
 async function zdarzenieFaktury(env, typ, inv) {
-  const subId = typeof inv.subscription === 'string' ? inv.subscription : inv.subscription && inv.subscription.id;
+  // Nowsze wersje API Stripe (od 2025-03-31) podają subskrypcję w parent.subscription_details
+  const sub = inv.subscription || (inv.parent && inv.parent.subscription_details || {}).subscription, subId = typeof sub === 'string' ? sub : sub && sub.id;
   if (!subId) return;
   // Pierwszą opłatę potwierdza e-mail o zawarciu umowy (przyznaj); tu tylko kolejne pobrania i nieudane próby
   if (typ === 'oplacona' && inv.billing_reason !== 'subscription_cycle') return;
   const email = await env.DOSTEP.get('sub:' + subId);
   if (!email) return;
+  if (typ === 'oplacona') await zapiszOplate(env, subId, inv.id, inv.amount_paid, (inv.status_transitions && inv.status_transitions.paid_at) || teraz());
   const znacznik = `fv:${inv.id}:${typ}`;
   if (await env.DOSTEP.get(znacznik)) return; // Stripe może powtórzyć zdarzenie
   const rek = await wczytaj(env, email);
@@ -539,7 +596,7 @@ async function obsluz(req, env) {
     } else if (/^customer\.subscription\.(created|updated|deleted|paused|resumed)$/.test(ev.type)) await zmianaAbonamentu(env, o);
     else if (ev.type === 'invoice.paid') await zdarzenieFaktury(env, 'oplacona', o);
     else if (ev.type === 'invoice.payment_failed') await zdarzenieFaktury(env, 'nieudana', o);
-    else if (ev.type === 'charge.refunded') await zwrotPlatnosci(env, o);
+    else if (ev.type === 'charge.refunded') { await zwrotPlatnosci(env, o); await odnotujZwrotOplaty(env, o); }
     return json({ ok: true });
   }
 
@@ -648,9 +705,11 @@ async function obsluz(req, env) {
     };
     // Kod rabatowy (zakładany w /admin/): kupon Stripe na tę sesję; bez kodu pełna cena
     if (b.kod) await rabatWKasie(env, b.kod, p, dane, Blad);
+    if (b.kod && abon) { await wymagajRabatuAbonamentu(env, email); await zamknijKaseAbonamentu(env, email); }
     // Klient z wcześniejszego zakupu: ta sama karta i dane, jeden portal
     if (email) { const rek = await wczytaj(env, email); if (rek.klient) { delete dane.customer_email; delete dane.customer_creation; dane.customer = rek.klient; dane.customer_update = { name: 'auto', address: 'auto' }; } }
     const ses = await stripe(env, 'POST', 'checkout/sessions', dane);
+    if (b.kod && abon) await env.DOSTEP.put('ab:' + email, ses.id, { expirationTtl: 25 * 3600 });
     return json({ url: ses.url });
   }
   if (s === '/api/kupiono' && M === 'POST') {
@@ -710,9 +769,10 @@ async function obsluz(req, env) {
     const rek = await wczytaj(env, email), a = rek.abonament;
     if (a && a.id && !['canceled', 'incomplete_expired'].includes(a.status)) await stripe(env, 'DELETE', 'subscriptions/' + a.id);
     if (a && a.id) await env.DOSTEP.delete('sub:' + a.id);
+    for (const id of new Set([a && a.id, ...Object.values(rek.zakupy).map(z => z.subskrypcja)])) if (id) await env.DOSTEP.delete('op:' + id);
     await usunDaneKursanta(env, email, rek); // postęp nauki; wydane certyfikaty zostają (Polityka 3.4)
     await usunRecenzje(env, email);
-    for (const k of ['u:', 'k:', 'g:']) await env.DOSTEP.delete(k + email);
+    for (const k of ['u:', 'k:', 'g:', 'ab:']) await env.DOSTEP.delete(k + email);
     await uniewaznijSesje(env, email);
     return json({ ok: true });
   }
@@ -723,7 +783,7 @@ async function obsluz(req, env) {
     if (!maDostep(await wczytaj(env, email), mt[1])) throw new Blad(403, 'brak_dostepu');
     return json(await trescKursu(env, mt[1], url.origin));
   }
-  const rab = await obsluzRabaty(req, env, s, M, { Blad, json, cialo, zalogowany, produkt, stripe, limitIP, admini, historiaCen: id => (PRODUKTY.historiaCen || {})[id] || null });
+  const rab = await obsluzRabaty(req, env, s, M, { Blad, json, cialo, zalogowany, produkt, stripe, limitIP, wymagajRabatuAbonamentu, admini, historiaCen: id => (PRODUKTY.historiaCen || {})[id] || null });
   if (rab) return rab;
   // przed admin.js, który kończy każde inne /api/admin/* błędem 404
   const rec = await obsluzRecenzje(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, limitIP, admini,
