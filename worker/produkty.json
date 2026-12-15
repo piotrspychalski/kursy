@@ -32,6 +32,17 @@
    "02-01"
   ]
  },
+ "_opisHistoriiCen": "Ceny regularne w czasie, id produktu → [{od, cena}]; pierwszy wpis = początek sprzedaży. Przy każdej zmianie ceny i każdym nowym produkcie dopisz wpis (starych nie usuwaj): stąd Worker liczy najniższą cenę z 30 dni przed obniżką. Pilnuje tego test.",
+ "historiaCen": {
+  "kurs:ebm-101": [{ "od": "2026-12-14T12:10:00+01:00", "cena": 9900 }],
+  "kurs:ebm-201": [{ "od": "2026-12-14T12:10:00+01:00", "cena": 9900 }],
+  "kurs:ebm-302": [{ "od": "2026-12-14T12:10:00+01:00", "cena": 24900 }],
+  "pakiet:sciezka": [{ "od": "2026-12-14T12:10:00+01:00", "cena": 29900 }],
+  "pakiet:rok": [{ "od": "2026-12-14T12:10:00+01:00", "cena": 49900 }],
+  "abonament:wszystko": [{ "od": "2026-12-14T12:10:00+01:00", "cena": 3900 }],
+  "usluga:konsultacja": [{ "od": "2026-12-14T12:10:00+01:00", "cena": 39900 }],
+  "usluga:konsultacje-5": [{ "od": "2026-12-14T12:10:00+01:00", "cena": 149900 }]
+ },
  "produkty": {
   "ebm-101": {
    "nazwa": "EBM 101 – Teoria",
