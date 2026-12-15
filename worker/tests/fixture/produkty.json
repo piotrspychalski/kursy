@@ -30,6 +30,7 @@
  "produkty": {
   "test-platny": {
    "nazwa": "Kurs testowy",
+   "nazwa_en": "Test course",
    "cena": 9900,
    "waluta": "pln"
   }

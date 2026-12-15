@@ -44,6 +44,11 @@ const KONTO = (() => {
   // Wersja Regulaminu z Workera (zapisywana przy logowaniu i zakupie); domyślna, gdy cennik się nie wczytał
   const regulamin = async () => ((await pobierzCennik()) || {}).regulamin || '2026-12-13';
   const poleRegulaminu = () => `<label class="k-zgoda"><input type="checkbox" name="regulamin"><span>Akceptuję <a href="../regulamin/" target="_blank" rel="noopener">Regulamin</a> House of EBM.</span></label>`;
+  // Zgody przed kasą dla treści cyfrowych (kurs, pakiet, abonament). Na stronie angielskiej wersji kursu teksty od PRAWNE
+  // (zgody-en.md, 16.12); link do angielskiego tłumaczenia /terms/ (wiąże wersja polska).
+  const zgodyZakupu = () => jezykStrony() === 'en'
+    ? `<p class="k-meta">You get access immediately after payment. That is why this purchase requires ticking the box below: once access has started, you can no longer withdraw from the contract (Article 38(1)(13) of the Polish Consumer Rights Act).</p><label class="k-zgoda"><input type="checkbox" name="zgoda14"><span>I request that the supply of digital content begin before the end of the 14-day withdrawal period, and I acknowledge that I lose my right of withdrawal once access has started.</span></label><label class="k-zgoda"><input type="checkbox" name="regulamin"><span>I accept the <a href="../terms/" target="_blank" rel="noopener">Terms of Service</a> (the Polish version is binding).</span></label>`
+    : `<p class="k-meta">Dostęp dostajesz od razu po zapłacie. Dlatego zakup wymaga zaznaczenia poniższego pola: po rozpoczęciu dostępu nie możesz odstąpić od umowy (art. 38 ust. 1 pkt 13 ustawy o prawach konsumenta).</p><label class="k-zgoda"><input type="checkbox" name="zgoda14"><span>Żądam rozpoczęcia dostarczania treści cyfrowych przed upływem 14 dni na odstąpienie od umowy i przyjmuję do wiadomości, że z chwilą rozpoczęcia dostępu tracę prawo odstąpienia od umowy.</span></label>${poleRegulaminu()}`;
   const brakPola = pole => { pole.closest('.k-zgoda').classList.add('brak'); pole.focus(); };
   const pobierzCennik = () => cennik || (cennik = API ? api('GET', '/api/produkty').then(r => r.status === 200 ? r.d : null) : Promise.resolve(null));
 
@@ -62,11 +67,14 @@ const KONTO = (() => {
 
   // zgoda: pole o 14 dniach dla treści cyfrowych (wymagane; null dla samej usługi); zgodaUsl: dobrowolne pole dla konsultacji;
   // reg: wymagane „Akceptuję Regulamin”
+  // Język kursu na otwartej stronie (#/ebm-201-en → 'en'): kasa Stripe i nazwy produktów w tym języku
+  const jezykStrony = () => { const sl = (location.hash.match(/^#\/([\w-]+)/) || [])[1]; return ((KATALOG.kursy || []).find(k => k.slug === sl) || {}).lang || 'pl'; };
+  const nazwaProduktu = x => (jezykStrony() === 'en' && x.nazwa_en) || x.nazwa;
   async function kup(produkt, przycisk, zgoda, zgodaUsl, reg, kod) {
     if (zgoda && !zgoda.checked) return brakPola(zgoda);
     if (reg && !reg.checked) return brakPola(reg);
     if (przycisk) { przycisk.disabled = true; przycisk.dataset.tekst = przycisk.innerHTML; przycisk.textContent = 'Przechodzę do płatności…'; }
-    const { status, d } = await api('POST', '/api/kup', { produkt, regulamin: await regulamin(), ...(zgoda ? { zgoda14: true } : {}), ...(zgodaUsl && zgodaUsl.checked ? { zgodaUsluga: true } : {}), ...(kod ? { kod } : {}), ...wroc() });
+    const { status, d } = await api('POST', '/api/kup', { produkt, regulamin: await regulamin(), ...(jezykStrony() === 'en' ? { jezyk: 'en' } : {}), ...(zgoda ? { zgoda14: true } : {}), ...(zgodaUsl && zgodaUsl.checked ? { zgodaUsluga: true } : {}), ...(kod ? { kod } : {}), ...wroc() });
     if (status === 200 && d.url) { location.href = d.url; return; }
     // Kod −100% na kurs albo pakiet: Worker od razu nadaje dostęp, bez kasy Stripe
     if (status === 200 && d.przyznano) { const { ok, przyznano, ...konto } = d; zapisz({ ...stan, ...konto }); pasek('Kod przyjęty: dostęp jest odblokowany. Potwierdzenie przyjdzie e-mailem.'); trasa(); return; }
@@ -75,7 +83,8 @@ const KONTO = (() => {
   }
 
   // Wybór opcji zakupu (kafelki, aria-pressed) i jeden przycisk „Przejdź do płatności”, aktywny po zaznaczeniu wymaganych pól
-  const dalej = podp => `<details class="k-kod"><summary>Mam kod rabatowy</summary><p class="k-kod-pole"><input type="text" name="kod" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" aria-label="Kod rabatowy" placeholder="Kod"><button type="button" class="btn ghost" data-kod>Zastosuj</button></p><p class="k-meta k-kod-info" role="status" hidden></p></details><p class="k-dalej"><button type="button" class="btn">Przejdź do płatności</button></p><p class="k-meta k-podpowiedz">${podp}</p>`;
+  const dalej = podp => { const en = jezykStrony() === 'en';
+    return `<details class="k-kod"><summary>${en ? 'I have a discount code' : 'Mam kod rabatowy'}</summary><p class="k-kod-pole"><input type="text" name="kod" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" aria-label="${en ? 'Discount code' : 'Kod rabatowy'}" placeholder="${en ? 'Code' : 'Kod'}"><button type="button" class="btn ghost" data-kod>${en ? 'Apply' : 'Zastosuj'}</button></p><p class="k-meta k-kod-info" role="status" hidden></p></details><p class="k-dalej"><button type="button" class="btn">${en ? 'Go to payment' : 'Przejdź do płatności'}</button></p><p class="k-meta k-podpowiedz">${podp}</p>`; };
   function wyborOpcji(el, wymagane, naDalej) {
     const opcje = $$('[data-kup]', el), b = $('.k-dalej button', el), podp = $('.k-podpowiedz', el);
     if (!opcje.length) { b.parentNode.hidden = podp.hidden = true; return; }
@@ -138,10 +147,10 @@ const KONTO = (() => {
       // Kolejność: wybór opcji (cennik), potem zgody, potem kod rabatowy i przycisk płatności
       el.innerHTML = `<div class="k-opcje">` +
         (kurs ? opcja(kurs, true, 'Kurs', zl(kurs.cena, kurs.waluta), 'jednorazowo · dostęp bez limitu czasu') : '') +
-        pakiety.map(pakiet => opcja(pakiet, false, esc(pakiet.nazwa), zl(pakiet.cena, pakiet.waluta), `jednorazowo · ${ile(pakiet)} ${pakiet.dni
+        pakiety.map(pakiet => opcja(pakiet, false, esc(nazwaProduktu(pakiet)), zl(pakiet.cena, pakiet.waluta), `jednorazowo · ${ile(pakiet)} ${pakiet.dni
           ? `na ${pakiet.dni >= 360 ? `${Math.round(pakiet.dni / 365) * 12} miesięcy` : `${pakiet.dni} dni`}, bez odnawiania` : 'bez limitu czasu'}${pakiet.konsultacje ? ` · w Pakiecie bezpłatnie dodajemy ${pakiet.konsultacje} h konsultacji` : ''}`)).join('') +
-        abo.map(a => opcja(a, false, esc(a.nazwa), `${zl(a.cena, a.waluta)} / ${OKRES[a.interwal] || a.interwal}`, `${ile(a)} · odnawia się automatycznie, anulujesz w każdej chwili · płatność kartą`)).join('') +
-        `</div><p class="k-meta">Dostęp dostajesz od razu po zapłacie. Dlatego zakup wymaga zaznaczenia poniższego pola: po rozpoczęciu dostępu nie możesz odstąpić od umowy (art. 38 ust. 1 pkt 13 ustawy o prawach konsumenta).</p><label class="k-zgoda"><input type="checkbox" name="zgoda14"><span>Żądam rozpoczęcia dostarczania treści cyfrowych przed upływem 14 dni na odstąpienie od umowy i przyjmuję do wiadomości, że z chwilą rozpoczęcia dostępu tracę prawo odstąpienia od umowy.</span></label>${poleRegulaminu()}${dalej('Zaznacz oba pola powyżej, żeby przejść do płatności.')}`;
+        abo.map(a => opcja(a, false, esc(nazwaProduktu(a)), `${zl(a.cena, a.waluta)} / ${OKRES[a.interwal] || a.interwal}`, `${ile(a)} · odnawia się automatycznie, anulujesz w każdej chwili · płatność kartą`)).join('') +
+        `</div>${zgodyZakupu()}${dalej(jezykStrony() === 'en' ? 'Tick both boxes above to go to payment.' : 'Zaznacz oba pola powyżej, żeby przejść do płatności.')}`;
       // Pola „dostęp od razu” i „Akceptuję Regulamin” wymagane: bez nich przycisk płatności jest nieaktywny
       wyborOpcji(el, [$('[name=zgoda14]', el), $('[name=regulamin]', el)], (id, b, kod) => kup(id, b, $('[name=zgoda14]', el), null, $('[name=regulamin]', el), kod));
     };
