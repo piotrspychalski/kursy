@@ -10,7 +10,7 @@
 // Rabat liczy Stripe z kuponu (discounts w Checkout). Worker sprawdza kod, zanim otworzy kasę: produkt, termin, limit.
 // „czas” ma znaczenie tylko przy abonamencie: raz (pierwsza opłata), przez N miesięcy albo na zawsze.
 // Użycie liczy przyznaj() w index.js (jeden raz na sesję Checkout, po zapłacie).
-import { najnizszaCena } from './najnizsza.js';
+import { najnizszaCena, polnocPL } from './najnizsza.js';
 
 const teraz = () => Math.floor(Date.now() / 1000);
 export const normKod = k => String(k || '').trim().toUpperCase();
@@ -51,12 +51,33 @@ export async function sprawdzKod(env, kod, p, Blad) {
   return { r, cena };
 }
 
+// Abonament z kodem: cena z kodem, cena po nim i odnawianie. To samo widzi klient przy polu kodu, w kasie i w e-mailu (PRAWNE, 15.12)
+const kwotaPL = g => `${(g / 100).toLocaleString('pl-PL', { minimumFractionDigits: g % 100 ? 2 : 0 })} zł`;
+const kwotaEN = g => `PLN ${(g / 100).toFixed(g % 100 ? 2 : 0)}`;
+export function warunkiAbonamentu(r, p, cena) {
+  const rok = p.interwal === 'year', n = r.miesiace;
+  const pl = r.czas === 'forever' ? `${kwotaPL(cena)} ${rok ? 'rocznie' : 'miesięcznie'}`
+    : `${kwotaPL(cena)} ${r.czas === 'repeating' ? `${rok ? 'rocznie' : 'miesięcznie'} przez pierwsze ${n} mies.` : rok ? 'za pierwszy rok' : 'za pierwszy miesiąc'}, potem ${kwotaPL(p.cena)} ${rok ? 'rocznie' : 'miesięcznie'}`;
+  const en = r.czas === 'forever' ? `${kwotaEN(cena)} per ${rok ? 'year' : 'month'}`
+    : `${kwotaEN(cena)} ${r.czas === 'repeating' ? `per ${rok ? 'year' : 'month'} for the first ${n} months` : `for the first ${rok ? 'year' : 'month'}`}, then ${kwotaEN(p.cena)} per ${rok ? 'year' : 'month'}`;
+  return { pl: `${pl}. Abonament odnawia się automatycznie, dopóki go nie anulujesz. Możesz to zrobić w każdej chwili.`, en: `${en}. The Subscription renews automatically until you cancel it. You can cancel at any time.` };
+}
+// Brzmienie: PRAWNE, 15.12. Wyjątek „zwrot z przyczyny po naszej stronie” dopisać dopiero, gdy zatwierdzi go Piotr i da się przywrócić rabat
+export const ZASADY_KODU_ABONAMENTU = {
+  pl: 'Rabat na Abonament: po zalogowaniu na Konto, raz na Konto (niezależnie od kodu), nie przy trwającym Abonamencie. Anulowanie Abonamentu ani zwrot opłaty nie przywraca rabatu.',
+  en: 'Subscription discount: you must be signed in to your Account; one discount per Account, whichever code you use; not available while you have an active Subscription. Cancelling the Subscription or receiving a refund does not restore the discount.' };
+
 // Checkout: kupon zamiast pola „Kod promocyjny” Stripe (kody zakłada się tylko w /admin/)
 export async function rabatWKasie(env, kod, p, dane, Blad) {
   const { r, cena } = await sprawdzKod(env, kod, p, Blad);
   if (cena === 0 && p.rodzaj !== 'abonament') throw new Blad(400, 'kod_bez_kasy'); // obsługuje /api/kup przed kasą
   dane.discounts = { 0: { coupon: r.kupon } };
   dane.metadata = { ...dane.metadata, rabat: r.kod };
+  if (p.rodzaj === 'abonament') {
+    const j = dane.locale === 'en' ? 'en' : 'pl', warunki = warunkiAbonamentu(r, p, cena)[j];
+    dane.custom_text.submit.message += ` ${j === 'en' ? 'With code' : 'Z kodem'} ${r.kod}: ${warunki} ${ZASADY_KODU_ABONAMENTU[j]}`;
+    dane.metadata.rabat_warunki = warunki; // e-mail powtarza to, co było w kasie, nawet gdy kod się potem zmieni
+  }
   if (p.rodzaj === 'abonament') dane.subscription_data = { ...dane.subscription_data, metadata: { ...((dane.subscription_data || {}).metadata || {}), rabat: r.kod } };
 }
 
@@ -80,9 +101,10 @@ function nowyKod(b, produktyOk, Blad) {
   if (produkty.some(id => !produktyOk(id))) throw new Blad(400, 'zly_produkt');
   let doKiedy = null;
   if (b.do) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(b.do)), d = m && new Date(Date.UTC(+m[1], m[2] - 1, +m[3], 22, 59, 59)); // 23:59 w Polsce (zima)
-    if (!d || `${m[1]}-${m[2]}-${m[3]}` !== new Date(Date.UTC(+m[1], m[2] - 1, +m[3])).toISOString().slice(0, 10) || d <= Date.now()) throw new Blad(400, 'zla_data');
-    doKiedy = Math.floor(d / 1000);
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(b.do)), d = m && Date.UTC(+m[1], m[2] - 1, +m[3], 12);
+    if (!d || `${m[1]}-${m[2]}-${m[3]}` !== new Date(d).toISOString().slice(0, 10)) throw new Blad(400, 'zla_data');
+    doKiedy = polnocPL(d / 1000, 1) - 1; // 23:59:59 czasu polskiego, latem i zimą
+    if (doKiedy <= teraz()) throw new Blad(400, 'zla_data');
   }
   const limit = b.limit ? Math.round(+b.limit) : null;
   if (limit !== null && !(limit > 0)) throw new Blad(400, 'zly_limit');
@@ -123,10 +145,16 @@ export async function obsluzRabaty(req, env, s, M, h) {
     const b = await h.cialo(req), p = h.produkt(b.produkt);
     if (!p) throw new h.Blad(400, 'zly_produkt');
     const { r, cena } = await sprawdzKod(env, b.kod, p, h.Blad);
+    // Abonament: rabat raz na konto. Zalogowanemu mówimy o tym od razu; niezalogowany widzi cenę, a kasa poprosi o logowanie
+    if (p.rodzaj === 'abonament') {
+      let konto = null;
+      try { konto = await h.zalogowany(env, req); } catch (e) { /* podgląd bez logowania */ }
+      if (konto) await h.wymagajRabatuAbonamentu(env, konto);
+    }
     // Informacja o obniżce: najniższa cena z 30 dni przed nią (albo od początku sprzedaży), bezpośrednio po wpisaniu kodu
     const naj = najnizszaCena({ r, kody: await wszystkieKody(env), idProduktu: p.id, historia: h.historiaCen(p.id), teraz: teraz(), cenaPoRabacie, minimum: MIN_PLATNOSC });
-    return h.json({ kod: r.kod, opis: opisRabatu(r, p, naj && naj.cena), najnizsza: naj, cena, przed: p.cena, waluta: p.waluta, abonament: p.rodzaj === 'abonament',
-      ...(p.rodzaj === 'abonament' ? { czas: r.czas, miesiace: r.miesiace, interwal: p.interwal } : {}) });
+    return h.json({ kod: r.kod, opis: opisRabatu(r, p, naj && naj.cena), najnizsza: naj, cena, przed: p.cena, waluta: p.waluta, abonament: p.rodzaj === 'abonament', do: r.do || null, limit: r.limit || null,
+      ...(p.rodzaj === 'abonament' ? { czas: r.czas, miesiace: r.miesiace, interwal: p.interwal, warunki: warunkiAbonamentu(r, p, cena), zasady: ZASADY_KODU_ABONAMENTU } : {}) });
   }
   if (!s.startsWith('/api/admin/rabaty')) return null;
   const ja = await h.zalogowany(env, req);

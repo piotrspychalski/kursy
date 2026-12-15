@@ -960,6 +960,114 @@ test('kody rabatowe: odpowiedź po wpisaniu kodu ma najniższą cenę z 30 dni; 
   assert.equal((await sprawdz('STARYK', 'usluga:konsultacja')).d.blad, 'kod_nie_dotyczy');
 });
 
+test('kod na abonament: tylko po zalogowaniu i raz na konto, także innym kodem; jedna otwarta kasa; nie przy trwającym abonamencie', async () => {
+  const { trescPotwierdzenia } = await import(path.join(TMP, 'index.js'));
+  const env = srodowisko({ ADMINI: 'szef@example.com' });
+  const szef = await zaloguj(env, 'szef@example.com'), ala = await zaloguj(env, 'ala@example.com'), ola = await zaloguj(env, 'ola@example.com');
+  stripeOdp['coupons'] = { id: 'kup_partner' };
+  for (const kod of ['PARTNER_A', 'PARTNER_B']) await zapytanie(env, 'POST', '/api/admin/rabaty', { kod, typ: 'procent', wartosc: 75, limit: 50, produkty: ['abonament:miesiac'] }, bearer(szef.sesja));
+  const kup = (kod, kto, produkt = 'abonament:miesiac') => zapytanie(env, 'POST', '/api/kup', { produkt, wroc: SITE + '/kursy/', zgoda14: true, ...(kod ? { kod } : {}) }, kto ? bearer(kto.sesja) : {}).then(zJson);
+  const podglad = (kod, kto) => zapytanie(env, 'POST', '/api/rabat', { kod, produkt: 'abonament:miesiac' }, kto ? bearer(kto.sesja) : {}).then(zJson);
+  const oplac = async (id, email, konto, kod, subId) => {
+    stripeOdp['subscriptions/' + subId] = { id: subId, object: 'subscription', status: 'active', current_period_end: teraz() + 30 * 86400 };
+    const c = JSON.stringify({ type: 'checkout.session.completed', data: { object: sesjaCheckout({ id, customer: null, amount_total: 1225, customer_details: { email }, subscription: subId, metadata: { produkt: 'abonament:miesiac', konto, ...(kod ? { rabat: kod, rabat_warunki: WAR } : {}) } }) } });
+    assert.equal((await zapytanie(env, 'POST', '/api/stripe/webhook', c, { 'Stripe-Signature': await podpisStripe('whsec_test', c) })).status, 200);
+  };
+  const koniec = async (subId) => {
+    const c = JSON.stringify({ type: 'customer.subscription.deleted', data: { object: { id: subId, object: 'subscription', status: 'canceled', current_period_end: teraz() - 1 } } });
+    assert.equal((await zapytanie(env, 'POST', '/api/stripe/webhook', c, { 'Stripe-Signature': await podpisStripe('whsec_test', c) })).status, 200);
+  };
+  // Bez logowania: cenę widać, kasa nie otwiera się; bez kodu abonament bez logowania jak dotąd
+  stripeOdp['checkout/sessions'] = { id: 'cs_test_k1', url: 'https://checkout.stripe.com/c/pay/k1' };
+  const pod = (await podglad('PARTNER_A')).d; assert.equal(pod.cena, 1225);
+  const WAR = '12,25 zł za pierwszy miesiąc, potem 49 zł miesięcznie. Abonament odnawia się automatycznie, dopóki go nie anulujesz. Możesz to zrobić w każdej chwili.';
+  assert.equal(pod.warunki.pl, WAR); assert.equal(pod.warunki.en, 'PLN 12.25 for the first month, then PLN 49 per month. The Subscription renews automatically until you cancel it. You can cancel at any time.');
+  assert.match(pod.zasady.pl, /po zalogowaniu.*raz na Konto.*nie przy trwającym.*nie przywraca rabatu/);
+  assert.equal(pod.limit, 50); assert.equal(pod.do, null);
+  // „Ważny do … włącznie”: 23:59:59 czasu polskiego zimą, latem i w dni zmiany czasu
+  for (const [i, [dz, koniecDnia]] of [['2099-01-31', '+01:00'], ['2099-06-30', '+02:00'], ['2099-03-29', '+02:00'], ['2099-10-25', '+01:00']].entries()) {
+    await zapytanie(env, 'POST', '/api/admin/rabaty', { kod: 'TERMIN' + i, typ: 'procent', wartosc: 10, do: dz, produkty: ['abonament:miesiac'] }, bearer(szef.sesja));
+    assert.equal((await podglad('TERMIN' + i)).d.do, Date.parse(`${dz}T23:59:59${koniecDnia}`) / 1000, dz);
+  }
+  { // Kwoty i czas biorą się z kodu: 0 zł, kilka miesięcy, na stałe
+    const { warunkiAbonamentu } = await import(path.join(TMP, 'rabaty.js')), p = { cena: 3900, interwal: 'month' };
+    assert.match(warunkiAbonamentu({ czas: 'once' }, p, 0).pl, /^0 zł za pierwszy miesiąc, potem 39 zł miesięcznie\. /);
+    assert.match(warunkiAbonamentu({ czas: 'repeating', miesiace: 3 }, p, 975).pl, /^9,75 zł miesięcznie przez pierwsze 3 mies\., potem 39 zł miesięcznie\. /);
+    assert.match(warunkiAbonamentu({ czas: 'forever' }, p, 975).pl, /^9,75 zł miesięcznie\. Abonament/); }
+  let w = await kup('PARTNER_A'); assert.equal(w.status, 401); assert.equal(w.d.blad, 'kod_abonament_logowanie');
+  assert.equal((await kup(null)).status, 200);
+  // Druga kasa zamyka pierwszą; gdy pierwszą już opłacono (webhook w drodze), drugiej nie ma
+  zadania = [];
+  assert.equal((await kup('PARTNER_A', ala)).status, 200);
+  // Kasa: cena z kodem, cena później, odnawianie i trzy warunki (limit Stripe: 1200 znaków)
+  const kasa = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body), tekst = kasa.get('custom_text[submit][message]');
+  assert.ok(tekst.includes(`Z kodem PARTNER_A: ${WAR} ${pod.zasady.pl}`)); assert.ok(tekst.length <= 1200, tekst.length); assert.equal(kasa.get('metadata[rabat_warunki]'), WAR);
+  stripeOdp['checkout/sessions/cs_test_k1'] = { id: 'cs_test_k1', status: 'open' }; stripeOdp['checkout/sessions/cs_test_k1/expire'] = { id: 'cs_test_k1', status: 'expired' };
+  stripeOdp['checkout/sessions'] = { id: 'cs_test_k2', url: 'https://checkout.stripe.com/c/pay/k2' };
+  zadania = [];
+  assert.equal((await kup('PARTNER_B', ala)).status, 200);
+  const adresy = zadania.map(x => x.u);
+  assert.ok(adresy.findIndex(u => u.endsWith('cs_test_k1/expire')) >= 0 && adresy.findIndex(u => u.endsWith('cs_test_k1/expire')) < adresy.findIndex(u => u.endsWith('checkout/sessions')));
+  stripeOdp['checkout/sessions/cs_test_k2'] = { id: 'cs_test_k2', status: 'complete' };
+  assert.equal((await kup('PARTNER_A', ala)).d.blad, 'kod_abonament_uzyty');
+  // Po opłaceniu: żaden kod na abonament, w podglądzie i w kasie, także po zakończeniu abonamentu; pełna cena i inne konto — tak
+  await oplac('cs_test_k2', 'ala@example.com', 'ala@example.com', 'PARTNER_B', 'sub_ala');
+  const mailAli = trescPotwierdzenia(env, (await env.DOSTEP.get('u:ala@example.com', 'json')).zakupy.cs_test_k2).text;
+  assert.ok(mailAli.includes(`- kod rabatowy PARTNER_B: ${WAR}\n- zasady kodu: ${pod.zasady.pl}\n`), mailAli);
+  for (let i = 0; i < 2; i++) {
+    for (const k of ['PARTNER_A', 'PARTNER_B']) { assert.equal((await kup(k, ala)).d.blad, 'kod_abonament_uzyty'); assert.equal((await podglad(k, ala)).d.blad, 'kod_abonament_uzyty'); }
+    await koniec('sub_ala');
+  }
+  assert.equal((await kup(null, ala)).status, 200);
+  assert.equal((await podglad('PARTNER_A', ola)).status, 200);
+  // Inny e-mail w Stripe: rabat zużywa też konto, które otworzyło kasę
+  await oplac('cs_test_k3', 'ola.inna@example.com', 'ola@example.com', 'PARTNER_A', 'sub_ola');
+  assert.equal((await podglad('PARTNER_B', ola)).d.blad, 'kod_abonament_uzyty');
+  // Trwający abonament w pełnej cenie: kod nie otworzy drugiego
+  const ewa = await zaloguj(env, 'ewa@example.com');
+  await oplac('cs_test_k4', 'ewa@example.com', 'ewa@example.com', null, 'sub_ewa');
+  assert.ok(!trescPotwierdzenia(env, (await env.DOSTEP.get('u:ewa@example.com', 'json')).zakupy.cs_test_k4).text.includes('zasady kodu'));
+  assert.equal((await kup('PARTNER_A', ewa)).d.blad, 'abonament_trwa');
+  await koniec('sub_ewa');
+  assert.equal((await podglad('PARTNER_A', ewa)).status, 200);
+});
+
+test('opłaty abonamentu z kodem: pierwsza i odnowienia liczone raz, oba formaty zdarzeń Stripe, zostają po anulowaniu, znikają z kontem', async () => {
+  const { abonamentyZKodem } = await import(path.join(TMP, 'index.js'));
+  const env = srodowisko(), K = 'u:iga@example.com', stan = async () => abonamentyZKodem(env, await env.DOSTEP.get(K, 'json'));
+  const iga = await zaloguj(env, 'iga@example.com');
+  stripeOdp['subscriptions/sub_iga'] = { id: 'sub_iga', object: 'subscription', status: 'active', current_period_end: teraz() + 30 * 86400 };
+  const kasa = { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_iga', amount_total: 1225, customer_details: { email: 'iga@example.com' }, subscription: 'sub_iga', invoice: 'in_1', metadata: { produkt: 'abonament:miesiac', rabat: 'PARTNER_A' } }) } };
+  const odnowienie = (id, o) => ({ type: 'invoice.paid', data: { object: { id, object: 'invoice', billing_reason: 'subscription_cycle', amount_paid: 4900, currency: 'pln', ...o } } });
+  // Faktura pierwszej opłaty i kasa w dowolnej kolejności, powtórzone: jedna opłata
+  const pierwsza = odnowienie('in_1', { subscription: 'sub_iga', billing_reason: 'subscription_create', amount_paid: 1225 });
+  for (const ev of [pierwsza, kasa, kasa, pierwsza]) await webhook(env, ev);
+  let [a, ...reszta] = await stan();
+  assert.equal(reszta.length, 0); assert.equal(a.kod, 'PARTNER_A'); assert.ok(Math.abs(a.od - teraz()) < 5); assert.deepEqual(a.oplaty.map(x => x.kwota), [1225]);
+  // Nieudana próba nie jest opłatą; udana liczy się raz; nowszy format zdarzenia też działa
+  await webhook(env, { type: 'invoice.payment_failed', data: { object: { ...odnowienie('in_2', { subscription: 'sub_iga' }).data.object, amount_paid: 0, amount_due: 4900 } } });
+  assert.equal((await stan())[0].oplaty.length, 1);
+  for (let i = 0; i < 2; i++) await webhook(env, odnowienie('in_2', { subscription: 'sub_iga', status_transitions: { paid_at: teraz() + 10 } }));
+  await webhook(env, odnowienie('in_3', { parent: { subscription_details: { subscription: 'sub_iga' } }, status_transitions: { paid_at: teraz() + 20 } }));
+  assert.deepEqual((await stan())[0].oplaty.map(x => x.kwota), [1225, 4900, 4900]);
+  // Zwrot części: tylko kwota; zwrot całości: zwrocona; powtórzona faktura nie kasuje oznaczenia; zakup jednorazowy bez zmian
+  stripeOdp['invoices/in_2'] = { id: 'in_2', subscription: 'sub_iga' }; stripeOdp['invoices/in_3'] = { id: 'in_3', subscription: 'sub_iga' };
+  stripeOdp['checkout/sessions'] = { data: [] }; stripeOdp['charges/ch_3'] = { id: 'ch_3', invoice: 'in_3' };
+  const zwrot = o => webhook(env, { type: 'charge.refunded', data: { object: { payment_intent: 'pi_x', amount: 4900, refunded: o.amount_refunded === 4900, ...o } } });
+  for (const o of [{ id: 'ch_2', invoice: 'in_2', amount_refunded: 1000 }, { id: 'ch_3', amount_refunded: 4900 }, { id: 'ch_4', invoice: null, amount_refunded: 4900 }]) assert.equal((await zwrot(o)).status, 200);
+  await webhook(env, odnowienie('in_3', { subscription: 'sub_iga' }));
+  assert.deepEqual((await stan())[0].oplaty.map(x => [x.zwrot, x.zwrocona]), [[undefined, undefined], [1000, undefined], [4900, true]]);
+  await zwrot({ id: 'ch_2', invoice: 'in_2', amount_refunded: 4900 }); // reszta zwrócona później
+  assert.equal((await stan())[0].oplaty.filter(x => !x.zwrocona).length, 1);
+  // Po anulowaniu data, kod i opłaty zostają
+  await webhook(env, { type: 'customer.subscription.deleted', data: { object: { id: 'sub_iga', object: 'subscription', status: 'canceled', current_period_end: teraz() - 1 } } });
+  [a] = await stan(); assert.equal(a.oplaty.length, 3); assert.equal(a.kod, 'PARTNER_A');
+  // Abonament bez kodu nie trafia na listę; usunięcie konta kasuje opłaty
+  assert.deepEqual(await abonamentyZKodem(env, { zakupy: { x: { abonament: 'month', rabat: null, kiedy: 1 }, y: { abonament: null, rabat: 'PARTNER_A', kiedy: 1 } } }), []);
+  assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(iga.sesja))).status, 200);
+  assert.equal(await env.DOSTEP.get('op:sub_iga'), null);
+});
+
 test('kody rabatowe: edycja w panelu — zakres produktów bez nowego kuponu, inne warunki z nowym, licznik zostaje, wyłączony wraca', async () => {
   const env = srodowisko({ ADMINI: 'szef@example.com' });
   const szef = await zaloguj(env, 'szef@example.com'), kursant = await zaloguj(env, 'kursant@example.com');
