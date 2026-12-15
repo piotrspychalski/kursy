@@ -9,7 +9,7 @@ const UWAGI = (() => {
   function kontekst() {
     const [slug, id] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
     const k = slug ? KURSY.dane[slug] : null, l = k && id ? k.lekcje.find(x => x.id === id) : null;
-    const gdzie = k ? k.title + (l ? ` · ${l.id} ${l.title}` : '') : (slug ? slug : 'Katalog kursów');
+    const gdzie = k ? k.title + (l ? ` · ${l.id} ${l.title}` : '') : (slug ? slug : t('Katalog kursów', 'Course catalogue'));
     return { gdzie, url: location.href, czas: new Date().toISOString(),
       urzadzenie: `${matchMedia('(max-width: 860px)').matches ? 'telefon' : 'komputer'}, ${innerWidth}×${innerHeight}` };
   }
@@ -18,20 +18,22 @@ const UWAGI = (() => {
 
   let d = null;
   function okno() {
-    if (d) return d;
+    if (d && d.dataset.jezyk === JEZYK) return d;
+    if (d) d.remove();
     d = document.createElement('dialog');
+    d.dataset.jezyk = JEZYK;
     d.id = 'uwagi'; d.className = 'uwagi'; d.setAttribute('aria-labelledby', 'uwagiTytul');
     d.innerHTML = `<form class="uw-form" novalidate>
-      <h2 id="uwagiTytul">Zgłoś uwagę</h2>
-      <p class="wsk">Błąd w treści, literówka, niedziałający film albo pomysł. Uwaga trafi do autora kursu.</p>
-      <label class="uw-et" for="uwTresc">Treść uwagi</label>
+      <h2 id="uwagiTytul">${t('Zgłoś uwagę', 'Send feedback')}</h2>
+      <p class="wsk">${t('Błąd w treści, literówka, niedziałający film albo pomysł. Uwaga trafi do autora kursu.', 'An error in the content, a typo, a video that does not play, or an idea. Your note goes to the course author.')}</p>
+      <label class="uw-et" for="uwTresc">${t('Treść uwagi', 'Your feedback')}</label>
       <textarea id="uwTresc" rows="5" maxlength="4000" required></textarea>
-      <label class="uw-et" for="uwMail">E-mail do odpowiedzi <span class="wsk">(opcjonalnie)</span></label>
+      <label class="uw-et" for="uwMail">${t('E-mail do odpowiedzi', 'E-mail for a reply')} <span class="wsk">(${t('opcjonalnie', 'optional')})</span></label>
       <input id="uwMail" type="email" autocomplete="email" maxlength="200">
       <input id="uwPulapka" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" class="uw-pulapka">
-      <p class="wsk">Dołączony kontekst: <span id="uwKontekst"></span></p>
+      <p class="wsk">${t('Dołączony kontekst', 'Attached context')}: <span id="uwKontekst"></span></p>
       <p class="uw-stan" id="uwStan" role="status" aria-live="polite"></p>
-      <div class="uw-przyciski"><button class="btn jasny" type="button" id="uwAnuluj">Anuluj</button><button class="btn" type="submit" id="uwWyslij">Wyślij</button></div>
+      <div class="uw-przyciski"><button class="btn jasny" type="button" id="uwAnuluj">${t('Anuluj', 'Cancel')}</button><button class="btn" type="submit" id="uwWyslij">${t('Wyślij', 'Send')}</button></div>
     </form>`;
     d.addEventListener('click', e => { if (e.target === d) d.close(); }); // klik w tło zamyka
     $('#uwAnuluj', d).addEventListener('click', () => d.close());
@@ -42,7 +44,7 @@ const UWAGI = (() => {
   function stan(tekst, klasa, link) {
     const s = $('#uwStan', d);
     s.className = 'uw-stan' + (klasa ? ' ' + klasa : ''); s.textContent = tekst;
-    if (link) { const a = document.createElement('a'); a.href = link; a.textContent = 'Wyślij z programu pocztowego'; s.append(' ', a); }
+    if (link) { const a = document.createElement('a'); a.href = link; a.textContent = t('Wyślij z programu pocztowego', 'Send from your e-mail app'); s.append(' ', a); }
   }
   function pokaz() {
     okno();
@@ -55,33 +57,34 @@ const UWAGI = (() => {
     e.preventDefault();
     let msg = $('#uwTresc', d).value.trim(), mail = $('#uwMail', d).value.trim();
     const c = kontekst();
-    if (!msg) { stan('Wpisz treść uwagi.', 'zle'); $('#uwTresc', d).focus(); return; }
-    if ($('#uwPulapka', d).value) { stan('Dziękuję, uwaga wysłana.', 'ok'); return; } // pułapka na boty
+    if (!msg) { stan(t('Wpisz treść uwagi.', 'Enter your feedback.'), 'zle'); $('#uwTresc', d).focus(); return; }
+    if ($('#uwPulapka', d).value) { stan(t('Dziękuję, uwaga wysłana.', 'Thank you, your feedback has been sent.'), 'ok'); return; } // pułapka na boty
     // W polu e-mail coś, co nie jest adresem: dopisz na końcu uwagi (Web3Forms odrzuciłby zły adres jako spam)
     if (mail && !okMail(mail)) { msg += ' ' + mail; mail = ''; }
-    if (!KATALOG.uwagi) { stan('Wysyłka z formularza nie jest jeszcze włączona.', 'zle', mailto(msg, c)); return; }
+    if (!KATALOG.uwagi) { stan(t('Wysyłka z formularza nie jest jeszcze włączona.', 'Sending from this form is not enabled yet.'), 'zle', mailto(msg, c)); return; }
     const dane = { access_key: KATALOG.uwagi, subject: temat(c), from_name: 'Kursy House of EBM', botcheck: false,
       'Uwaga': msg, 'Kurs / lekcja': c.gdzie, 'Urządzenie': c.urzadzenie, 'Adres strony': c.url, 'Czas (UTC)': c.czas };
     if (mail) { dane.email = mail; dane.replyto = mail; }
-    const b = $('#uwWyslij', d); b.disabled = true; stan('Wysyłanie…');
+    const b = $('#uwWyslij', d); b.disabled = true; stan(t('Wysyłanie…', 'Sending…'));
     try {
       const r = await fetch(URL_W3F, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(dane) });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.success === true) {
-        stan('Dziękuję, uwaga wysłana.', 'ok'); $('#uwTresc', d).value = '';
+        stan(t('Dziękuję, uwaga wysłana.', 'Thank you, your feedback has been sent.'), 'ok'); $('#uwTresc', d).value = '';
         setTimeout(() => { if (d.open) d.close(); }, 1800);
         return;
       }
       throw new Error(j.message || '');
     } catch (err) {
       b.disabled = false;
-      stan('Nie udało się wysłać.' + (err.message ? ` (${String(err.message).slice(0, 120)})` : ''), 'zle', mailto(msg, c));
+      stan(t('Nie udało się wysłać.', 'Could not send.') + (err.message ? ` (${String(err.message).slice(0, 120)})` : ''), 'zle', mailto(msg, c));
     }
   }
 
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return { kontekst };
   const btn = document.createElement('button');
-  btn.type = 'button'; btn.id = 'uwagiBtn'; btn.className = 'uwagi-btn'; btn.title = 'Zgłoś uwagę'; btn.setAttribute('aria-label', 'Zgłoś uwagę');
+  btn.type = 'button'; btn.id = 'uwagiBtn'; btn.className = 'uwagi-btn'; const opisz = () => { btn.title = t('Zgłoś uwagę', 'Send feedback'); btn.setAttribute('aria-label', btn.title); };
+  opisz(); document.addEventListener('hoebm-jezyk', opisz);
   btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4A1.5 1.5 0 0 1 4 14.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 8.5h8M8 12h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   btn.addEventListener('click', pokaz);
   const top = $('header.top');

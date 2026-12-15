@@ -9,7 +9,12 @@ const czasSlownie = min => min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} mi
 // Konto, zakup, certyfikat, uwagi i recenzje są na razie tylko po polsku.
 let JEZYK = 'pl';
 const t = (pl, en) => (JEZYK === 'en' && en != null ? en : pl);
-function ustawJezyk(lang) { JEZYK = lang === 'en' ? 'en' : 'pl'; document.documentElement.lang = JEZYK; }
+function ustawJezyk(lang) {
+  const nowy = lang === 'en' ? 'en' : 'pl', zmiana = nowy !== JEZYK;
+  JEZYK = nowy; document.documentElement.lang = JEZYK;
+  // Elementy zbudowane raz (np. przycisk uwag w pasku) odświeżają napisy na to zdarzenie
+  if (zmiana && typeof document.dispatchEvent === 'function' && typeof Event === 'function') document.dispatchEvent(new Event('hoebm-jezyk'));
+}
 const TYP = { video: ['wideo', 'video'], text: ['tekst', 'text'], quiz: ['quiz', 'quiz'] };
 const typLekcji = typ => (TYP[typ] ? t(...TYP[typ]) : typ);
 // Dostęp do kursu z katalogu (build.js ← worker/produkty.json): '' otwarty, 'logowanie' bezpłatny po zalogowaniu, 'platny' po zakupie
