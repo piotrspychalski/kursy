@@ -613,12 +613,15 @@ test('panel /admin/: tylko ADMINI; lista kont, ręczny dostęp do kursu (z termi
   stripeOdp['checkout/sessions/cs_live_kod'] = sesjaCheckout({ id: 'cs_live_kod', amount_total: 7920, customer_details: { email: 'zkodem@example.com' }, metadata: { produkt: 'kurs:test-platny', rabat: 'WIOSNA20' } });
   assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_live_kod' }))).status, 200);
   await env.DOSTEP.put('u:skrot2@example.com', JSON.stringify({ kursy: {}, zgody: {}, zakupy: { cs_live_1: { kiedy: 1, kwota: 1, rabat: 'STARY' }, cs_live_2: { kiedy: 2, kwota: 1, rabat: 'NOWY' },
-    cs_live_3: { kiedy: 3, kwota: 1, rabat: 'STARY' }, cs_live_4: { kiedy: 4, kwota: 1, rabat: null }, cs_test_5: { kiedy: 5, kwota: 1, rabat: 'TESTOWY' } } }), { metadata: { k: [], w: -1, a: null, z: 4, s: 4, p: 1, t: 1, v: 2 } });
+    cs_live_3: { kiedy: 3, kwota: 1, rabat: 'STARY' }, cs_live_4: { kiedy: 4, kwota: 1, rabat: null }, cs_live_6: { kiedy: 6, kwota: 9900, rabat: null, zwrot: 7 }, cs_live_7: { kiedy: 7, kwota: 9900, rabat: null, odstapiono: 8 }, cs_test_5: { kiedy: 5, kwota: 1, rabat: 'TESTOWY' } } }), { metadata: { k: [], w: -1, a: null, z: 4, s: 4, p: 1, t: 1, v: 2 } });
   ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(szef.sesja))));
   const kody = e => d.uczestnicy.find(x => x.email === e).kody;
   assert.deepEqual(kody('zkodem@example.com'), ['WIOSNA20']);
   assert.deepEqual(kody('skrot2@example.com'), ['STARY', 'NOWY']);
   assert.deepEqual(kody('stary@example.com'), []);
+  // starszy skrót: zwrócone i odstąpione zakupy też są poza sprzedażą
+  const st = d.uczestnicy.find(x => x.email === 'skrot2@example.com');
+  assert.deepEqual([st.zakupow, st.wydano, st.testowych], [4, 4, 1]);
   ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnik?email=zkodem@example.com', null, bearer(szef.sesja))));
   assert.equal(d.zakupy[0].rabat, 'WIOSNA20');
   // usunięcie konta kasuje też k: i g:

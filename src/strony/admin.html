@@ -481,7 +481,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
         }).join('');
     }).join('') : '<p class="muted small">Brak zapisanego postępu (zapisuje się po zalogowaniu, od zalogowania w kursie).</p>') + '</section>';
     if (d.zakupy.length) html += '<section><h3>Zakupy</h3><ul class="log">' + d.zakupy.map(function (z) {
-      return '<li>' + esc(data(z.kiedy)) + ' — ' + esc(z.nazwa || z.produkt) + ', ' + esc(zl(z.kwota || 0)) + (z.rabat ? ', kod <b>' + esc(z.rabat) + '</b>' : '') + (z.do ? ' (do ' + esc(data(z.do)) + ')' : '') + (z.test ? ' <span class="muted">(testowy, poza sprzedażą)</span>' : '') + '</li>';
+      return '<li>' + esc(data(z.kiedy)) + ' — ' + esc(z.nazwa || z.produkt) + ', ' + esc(zl(z.kwota || 0)) + (z.rabat ? ', kod <b>' + esc(z.rabat) + '</b>' : '') + (z.do ? ' (do ' + esc(data(z.do)) + ')' : '') + (z.test ? ' <span class="muted">(testowy, poza sprzedażą)</span>' : '') + (z.zwrot || z.odstapiono ? ' <span class="muted">(' + (z.zwrot ? 'zwrócony' : 'odstąpienie od umowy') + ', poza sprzedażą)</span>' : '') + '</li>';
     }).join('') + '</ul></section>';
     if (d.abonament) html += '<section><h3>Abonament</h3><p class="small">' + esc(d.abonament.status) + (d.abonament.do ? ', opłacony do ' + esc(data(d.abonament.do)) : '') + '</p></section>';
     if (d.konsultacje) html += '<section><h3>Konsultacje</h3><p class="small">wykorzystane ' + d.konsultacje.wykorzystane + ' z ' + d.konsultacje.kupione + '</p></section>';

@@ -50,7 +50,7 @@ function zrodloDostepu(rek, slug, h) {
   return h.abonamentDaje(rek.abonament, slug) ? 'abonament' : null;
 }
 
-// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje, uzyteKody}
+// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje, skrot}
 export async function obsluzAdmin(req, env, s, M, h) {
   if (!s.startsWith('/api/admin/')) return null;
   const ja = await h.zalogowany(env, req);
@@ -72,15 +72,11 @@ export async function obsluzAdmin(req, env, s, M, h) {
       if (k.metadata && k.metadata.v === 3) rek = zeSkrotu(k.metadata, reczne[e] || {});
       else if (odczytow < LIMIT_ODCZYTOW) { odczytow++; rek = await h.wczytaj(env, e); }
       else { bezDanych++; continue; }
-      const m = k.metadata && k.metadata.v === 3 ? k.metadata : null;
-      const zakupy = m ? null : Object.entries(rek.zakupy || {}).filter(([id]) => !/^cs_test_/.test(id)).map(([, x]) => x);
+      // Starszy rekord: ten sam skrót co przy zapisie (skrot w index.js), żeby zwroty i testy liczyły się tak samo
+      const m = k.metadata && k.metadata.v === 3 ? k.metadata : h.skrot(rek);
       u.rek = rek;
-      u.zakupow = m ? m.z : zakupy.length;
-      u.testowych = m ? m.t || 0 : Object.keys(rek.zakupy || {}).filter(id => /^cs_test_/.test(id)).length;
-      u.kody = m ? m.r || [] : h.uzyteKody(rek.zakupy);
-      u.wydano = m ? m.s : zakupy.reduce((a, z) => a + (z.kwota || 0), 0);
-      const pierwszy = m ? m.p : (zakupy.length ? Math.min(...zakupy.map(z => z.kiedy || 0)) : null);
-      u.utworzone = u.utworzone || (rek.konto && rek.konto.utworzone) || pierwszy || null;
+      u.zakupow = m.z; u.testowych = m.t; u.kody = m.r; u.wydano = m.s;
+      u.utworzone = u.utworzone || (rek.konto && rek.konto.utworzone) || m.p || null;
       u.ostatnio = u.ostatnio || (rek.konto && rek.konto.ostatnio) || null;
     }
     const lista = Object.values(konta).map(u => {
