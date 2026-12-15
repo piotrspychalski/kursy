@@ -258,6 +258,11 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 
 /* Druk lekcji tekstowej: sama treść, adresy linków w nawiasach */
+/* Nagłówek w jednym rzędzie ze wspólnym paskiem (pasek.js, data-naglowek) */
+[data-pasek] .top { gap: 12px; }
+[data-pasek] .top .dzial { border: 0; margin: 0 auto 0 0; padding: 0; }
+[data-pasek] .top .kurs { text-align: left; }
+
 @media print {
   .top, .spis, .zaslona, .dol, .koniec, .dalej, .wideo, .wznow, #sprawdz, footer.stopka { display: none !important; }
   body { background: #fff; }
