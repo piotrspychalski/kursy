@@ -20,7 +20,7 @@
   var STRONY = [
     { id: 'ebm', pl: 'House of EBM', en: 'House of EBM', url: 'https://houseofebm.com/' },
     { id: 'sa', pl: 'Sports Academy', en: 'Sports Academy', url: 'https://houseofebm.com/sports-academy/' },
-    { id: 'surgitome', pl: 'SURGITOME', en: 'SURGITOME', url: 'https://piotrspychalski.pl/surgitome/' },
+    { id: 'surgitome', pl: 'SURGITOME', en: 'SURGITOME', url: 'https://houseofebm.com/surgitome/' },
     { id: 'autor', pl: 'O autorze', en: 'About the author', url: 'https://piotrspychalski.pl/', urlPl: 'https://piotrspychalski.pl/pl/' },
     { id: 'foto', pl: 'Portfolio fotograficzne', en: 'Photography portfolio', krPl: 'Fotografia', krEn: 'Photography', url: 'https://piotrspychalski.pl/photography/' }
   ];

@@ -10,6 +10,7 @@
 - [Online courses in English](https://houseofebm.com/courses/): EBM 001 is available in English now, with videos ([EBM 001 EN](https://houseofebm.com/kursy/#/ebm-001-en)); EBM 201 is available in English as text, with English videos %TERMIN_201_FILMY_EN% ([EBM 201 EN](https://houseofebm.com/kursy/#/ebm-201-en)); EBM 101 in English: text soon, videos %TERMIN_101_FILMY_EN%; EBM 302 in English: %TERMIN_302_EN%.
 - [Terms of service](https://houseofebm.com/regulamin/) and [privacy policy](https://houseofebm.com/prywatnosc/) (Polish). Seller: Praktyka Lekarska lek. Piotr Spychalski, ul. Toruńska 20/12, 80-747 Gdańsk, Poland, NIP 5891940048.
 - [Sports Academy](https://houseofebm.com/sports-academy/): interactive figures on endurance-sport physiology, every number tied to a source.
+- [SURGITOME](https://houseofebm.com/surgitome/): interactive schematic 3D atlas of postoperative anatomy, in Polish and English.
 
 ## Grant track record (Piotr Spychalski)
 - Horizon Europe ECOPOP (grant agreement 101156165; coordinated by the University of Oslo; 16 partners; randomised trials ETHOS, SCAR, T-REX): co-applicant, lead co-author of the proposal, site Principal Investigator at the Medical University of Gdańsk. Award of the Medical University of Gdańsk for securing Horizon Europe funding.
