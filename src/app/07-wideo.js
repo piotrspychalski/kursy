@@ -28,12 +28,12 @@ function bunnyUrl(guid, start, auth) {
 }
 
 const bunnyIframe = (url, tytul) => `<iframe src="${esc(url)}" title="${esc(tytul)}" allow="accelerometer; gyroscope; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
-const ZASLEPKA = `<div class="brak"><div><b>Wideo w przygotowaniu</b>Film do tej lekcji przenosimy na nowy serwer.</div></div>`;
+const zaslepka = () => `<div class="brak"><div><b>${t('Wideo w przygotowaniu', 'Video coming soon')}</b>${t('Film do tej lekcji przenosimy na nowy serwer.', 'The video for this lesson will be added soon.')}</div></div>`;
 
 // Wstawia film lekcji do el i zwraca sterowanie dla skrótów klawiszowych (albo null, gdy filmu jeszcze nie ma)
 function podlaczWideo(k, l, el, zapisane) {
   const z = zrodloWideo(k, l.id);
-  if (!z) { el.innerHTML = ZASLEPKA; return null; }
+  if (!z) { el.innerHTML = zaslepka(); return null; }
   const st = { teraz: 0, dl: l.duration || 0, pauza: true, grano: false, ostZapis: 0, zaliczono: false };
   const wznowic = d => zapisane >= WIDEO.wznowOd && !(d && zapisane > d - WIDEO.wznowDo);
 
@@ -56,7 +56,7 @@ function podlaczWideo(k, l, el, zapisane) {
   const wznow = $('#wznow');
   const pokazWznow = (s, skocz) => {
     if (!wznow) return;
-    wznow.innerHTML = `Wznowiono od ${czas(s)} · <button type="button" class="link">od początku</button>`;
+    wznow.innerHTML = `${t('Wznowiono od', 'Resumed from')} ${czas(s)} · <button type="button" class="link">${t('od początku', 'start over')}</button>`;
     wznow.hidden = false;
     $('button', wznow).addEventListener('click', () => { skocz(0); wznow.hidden = true; });
   };
@@ -82,14 +82,14 @@ function podlaczWideo(k, l, el, zapisane) {
       tempo: d => {
         const i = WIDEO.tempa.findIndex(t => t >= v.playbackRate - 1e-6);
         v.playbackRate = WIDEO.tempa[Math.max(0, Math.min(WIDEO.tempa.length - 1, (i < 0 ? WIDEO.tempa.length - 1 : i) + d))];
-        napis(el, `${String(v.playbackRate).replace('.', ',')}×`);
+        napis(el, `${JEZYK === 'en' ? v.playbackRate : String(v.playbackRate).replace('.', ',')}×`);
       },
-      wycisz: () => { v.muted = !v.muted; napis(el, v.muted ? 'wyciszone' : 'dźwięk'); },
+      wycisz: () => { v.muted = !v.muted; napis(el, v.muted ? t('wyciszone', 'muted') : t('dźwięk', 'sound on')); },
       pelny: () => (document.fullscreenElement ? document.exitFullscreen() : (v.requestFullscreen || v.webkitEnterFullscreen).call(v)),
     };
   } else {
     if (wznowic(st.dl)) st.teraz = zapisane;
-    el.innerHTML = bunnyIframe(bunnyUrl(z.bunny, st.teraz, z), `Wideo: ${l.title}`);
+    el.innerHTML = bunnyIframe(bunnyUrl(z.bunny, st.teraz, z), `${t('Wideo', 'Video')}: ${l.title}`);
     const f = $('iframe', el), origin = new URL(WIDEO.bunnyEmbed).origin;
     const wyslij = (method, value, listener) => f.contentWindow && f.contentWindow.postMessage(
       JSON.stringify({ context: 'player.js', version: '0.0.11', method, value, listener }), origin);
@@ -136,7 +136,7 @@ function wplecioneWideo(k, el) {
   $$('video.wplecione[data-media]', el).forEach(v => {
     const z = zrodloWideo(k, v.dataset.media);
     if (z && z.file) { v.src = z.file; v.controls = true; v.preload = 'metadata'; v.playsInline = true; }
-    else if (z && z.bunny) { const f = document.createElement('div'); f.className = 'wideo'; f.innerHTML = bunnyIframe(bunnyUrl(z.bunny, 0, z), 'Wideo w lekcji'); v.replaceWith(f); }
-    else v.replaceWith(Object.assign(document.createElement('p'), { className: 'brak-wideo', textContent: 'Krótki film do tej części lekcji jest w przygotowaniu.' }));
+    else if (z && z.bunny) { const f = document.createElement('div'); f.className = 'wideo'; f.innerHTML = bunnyIframe(bunnyUrl(z.bunny, 0, z), t('Wideo w lekcji', 'Video in the lesson')); v.replaceWith(f); }
+    else v.replaceWith(Object.assign(document.createElement('p'), { className: 'brak-wideo', textContent: t('Krótki film do tej części lekcji jest w przygotowaniu.', 'A short video for this part of the lesson is coming soon.') }));
   });
 }

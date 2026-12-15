@@ -9,10 +9,14 @@ const KONTO = (() => {
   const KLUCZ = 'hoebm-kursy:konto';
   const zl = (gr, waluta) => `${(gr / 100).toLocaleString('pl-PL', { minimumFractionDigits: gr % 100 ? 2 : 0, maximumFractionDigits: 2 })} ${!waluta || waluta === 'pln' ? 'zł' : waluta.toUpperCase()}`;
   const OKRES = { month: 'mies.', year: 'rok' };
-  const BLEDY = { brak_regulaminu: 'Zaznacz pole „Akceptuję Regulamin”.', nie_mozna_odstapic: 'Od tego zakupu nie można już odstąpić w Koncie. Napisz na info@houseofebm.com.', sprzedaz_wkrotce: 'Sprzedaż kursów ruszy w ciągu kilku dni. Napisz na info@houseofebm.com, jeśli chcesz kupić wcześniej.', za_duzo: 'Wysłaliśmy już kilka linków. Sprawdź skrzynkę (także spam) albo spróbuj za godzinę.', zly_email: 'Sprawdź adres e-mail.',
-    link_niewazny: 'Link logowania wygasł albo był już nieważny. Poproś o nowy.', google: 'Nie udało się zalogować przez Google.',
-    brak_zgody_14: 'Zaznacz pole o rozpoczęciu dostępu przed upływem 14 dni.', nieoplacone: 'Płatność nie została jeszcze potwierdzona. Jeśli pieniądze zeszły z konta, odśwież stronę za minutę.', stara_sesja: 'Zaloguj się adresem e-mail użytym przy zakupie.',
-    kod_nieznany: 'Nie ma takiego kodu albo już nie działa.', kod_wygasl: 'Ten kod już wygasł.', kod_wyczerpany: 'Limit użyć tego kodu się wyczerpał.', kod_nie_dotyczy: 'Ten kod nie dotyczy wybranej opcji.', kod_ponizej_minimum: 'Tego kodu nie można użyć przy tej opcji.' };
+  // Komunikaty błędów Workera w języku kursu (t() z 01-podstawy.js)
+  const BLEDY = () => ({ brak_regulaminu: t('Zaznacz pole „Akceptuję Regulamin”.', 'Tick the box accepting the Terms of Service.'), nie_mozna_odstapic: t('Od tego zakupu nie można już odstąpić w Koncie. Napisz na info@houseofebm.com.', 'You can no longer withdraw from this purchase in your Account. Write to info@houseofebm.com.'), sprzedaz_wkrotce: t('Sprzedaż kursów ruszy w ciągu kilku dni. Napisz na info@houseofebm.com, jeśli chcesz kupić wcześniej.', 'Course sales will open within a few days. Write to info@houseofebm.com if you want to buy earlier.'), za_duzo: t('Wysłaliśmy już kilka linków. Sprawdź skrzynkę (także spam) albo spróbuj za godzinę.', 'We have already sent several links. Check your inbox (and spam) or try again in an hour.'), zly_email: t('Sprawdź adres e-mail.', 'Check your e-mail address.'),
+    link_niewazny: t('Link logowania wygasł albo był już nieważny. Poproś o nowy.', 'The sign-in link has expired or is no longer valid. Request a new one.'), google: t('Nie udało się zalogować przez Google.', 'Could not sign in with Google.'),
+    brak_zgody_14: t('Zaznacz pole o rozpoczęciu dostępu przed upływem 14 dni.', 'Tick the box about starting access before the 14 days are over.'), nieoplacone: t('Płatność nie została jeszcze potwierdzona. Jeśli pieniądze zeszły z konta, odśwież stronę za minutę.', 'The payment has not been confirmed yet. If the money has left your account, refresh the page in a minute.'), stara_sesja: t('Zaloguj się adresem e-mail użytym przy zakupie.', 'Sign in with the e-mail address you used for the purchase.'),
+    kod_nieznany: t('Nie ma takiego kodu albo już nie działa.', 'This code does not exist or no longer works.'), kod_wygasl: t('Ten kod już wygasł.', 'This code has expired.'), kod_wyczerpany: t('Limit użyć tego kodu się wyczerpał.', 'This code has reached its usage limit.'), kod_nie_dotyczy: t('Ten kod nie dotyczy wybranej opcji.', 'This code does not apply to the selected option.'), kod_ponizej_minimum: t('Tego kodu nie można użyć przy tej opcji.', 'This code cannot be used with this option.'),
+    kod_abonament_logowanie: t('Kod rabatowy na abonament działa po zalogowaniu: najpierw się zaloguj (przycisk konta u góry strony).', 'A discount code for the subscription works after signing in: sign in first (account button at the top of the page).'), kod_abonament_uzyty: t('Rabat na abonament przysługuje raz. Na tym koncie został już wykorzystany.', 'The subscription discount can be used once. It has already been used on this account.'), abonament_trwa: t('Masz już aktywny abonament, więc kod na abonament nie zadziała.', 'You already have an active subscription, so a subscription code will not work.'),
+    kod_wymaga_logowania: t('Kod daje bezpłatny dostęp do konta: najpierw się zaloguj (przycisk konta u góry strony).', 'This code gives free access to an account: sign in first (account button at the top of the page).'), kod_uzyty: t('Ten kod został już użyty na Twoim koncie dla tej opcji.', 'This code has already been used on your account for this option.') });
+  const data = sek => new Date(sek * 1000).toLocaleDateString(t('pl-PL', 'en-GB'));
 
   let stan = (() => { try { return JSON.parse(localStorage.getItem(KLUCZ)); } catch (e) { return null; } })();
   const zapisz = s => { stan = s; try { s ? localStorage.setItem(KLUCZ, JSON.stringify(s)) : localStorage.removeItem(KLUCZ); } catch (e) { /* tryb prywatny */ } pokazKonto(); };
@@ -28,8 +32,9 @@ const KONTO = (() => {
     if (r.status === 401 && stan && /^\/api\/(ja|tresc|konto)/.test(sciezka)) zapisz(null); // sesja wygasła
     return { status: r.status, d };
   }
+  const zalogowany = () => !!(stan && stan.sesja); // wyborOpcji ma własne „stan” (pola zgód)
   const wroc = () => ({ wroc: location.origin + location.pathname, hash: location.hash || '#/' });
-  const komunikat = d => BLEDY[d && d.blad] || 'Coś poszło nie tak. Spróbuj ponownie albo napisz na info@houseofebm.com.';
+  const komunikat = d => BLEDY()[d && d.blad] || t('Coś poszło nie tak. Spróbuj ponownie albo napisz na info@houseofebm.com.', 'Something went wrong. Try again or write to info@houseofebm.com.');
 
   // Dostęp do kursu (KATALOG.kursy[i].dostep): brak = publiczny, „logowanie” = darmowy po zalogowaniu, „platny” = zakup
   const rodzajDostepu = slug => { const k = KATALOG.kursy.find(x => x.slug === slug) || {}; return k.dostep || (k.platny ? 'platny' : null); };
@@ -63,6 +68,8 @@ const KONTO = (() => {
     if (przycisk) { przycisk.disabled = true; przycisk.dataset.tekst = przycisk.innerHTML; przycisk.textContent = 'Przechodzę do płatności…'; }
     const { status, d } = await api('POST', '/api/kup', { produkt, regulamin: await regulamin(), ...(zgoda ? { zgoda14: true } : {}), ...(zgodaUsl && zgodaUsl.checked ? { zgodaUsluga: true } : {}), ...(kod ? { kod } : {}), ...wroc() });
     if (status === 200 && d.url) { location.href = d.url; return; }
+    // Kod −100% na kurs albo pakiet: Worker od razu nadaje dostęp, bez kasy Stripe
+    if (status === 200 && d.przyznano) { const { ok, przyznano, ...konto } = d; zapisz({ ...stan, ...konto }); pasek('Kod przyjęty: dostęp jest odblokowany. Potwierdzenie przyjdzie e-mailem.'); trasa(); return; }
     if (przycisk) { przycisk.disabled = false; przycisk.innerHTML = przycisk.dataset.tekst; }
     alert(komunikat(d));
   }
@@ -76,11 +83,13 @@ const KONTO = (() => {
     const wybrana = () => opcje.find(o => o.getAttribute('aria-pressed') === 'true');
     // Kod rabatowy: Worker sprawdza go dla wybranej opcji i podaje cenę po rabacie; zmiana opcji sprawdza kod jeszcze raz
     const pole = $('[name=kod]', el), info = $('.k-kod-info', el);
+    if (opcje.every(o => o.dataset.kup.startsWith('usluga:'))) $('.k-kod', el).hidden = true; // kodów nie stosujemy do konsultacji (Regulamin § 10 ust. 8)
     let kod = null;
+    const tekstDalej = b.textContent, tekstPodp = podp.textContent;
     const cenaPrzed = o => { const c = $('.k-op-cena', o); if (!c.dataset.przed) c.dataset.przed = c.innerHTML; return c; };
     const sprawdzKod = async () => {
-      opcje.forEach(o => { const c = cenaPrzed(o); c.innerHTML = c.dataset.przed; });
-      kod = null;
+      opcje.forEach(o => { const c = cenaPrzed(o), n = $('.k-op-naj', o); c.innerHTML = c.dataset.przed; if (n) n.remove(); });
+      kod = null; b.textContent = tekstDalej; podp.textContent = tekstPodp;
       const k = pole.value.trim();
       if (!k) { info.hidden = true; return; }
       const o = wybrana(), { status, d } = await api('POST', '/api/rabat', { kod: k, produkt: o.dataset.kup });
@@ -88,8 +97,20 @@ const KONTO = (() => {
       if (status !== 200) { info.textContent = komunikat(d); return; }
       kod = d.kod;
       const c = cenaPrzed(o), okres = c.dataset.przed.match(/\s\/\s.*$/);
-      c.innerHTML = `<s>${zl(d.przed, d.waluta)}</s> ${zl(d.cena, d.waluta)}${okres ? okres[0] : ''}`;
-      info.textContent = `Kod ${d.kod}: ${d.opis}. Rabat odejmie się w kasie Stripe.`;
+      // Przekreślona jest cena odniesienia: najniższa z 30 dni przed obniżką (zwykle równa regularnej); bez przekreślenia, gdy kod jej nie obniża
+      // Rabat na część opłat abonamentu: nie „9,75 zł / mies.”, bo to nie jest stała cena
+      const okresZKodem = d.czas === 'once' ? (d.interwal === 'year' ? t(' za pierwszy rok', ' for the first year') : t(' za pierwszy miesiąc', ' for the first month'))
+        : `${okres ? t(okres[0], d.interwal === 'year' ? ' / year' : ' / month') : ''}${d.czas === 'repeating' ? t(` przez ${d.miesiace} mies.`, ` for ${d.miesiace} months`) : ''}`;
+      const kw = gr => t(zl(gr, d.waluta), `PLN ${(gr / 100).toFixed(gr % 100 ? 2 : 0)}`);
+      const naj = d.najnizsza, odniesienie = naj ? naj.cena : d.przed;
+      c.innerHTML = `${odniesienie > d.cena ? `<s>${kw(odniesienie)}</s> ` : ''}${kw(d.cena)}<span class="k-op-okres">${okresZKodem}</span>`;
+      if (naj) c.insertAdjacentHTML('afterend', `<span class="k-op-opis k-op-naj">${naj.od === 'sprzedaz' ? t('Najniższa cena od rozpoczęcia sprzedaży', 'Lowest price since the start of sales') : t('Najniższa cena z 30 dni przed obniżką', 'Lowest price in the 30 days before the reduction')}: ${kw(naj.cena)}</span>`);
+      const zaDarmo = d.cena === 0 && !d.abonament;
+      if (zaDarmo) { b.textContent = 'Odbierz dostęp'; podp.textContent = tekstPodp.replace('przejść do płatności', 'odebrać dostęp'); }
+      // Zasady kodu widoczne przed kasą: termin i limit użyć (Regulamin § 10 ust. 8)
+      const dzien = d.do && new Date(d.do * 1000).toLocaleDateString(t('pl-PL', 'en-GB'), { timeZone: 'Europe/Warsaw', day: 'numeric', month: 'long', year: 'numeric' });
+      const granice = (dzien ? t(` Kod ważny do ${dzien} włącznie.`, ` Code valid until ${dzien} (inclusive).`) : '') + (d.limit ? t(` Limit użyć kodu: ${d.limit} (łącznie dla wszystkich klientów).`, ` The code can be used ${d.limit} ${d.limit === 1 ? 'time' : 'times'} in total across all customers.`) : '');
+      info.textContent = (zaDarmo ? `Kod ${d.kod}: dostęp bez płatności${stan ? '' : ' (wymaga zalogowania)'}.` : d.abonament ? `${t('Kod', 'Code')} ${d.kod}: ${t(d.warunki.pl, d.warunki.en)} ${t(d.zasady.pl, d.zasady.en)}${zalogowany() ? '' : t(' Przed zapłatą zaloguj się.', ' Sign in before you pay.')}` : t(`Kod ${d.kod}: ${d.opis}. Rabat odejmie się w kasie Stripe.`, `Code ${d.kod} applied. The discount will be deducted at the Stripe checkout.`)) + granice;
     };
     $('[data-kod]', el).addEventListener('click', sprawdzKod);
     pole.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sprawdzKod(); } });
@@ -134,17 +155,17 @@ const KONTO = (() => {
   // Akceptacja zapamiętana w tej karcie (sessionStorage, z wersją Regulaminu), więc ponowne otwarcie okna jej nie powtarza.
   const AKC = 'hoebm-kursy:regulamin';
   function logowanie(el, poZalogowaniu) {
-    el.innerHTML = `<div class="k-akc"><p class="k-meta">Logowanie i Konto działają według <a href="../regulamin/" target="_blank" rel="noopener">Regulaminu</a> House of EBM.</p>
-        <p><button type="button" class="btn k-akc-btn">Zaakceptuj Regulamin i przejdź do logowania</button></p></div>
+    el.innerHTML = `<div class="k-akc"><p class="k-meta">${t('Logowanie i Konto działają według <a href="../regulamin/" target="_blank" rel="noopener">Regulaminu</a> House of EBM.', 'Sign-in and the Account are governed by the House of EBM <a href="../regulamin/" target="_blank" rel="noopener">Terms of Service</a> (in Polish).')}</p>
+        <p><button type="button" class="btn k-akc-btn">${t('Zaakceptuj Regulamin i przejdź do logowania', 'Accept the Terms and continue to sign-in')}</button></p></div>
       <div class="k-krok2" hidden><form class="k-login" novalidate>
-        <label for="kEmail">Adres e-mail</label>
-        <div class="k-wiersz"><input id="kEmail" type="email" autocomplete="email" inputmode="email" required placeholder="imie@przyklad.pl">
-        <button class="btn jasny" type="submit">Wyślij link</button></div>
-        <label class="k-pole"><input type="checkbox" name="newsletter"><span>Chcę dostawać newsletter House of EBM na podany e-mail: informacje o nowych kursach, materiałach i ofertach. Mogę się wypisać w każdej chwili. <a href="../regulamin/#newsletter" target="_blank" rel="noopener">Regulamin newslettera</a>.</span></label>
+        <label for="kEmail">${t('Adres e-mail', 'E-mail address')}</label>
+        <div class="k-wiersz"><input id="kEmail" type="email" autocomplete="email" inputmode="email" required placeholder="${t('imie@przyklad.pl', 'name@example.com')}">
+        <button class="btn jasny" type="submit">${t('Wyślij link', 'Send link')}</button></div>
+        <label class="k-pole"><input type="checkbox" name="newsletter"><span>${t('Chcę dostawać newsletter House of EBM na podany e-mail: informacje o nowych kursach, materiałach i ofertach. Mogę się wypisać w każdej chwili. <a href="../regulamin/#newsletter" target="_blank" rel="noopener">Regulamin newslettera</a>.', 'I want to receive the House of EBM newsletter at this e-mail: news about courses, materials and offers. I can unsubscribe at any time. <a href="../regulamin/#newsletter" target="_blank" rel="noopener">Newsletter terms</a> (in Polish).')}</span></label>
         <p class="k-info" role="status" hidden></p>
-      </form><div class="k-google" hidden><span>albo</span><div class="k-gbtn"></div>
-        <p class="k-meta">Google przekaże nam Twój adres e-mail. Nie dostaniemy dostępu do Twojego konta Google.</p></div></div>
-      <p class="k-adm">Administrator danych: House of EBM (Piotr Spychalski, Gdańsk). Do Konta wystarczy adres e-mail. <a href="../prywatnosc/" target="_blank" rel="noopener">Polityka prywatności</a></p>`;
+      </form><div class="k-google" hidden><span>${t('albo', 'or')}</span><div class="k-gbtn"></div>
+        <p class="k-meta">${t('Google przekaże nam Twój adres e-mail. Nie dostaniemy dostępu do Twojego konta Google.', 'Google will share your e-mail address with us. We do not get access to your Google account.')}</p></div></div>
+      <p class="k-adm">${t('Administrator danych: House of EBM (Piotr Spychalski, Gdańsk). Do Konta wystarczy adres e-mail. <a href="../prywatnosc/" target="_blank" rel="noopener">Polityka prywatności</a>', 'Data controller: House of EBM (Piotr Spychalski, Gdańsk, Poland). An e-mail address is all the Account needs. <a href="../prywatnosc/" target="_blank" rel="noopener">Privacy Policy</a> (in Polish)')}</p>`;
     const f = $('form', el), info = $('.k-info', el), krok1 = $('.k-akc', el), krok2 = $('.k-krok2', el);
     const zgody = () => ({ newsletter: f.newsletter.checked });
     let wersja = null;
@@ -161,7 +182,7 @@ const KONTO = (() => {
           const { status, d } = await api('POST', '/api/zaloguj/google', { credential: r.credential, zgody: zgody(), regulamin: wersja });
           if (status === 200) { zapisz(d); if (poZalogowaniu) poZalogowaniu(); trasa(); } else { info.hidden = false; info.textContent = komunikat(d); }
         } });
-        window.google.accounts.id.renderButton($('.k-gbtn', g), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'pl', width: Math.min(400, Math.max(240, $('.k-wiersz', el).offsetWidth || 300)) });
+        window.google.accounts.id.renderButton($('.k-gbtn', g), { theme: 'outline', size: 'large', text: 'signin_with', locale: JEZYK, width: Math.min(400, Math.max(240, $('.k-wiersz', el).offsetWidth || 300)) });
       });
     };
     $('.k-akc-btn', el).addEventListener('click', () => { pokazKrok2(); $('#kEmail', el).focus(); });
@@ -173,7 +194,7 @@ const KONTO = (() => {
       const { status, d } = await api('POST', '/api/zaloguj', { email, zgody: zgody(), regulamin: wersja || await regulamin(), ...wroc() });
       b.disabled = false; info.hidden = false;
       info.innerHTML = status === 200
-        ? `Wysłaliśmy link logowania na <b>${esc(email)}</b>. Kliknij go w ciągu 20 minut, najlepiej w tej przeglądarce.${d.link ? ` <br><small>Tryb testowy: <a href="${esc(d.link)}">otwórz link</a></small>` : ''}`
+        ? `${t(`Wysłaliśmy link logowania na <b>${esc(email)}</b>. Kliknij go w ciągu 20 minut, najlepiej w tej przeglądarce.`, `We have sent a sign-in link to <b>${esc(email)}</b>. Click it within 20 minutes, ideally in this browser.`)}${d.link ? ` <br><small>${t('Tryb testowy', 'Test mode')}: <a href="${esc(d.link)}">${t('otwórz link', 'open link')}</a></small>` : ''}`
         : esc(komunikat(d));
     });
   }
@@ -186,20 +207,20 @@ const KONTO = (() => {
 
   // Zablokowana lekcja (hak z lekcja()): oferta i logowanie
   function blokada(el, k, l) {
-    if (!API) { el.insertAdjacentHTML('beforeend', `<p>${rodzajDostepu(k.slug) === 'logowanie' ? 'Logowanie' : 'Zakup kursów'} uruchamiamy wkrótce. Pytania: <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>.</p>`); return; }
+    if (!API) { el.insertAdjacentHTML('beforeend', `<p>${rodzajDostepu(k.slug) === 'logowanie' ? t('Logowanie uruchamiamy wkrótce.', 'Sign-in is coming soon.') : t('Zakup kursów uruchamiamy wkrótce.', 'Course purchases are coming soon.')} ${t('Pytania', 'Questions')}: <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>.</p>`); return; }
     if (maDostep(k.slug)) {
-      el.insertAdjacentHTML('beforeend', `<p>Masz dostęp do tego kursu, ale nie udało się wczytać lekcji. <button type="button" class="link" id="kPonow">Spróbuj ponownie</button></p>`);
+      el.insertAdjacentHTML('beforeend', `<p>${t('Masz dostęp do tego kursu, ale nie udało się wczytać lekcji.', 'You have access to this course, but the lesson could not be loaded.')} <button type="button" class="link" id="kPonow">${t('Spróbuj ponownie', 'Try again')}</button></p>`);
       $('#kPonow', el).addEventListener('click', () => { k._tresc = 0; trasa(); });
       return;
     }
     if (rodzajDostepu(k.slug) === 'logowanie') {
-      el.insertAdjacentHTML('beforeend', `<h2 class="k-h">Zaloguj się, kurs jest bezpłatny</h2><div id="kLogin"></div>`);
+      el.insertAdjacentHTML('beforeend', `<h2 class="k-h">${t('Zaloguj się, kurs jest bezpłatny', 'Sign in: this course is free')}</h2><div id="kLogin"></div>`);
       logowanie($('#kLogin', el));
       return;
     }
     el.insertAdjacentHTML('beforeend', `<div class="k-oferta" id="kOferta"></div>${stan
-      ? `<p class="k-meta">Zalogowano jako <b>${esc(stan.email)}</b>, bez dostępu do tego kursu. <button type="button" class="link" id="kWyloguj">Wyloguj</button></p>`
-      : `<h2 class="k-h">Masz już dostęp?</h2><div id="kLogin"></div>`}`);
+      ? `<p class="k-meta">${t(`Zalogowano jako <b>${esc(stan.email)}</b>, bez dostępu do tego kursu.`, `Signed in as <b>${esc(stan.email)}</b>, without access to this course.`)} <button type="button" class="link" id="kWyloguj">${t('Wyloguj', 'Sign out')}</button></p>`
+      : `<h2 class="k-h">${t('Masz już dostęp?', 'Already have access?')}</h2><div id="kLogin"></div>`}`);
     oferta($('#kOferta', el), k.slug);
     if (stan) $('#kWyloguj', el).addEventListener('click', () => { zapisz(null); trasa(); });
     else logowanie($('#kLogin', el));
@@ -215,14 +236,14 @@ const KONTO = (() => {
     box.className = 'k-zakup';
     const cel = $('.start', app);
     if (!platny(k.slug)) {
-      box.innerHTML = `<h2>Kurs bezpłatny po zalogowaniu</h2><p>Bez logowania dostępny jest program i ${lekcjiSlownie(wolne)} z podglądem. Po zalogowaniu otworzą się wszystkie lekcje. Bez haseł: link na e-mail albo konto Google.</p>
-        <p><button type="button" class="btn" data-konto>Zaloguj się</button></p>`;
+      box.innerHTML = `<h2>${t('Kurs bezpłatny po zalogowaniu', 'Free course after sign-in')}</h2><p>${t(`Bez logowania dostępny jest program i ${lekcjiSlownie(wolne)} z podglądem. Po zalogowaniu otworzą się wszystkie lekcje. Bez haseł: link na e-mail albo konto Google.`, `Without signing in you can see the syllabus and ${lekcjiSlownie(wolne)} as a preview. After signing in, all lessons open. No passwords: a link by e-mail or your Google account.`)}</p>
+        <p><button type="button" class="btn" data-konto>${t('Zaloguj się', 'Sign in')}</button></p>`;
       cel ? cel.after(box) : app.firstElementChild.appendChild(box);
       $('[data-konto]', box).addEventListener('click', otworzKonto);
       return;
     }
-    box.innerHTML = `<h2>Pełna wersja kursu</h2><p>Bez zakupu dostępny jest program i ${lekcjiSlownie(wolne)} z podglądem. Zakup odblokowuje wszystkie lekcje, filmy i quiz.</p>
-      <div class="k-oferta"></div><p class="k-meta">${stan ? `Zalogowano jako <b>${esc(stan.email)}</b>.` : `Masz już dostęp? <button type="button" class="link" data-konto>Zaloguj się</button>`}</p>`;
+    box.innerHTML = `<h2>${t('Pełna wersja kursu', 'Full version of the course')}</h2><p>${t(`Bez zakupu dostępny jest program i ${lekcjiSlownie(wolne)} z podglądem. Zakup odblokowuje wszystkie lekcje, filmy i quiz.`, `Without buying you can see the syllabus and ${lekcjiSlownie(wolne)} as a preview. Buying unlocks all lessons, videos and the quiz.`)}</p>
+      <div class="k-oferta"></div><p class="k-meta">${stan ? t(`Zalogowano jako <b>${esc(stan.email)}</b>.`, `Signed in as <b>${esc(stan.email)}</b>.`) : `${t('Masz już dostęp?', 'Already have access?')} <button type="button" class="link" data-konto>${t('Zaloguj się', 'Sign in')}</button>`}</p>`;
     cel ? cel.after(box) : app.firstElementChild.appendChild(box);
     oferta($('.k-oferta', box), k.slug);
     const z = $('[data-konto]', box);
@@ -235,8 +256,8 @@ const KONTO = (() => {
     if (!h || !API) return;
     let b = $('#kontoBtn', h);
     if (!b) { b = document.createElement('button'); b.type = 'button'; b.id = 'kontoBtn'; b.className = 'link k-btn'; b.setAttribute('aria-haspopup', 'dialog'); b.addEventListener('click', otworzKonto); h.appendChild(b); }
-    b.textContent = stan ? stan.email : 'Zaloguj się';
-    b.title = stan ? 'Twoje konto' : 'Zaloguj się, żeby otworzyć kupione kursy';
+    b.textContent = stan ? stan.email : t('Zaloguj się', 'Sign in');
+    b.title = stan ? t('Twoje konto', 'Your account') : t('Zaloguj się, żeby otworzyć kupione kursy', 'Sign in to open the courses you bought');
   }
   function otworzKonto() {
     let d = $('#kontoOkno');
@@ -246,62 +267,64 @@ const KONTO = (() => {
       document.body.appendChild(d);
     }
     const tytul = kursy => kursy.map(s => (KATALOG.kursy.find(x => x.slug === s) || { title: s }).title);
-    d.innerHTML = `<form method="dialog"><button class="zamknij" aria-label="Zamknij">✕</button></form><h2 id="kontoTytul">${stan ? 'Twoje konto' : 'Zaloguj się'}</h2><div class="k-tresc"></div>`;
-    const t = $('.k-tresc', d);
+    d.innerHTML = `<form method="dialog"><button class="zamknij" aria-label="${t('Zamknij', 'Close')}">✕</button></form><h2 id="kontoTytul">${stan ? t('Twoje konto', 'Your account') : t('Zaloguj się', 'Sign in')}</h2><div class="k-tresc"></div>`;
+    const tr = $('.k-tresc', d);
     if (!stan) {
-      t.innerHTML = `<p>Bez haseł: dostaniesz link logowania na e-mail albo zalogujesz się przez Google. Jeśli masz już kupiony kurs, podaj adres użyty przy zakupie.</p><div></div>`;
-      logowanie(t.lastElementChild, () => d.close());
+      tr.innerHTML = `<p>${t('Bez haseł: dostaniesz link logowania na e-mail albo zalogujesz się przez Google. Jeśli masz już kupiony kurs, podaj adres użyty przy zakupie.', 'No passwords: you get a sign-in link by e-mail or sign in with Google. If you have already bought a course, use the address from the purchase.')}</p><div></div>`;
+      logowanie(tr.lastElementChild, () => d.close());
     } else {
       const a = stan.abonament, w = stan.wszystkie && stan.wszystkie.aktywny ? stan.wszystkie : null;
-      const dostep = w ? [`Wszystkie kursy ${w.do ? `do ${new Date(w.do * 1000).toLocaleDateString('pl-PL')}` : '(bez limitu czasu)'}`] : tytul(stan.kursy || []);
+      const dostep = w ? [w.do ? t(`Wszystkie kursy do ${data(w.do)}`, `All courses until ${data(w.do)}`) : t('Wszystkie kursy (bez limitu czasu)', 'All courses (no time limit)')] : tytul(stan.kursy || []);
       const z = stan.zgody || {};
-      t.innerHTML = `<p><b>${esc(stan.email)}</b></p>
-        ${a ? `<p>${esc(a.nazwa || 'Abonament')}: ${a.aktywny ? `${a.status === 'past_due' ? 'płatność nieudana, ponawiamy' : 'aktywny'}${a.do ? `, opłacony do ${new Date(a.do * 1000).toLocaleDateString('pl-PL')}` : ''}` : 'nieaktywny'}</p>` : ''}
-        <p>${dostep.length ? `Dostęp: ${dostep.map(esc).join(', ')}.` : 'Na tym adresie nie ma jeszcze kupionych kursów.'}</p>
-        ${stan.konsultacje ? `<p>Konsultacje 1 h: do wykorzystania ${stan.konsultacje.zostalo} z ${stan.konsultacje.kupione}${stan.konsultacje.zostalo ? ' · termin: napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>' : ''}.</p>` : ''}
-        ${(stan.odstapienie || []).map(x => `<p class="k-odst">${esc(x.nazwa)}, ${zl(x.kwota, x.waluta)}, kupione ${new Date(x.kiedy * 1000).toLocaleDateString('pl-PL')}. <button type="button" class="link" data-odstap="${esc(x.id)}">Odstąp od umowy tutaj</button></p>`).join('')}
-        <fieldset class="k-zgody"><legend>Zgoda (nieobowiązkowa, możesz ją zmienić w każdej chwili)</legend>
-          <label class="k-pole"><input type="checkbox" name="newsletter"${z.newsletter ? ' checked' : ''}><span>Newsletter House of EBM: nowe kursy, materiały i oferty</span></label>
+      tr.innerHTML = `<p><b>${esc(stan.email)}</b></p>
+        ${a ? `<p>${esc(a.nazwa || t('Abonament', 'Subscription'))}: ${a.aktywny ? `${a.status === 'past_due' ? t('płatność nieudana, ponawiamy', 'payment failed, we are retrying') : t('aktywny', 'active')}${a.do ? `, ${t('opłacony do', 'paid until')} ${data(a.do)}` : ''}` : t('nieaktywny', 'inactive')}</p>` : ''}
+        <p>${dostep.length ? `${t('Dostęp', 'Access')}: ${dostep.map(esc).join(', ')}.` : t('Na tym adresie nie ma jeszcze kupionych kursów.', 'There are no purchased courses on this address yet.')}</p>
+        ${stan.konsultacje ? `<p>${t(`Konsultacje 1 h: do wykorzystania ${stan.konsultacje.zostalo} z ${stan.konsultacje.kupione}`, `1-hour consultations: ${stan.konsultacje.zostalo} of ${stan.konsultacje.kupione} left`)}${stan.konsultacje.zostalo ? t(' · termin: napisz na <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>', ' · to book, write to <a href="mailto:info@houseofebm.com">info@houseofebm.com</a>') : ''}.</p>` : ''}
+        ${(stan.odstapienie || []).map(x => `<p class="k-odst">${esc(x.nazwa)}, ${zl(x.kwota, x.waluta)}, ${t('kupione', 'bought')} ${data(x.kiedy)}. <button type="button" class="link" data-odstap="${esc(x.id)}">${t('Odstąp od umowy tutaj', 'Withdraw from the contract here')}</button></p>`).join('')}
+        <fieldset class="k-zgody"><legend>${t('Zgoda (nieobowiązkowa, możesz ją zmienić w każdej chwili)', 'Consent (optional, you can change it at any time)')}</legend>
+          <label class="k-pole"><input type="checkbox" name="newsletter"${z.newsletter ? ' checked' : ''}><span>${t('Newsletter House of EBM: nowe kursy, materiały i oferty', 'House of EBM newsletter: new courses, materials and offers')}</span></label>
           <span class="k-meta" id="kZgodyInfo" role="status"></span></fieldset>
-        <p class="k-akcje">${stan.portal ? `<button type="button" class="btn jasny" id="kPortal">${a && a.aktywny ? 'Zarządzaj abonamentem' : 'Płatności i faktury'}</button>` : ''}<button type="button" class="link" id="kWyl">Wyloguj</button></p>
-        <p class="k-meta"><button type="button" class="link" id="kWylWsz">Wyloguj na wszystkich urządzeniach</button></p>
-        <p class="k-meta"><button type="button" class="link" id="kUsun">Usuń konto</button></p>`;
-      $('#kWyl', t).addEventListener('click', () => { zapisz(null); d.close(); trasa(); });
+        <p class="k-akcje">${stan.portal ? `<button type="button" class="btn jasny" id="kPortal">${a && a.aktywny ? t('Zarządzaj abonamentem', 'Manage subscription') : t('Płatności i faktury', 'Payments and invoices')}</button>` : ''}<button type="button" class="link" id="kWyl">${t('Wyloguj', 'Sign out')}</button></p>
+        <p class="k-meta"><button type="button" class="link" id="kWylWsz">${t('Wyloguj na wszystkich urządzeniach', 'Sign out on all devices')}</button></p>
+        <p class="k-meta"><button type="button" class="link" id="kUsun">${t('Usuń konto', 'Delete account')}</button></p>`;
+      $('#kWyl', tr).addEventListener('click', () => { zapisz(null); d.close(); trasa(); });
       // Unieważnia wszystkie sesje tego konta (Worker podbija wersję sesji), potem wylogowuje tutaj
-      $('#kWylWsz', t).addEventListener('click', async () => {
+      $('#kWylWsz', tr).addEventListener('click', async () => {
         const { status, d: r } = await api('POST', '/api/wyloguj', {});
         if (status !== 200 && status !== 401) return alert(komunikat(r));
-        zapisz(null); d.close(); pasek('Wylogowano na wszystkich urządzeniach.'); trasa();
+        zapisz(null); d.close(); pasek(t('Wylogowano na wszystkich urządzeniach.', 'Signed out on all devices.')); trasa();
       });
       // Potwierdzenie w oknie Konta (zamiast confirm): tekst, przycisk działania i „Anuluj” (wraca do Konta)
       const potwierdz = (tekst, przycisk, dzialanie) => {
-        t.innerHTML = `<p>${tekst}</p><p class="k-akcje"><button type="button" class="btn" id="kTak">${przycisk}</button><button type="button" class="link" id="kNie">Anuluj</button></p><p class="k-info" role="status" hidden></p>`;
-        $('#kNie', t).addEventListener('click', otworzKonto);
-        const b = $('#kTak', t);
-        b.addEventListener('click', async () => { b.disabled = true; const blad = await dzialanie(); if (blad) { b.disabled = false; const i = $('.k-info', t); i.hidden = false; i.textContent = blad; } });
+        tr.innerHTML = `<p>${tekst}</p><p class="k-akcje"><button type="button" class="btn" id="kTak">${przycisk}</button><button type="button" class="link" id="kNie">${t('Anuluj', 'Cancel')}</button></p><p class="k-info" role="status" hidden></p>`;
+        $('#kNie', tr).addEventListener('click', otworzKonto);
+        const b = $('#kTak', tr);
+        b.addEventListener('click', async () => { b.disabled = true; const blad = await dzialanie(); if (blad) { b.disabled = false; const i = $('.k-info', tr); i.hidden = false; i.textContent = blad; } });
       };
-      $('#kUsun', t).addEventListener('click', () => potwierdz(
-        `Usunięcie konta jest trwałe. Stracisz dostęp do kursów bezpłatnych i kupionych${dostep.length ? ` (${dostep.map(esc).join(', ')})` : ''}.${a && a.aktywny ? ' Abonament zostanie od razu anulowany.' : ''} Dane zakupów zachowamy tak długo, jak wymagają tego przepisy podatkowe.`,
-        'Usuń konto na stałe', async () => {
+      $('#kUsun', tr).addEventListener('click', () => potwierdz(
+        t(`Usunięcie konta jest trwałe. Stracisz dostęp do kursów bezpłatnych i kupionych${dostep.length ? ` (${dostep.map(esc).join(', ')})` : ''}.${a && a.aktywny ? ' Abonament zostanie od razu anulowany.' : ''} Dane zakupów zachowamy tak długo, jak wymagają tego przepisy podatkowe.`,
+          `Deleting your account is permanent. You will lose access to free and purchased courses${dostep.length ? ` (${dostep.map(esc).join(', ')})` : ''}.${a && a.aktywny ? ' Your subscription will be cancelled immediately.' : ''} We keep purchase records for as long as tax law requires.`),
+        t('Usuń konto na stałe', 'Delete account permanently'), async () => {
           const { status, d: r } = await api('POST', '/api/konto/usun', { potwierdz: true });
           if (status !== 200) return komunikat(r);
-          zapisz(null); d.close(); pasek('Konto usunięte.'); trasa();
+          zapisz(null); d.close(); pasek(t('Konto usunięte.', 'Account deleted.')); trasa();
         }));
-      $$('[data-odstap]', t).forEach(o => o.addEventListener('click', () => {
+      $$('[data-odstap]', tr).forEach(o => o.addEventListener('click', () => {
         const x = stan.odstapienie.find(y => y.id === o.dataset.odstap);
-        potwierdz(`Czy na pewno chcesz odstąpić od umowy: ${esc(x.nazwa)}? Konsultacje z tego zakupu zostaną anulowane, a ${zl(x.kwota, x.waluta)} zwrócimy w ciągu 14 dni tą samą metodą płatności.`,
-          'Potwierdzam odstąpienie od umowy', async () => {
+        potwierdz(t(`Czy na pewno chcesz odstąpić od umowy: ${esc(x.nazwa)}? Konsultacje z tego zakupu zostaną anulowane, a ${zl(x.kwota, x.waluta)} zwrócimy w ciągu 14 dni tą samą metodą płatności.`,
+            `Are you sure you want to withdraw from the contract: ${esc(x.nazwa)}? Consultations from this purchase will be cancelled and we will refund ${zl(x.kwota, x.waluta)} within 14 days using the same payment method.`),
+          t('Potwierdzam odstąpienie od umowy', 'I confirm withdrawal from the contract'), async () => {
             const { status, d: r } = await api('POST', '/api/konto/odstap', { zakup: x.id, potwierdz: true });
             if (status !== 200) return komunikat(r);
-            zapisz({ ...stan, ...r }); pasek('Odstąpienie od umowy przyjęte. Potwierdzenie wysłaliśmy e-mailem.'); otworzKonto();
+            zapisz({ ...stan, ...r }); pasek(t('Odstąpienie od umowy przyjęte. Potwierdzenie wysłaliśmy e-mailem.', 'Withdrawal accepted. We have sent a confirmation by e-mail.')); otworzKonto();
           });
       }));
-      $$('.k-zgody input', t).forEach(i => i.addEventListener('change', async () => {
-        const info = $('#kZgodyInfo', t);
+      $$('.k-zgody input', tr).forEach(i => i.addEventListener('change', async () => {
+        const info = $('#kZgodyInfo', tr);
         const { status, d: r } = await api('POST', '/api/konto/zgody', { [i.name]: i.checked });
-        if (status === 200) { zapisz({ ...stan, ...r }); info.textContent = 'Zapisano.'; } else { i.checked = !i.checked; info.textContent = komunikat(r); }
+        if (status === 200) { zapisz({ ...stan, ...r }); info.textContent = t('Zapisano.', 'Saved.'); } else { i.checked = !i.checked; info.textContent = komunikat(r); }
       }));
-      const p = $('#kPortal', t);
+      const p = $('#kPortal', tr);
       if (p) p.addEventListener('click', async () => {
         p.disabled = true;
         const { status, d: r } = await api('POST', '/api/konto/portal', wroc());
@@ -345,22 +368,26 @@ const KONTO = (() => {
   }
 
   // Powrót z linku logowania (?zaloguj=…) albo z Stripe Checkout (?kupiono=…): adres bez parametrów, potem przerysowanie
+  // Przycisk konta w pasku powstaje przed trasą: po zmianie języka kursu napis się odświeża
+  if (typeof document.addEventListener === 'function') document.addEventListener('hoebm-jezyk', pokazKonto);
   async function start() {
     pokazKonto();
     if (!API) return;
-    const q = new URLSearchParams(location.search), t = q.get('zaloguj'), s = q.get('kupiono'), kons = q.has('konsultacje');
-    if (t || s || kons) history.replaceState(null, '', location.pathname + location.hash);
+    const q = new URLSearchParams(location.search), tok = q.get('zaloguj'), s = q.get('kupiono'), kons = q.has('konsultacje');
+    if (tok || s || kons) history.replaceState(null, '', location.pathname + location.hash);
+    // Komunikaty po powrocie (link logowania, kasa Stripe) w języku kursu z adresu, zanim trasa() go ustawi
+    ustawJezyk(/^#\/[\w-]+-en(\/|$)/.test(location.hash) ? 'en' : 'pl');
     if (kons) otworzKonsultacje();
-    if (t) {
-      const { status, d } = await api('POST', '/api/zaloguj/link', { t });
-      if (status === 200) { zapisz(d); pasek(`Zalogowano: ${d.email}`); } else pasek(komunikat(d));
+    if (tok) {
+      const { status, d } = await api('POST', '/api/zaloguj/link', { t: tok });
+      if (status === 200) { zapisz(d); pasek(`${t('Zalogowano', 'Signed in')}: ${d.email}`); } else pasek(komunikat(d));
       return trasa();
     }
     if (s) {
       const { status, d } = await api('POST', '/api/kupiono', { s });
       // Sesję po zakupie Worker daje tylko zalogowanemu kupującemu; zakup bez logowania: link logowania na adres z płatności
-      if (status === 200 && d.sesja) { zapisz(d); pasek('Dziękujemy! Zakup potwierdzony, kurs jest odblokowany. Potwierdzenie przyjdzie e-mailem.'); }
-      else if (status === 200) pasek('Dziękujemy! Zakup potwierdzony. Na adres podany przy płatności wysłaliśmy link logowania: kliknij go, żeby otworzyć kurs.');
+      if (status === 200 && d.sesja) { zapisz(d); pasek(t('Dziękujemy! Zakup potwierdzony, kurs jest odblokowany. Potwierdzenie przyjdzie e-mailem.', 'Thank you! Purchase confirmed, the course is unlocked. A confirmation will follow by e-mail.')); }
+      else if (status === 200) pasek(t('Dziękujemy! Zakup potwierdzony. Na adres podany przy płatności wysłaliśmy link logowania: kliknij go, żeby otworzyć kurs.', 'Thank you! Purchase confirmed. We have sent a sign-in link to the address used for payment: click it to open the course.'));
       else pasek(komunikat(d));
       return trasa();
     }
@@ -389,7 +416,7 @@ const KONTO = (() => {
   .k-akc{margin:6px 0 4px}.k-akc .k-meta{margin:0 0 10px}.k-akc-btn{width:100%;max-width:400px}
   .k-kod{margin:12px 0 0;font-size:14px}.k-kod summary{cursor:pointer;color:var(--muted)}
   .k-kod-pole{display:flex;gap:8px;margin:8px 0 4px}.k-kod-pole input{flex:1;min-width:0;max-width:220px;font:500 16px/1.2 var(--mono);text-transform:uppercase;padding:8px 10px;border:1px solid var(--hair);background:transparent;color:var(--ink)}
-  .k-kod-info{margin:0}.k-op-cena s{opacity:.6;font-weight:400;margin-right:4px}
+  .k-op-naj{text-align:right;opacity:1}.k-op-cena:has(.k-op-okres){white-space:normal}@media (max-width:560px){.k-op-okres{display:block;font-size:12px}}.k-kod-info{margin:0}.k-op-cena s{opacity:.6;font-weight:400;margin-right:4px}
   .k-adm{font-size:11px;line-height:1.4;color:var(--muted);margin:16px 0 0}.k-adm a{color:inherit}
   .k-google .btn{margin-bottom:6px}.k-google .k-meta{font-size:12px;margin:6px 0 0}
   .k-odst{font-size:14px}

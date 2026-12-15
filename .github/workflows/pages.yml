@@ -51,6 +51,20 @@ jobs:
             if (/initStudio|ROLKA/.test(h) || !h.includes('crypto.subtle.decrypt')) { console.error(f + ' nie jest zaszyfrowane'); process.exit(1); }
           }"
           cp -R dist ../dist/sports-academy
+      # SURGITOME (publiczne repo piotrspychalski/surgitome) → /surgitome/: ostatni commit main, dla którego przeszły testy w tamtym repo
+      # (trwają ok. 20 min, tu się ich nie powtarza). Panel autora i badanie STUDY zostają pod piotrspychalski.pl/surgitome/{admin,study}/.
+      - name: SURGITOME (budowa, kopia do dist/surgitome/)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA=$(gh api 'repos/piotrspychalski/surgitome/actions/workflows/pages.yml/runs?branch=main&status=success&per_page=1' --jq '.workflow_runs[0].head_sha')
+          echo "$SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "SURGITOME: brak commita z zielonymi testami"; exit 1; }
+          echo "SURGITOME: $SHA"
+          git init -q surgitome && cd surgitome
+          git fetch -q --depth 1 https://github.com/piotrspychalski/surgitome.git "$SHA" && git checkout -q FETCH_HEAD
+          node build.js
+          grep -q '<title>SURGITOME' dist/surgitome.html
+          mkdir -p ../dist/surgitome && cp dist/surgitome.html ../dist/surgitome/index.html
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with: { path: dist }

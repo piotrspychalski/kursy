@@ -52,8 +52,8 @@
 <script>
 // Język strony: wybór zapisany w przeglądarce, inaczej język przeglądarki (polski albo angielski). Ustawiany przed rysowaniem.
 (function () {
-  var l = null;
-  try { l = localStorage.getItem('hoebm-lang'); } catch (e) {}
+  var l = (/[?&]lang=(pl|en)(?:&|$)/.exec(location.search) || [])[1] || null;   // ?lang= ze wspólnego paska (src/publiczne/pasek.js)
+  try { l = l || localStorage.getItem('hoebm-lang'); } catch (e) {}
   if (l !== 'pl' && l !== 'en') l = /^pl\b/i.test(navigator.language || '') ? 'pl' : 'en';
   document.documentElement.lang = l;
 })();
@@ -81,11 +81,8 @@ html[lang="pl"] [lang="en"]:not(html), html[lang="en"] [lang="pl"]:not(html) { d
 .top nav .sekcje { display: contents; }
 .top nav a { color: var(--ink-2); text-decoration: none; white-space: nowrap; }
 .top nav a:hover { color: var(--ink); text-decoration: underline; }
-.jezyk { display: flex; border: 1px solid var(--ink); }
 .menu-btn { display: none; border: 1px solid var(--ink); background: transparent; color: var(--ink); font: 400 18px/1 var(--sans); width: 36px; height: 30px; cursor: pointer; }
 .menu-btn[aria-expanded="true"] { background: var(--ink); color: #fff; }
-.jezyk button { font: 600 12px var(--mono); border: 0; background: transparent; color: var(--ink); padding: 4px 8px; cursor: pointer; }
-html[lang="pl"] .jezyk [data-l="pl"], html[lang="en"] .jezyk [data-l="en"] { background: var(--ink); color: #fff; }
 .soc { display: flex; gap: 10px; }
 .soc a { display: block; color: var(--ink-2); }
 .soc a:hover { color: var(--ink); }
@@ -189,6 +186,7 @@ footer span.v { font-family: var(--mono); }
   .top { gap: 12px; padding: 0 14px; }
   .top .brand img { height: 30px; }
   .top .soc { display: none; }
+  [data-pasek] .top nav { margin-left: auto; }
   .menu-btn { display: block; order: 2; }
   .top nav .sekcje { display: none; position: absolute; top: var(--top); left: 0; right: 0; flex-direction: column; background: var(--paper);
     border-bottom: 2px solid var(--ink); padding: 6px 14px 12px; }
@@ -221,11 +219,7 @@ footer span.v { font-family: var(--mono); }
       <a href="kursy/"><span lang="pl">Kursy on-line</span><span lang="en">Online courses</span></a>
       <a href="#doradztwo"><span lang="pl">Doradztwo</span><span lang="en">Consultancy</span></a>
       <a href="#granty"><span lang="pl">Granty</span><span lang="en">Grants</span></a>
-      <a href="#o-autorze"><span lang="pl">O autorze</span><span lang="en">About</span></a>
       <a href="#kontakt"><span lang="pl">Kontakt</span><span lang="en">Contact</span></a>
-    </span>
-    <span class="jezyk" role="group" aria-label="Język / Language">
-      <button type="button" data-l="pl" aria-label="Polski">PL</button><button type="button" data-l="en" aria-label="English">EN</button>
     </span>
     <span class="soc">
       <a href="https://www.facebook.com/House-of-EBM-112179820701393" aria-label="House of EBM na Facebooku" rel="noopener"><svg><use href="#fb"/></svg></a>
@@ -268,7 +262,7 @@ footer span.v { font-family: var(--mono); }
         <span class="etyk">Courses · EN</span>
         <div>
           <h3><a href="courses/"><span lang="pl">Kursy po angielsku</span><span lang="en">Courses in English</span></a></h3>
-          <p class="wkrotce"><span lang="pl">Angielskie wersje kursów EBM 001, 101, 201 i 302 są w przygotowaniu. Po polsku wszystkie są dostępne już teraz.</span><span lang="en">English editions of EBM 001, 101, 201 and 302 are in preparation. All of them are available in Polish now.</span></p>
+          <p class="wkrotce"><span lang="pl">Po angielsku: <a href="kursy/#/ebm-001-en">EBM 001</a> już dostępny, z filmami; <a href="kursy/#/ebm-201-en">EBM 201</a> jako tekst, filmy %TERMIN_201_FILMY_PL%; EBM 101: tekst wkrótce, filmy %TERMIN_101_FILMY_PL%; EBM 302 %TERMIN_302_PL%. Po polsku wszystkie kursy są dostępne już teraz.</span><span lang="en">In English: <a href="kursy/#/ebm-001-en">EBM 001</a> available now, with videos; <a href="kursy/#/ebm-201-en">EBM 201</a> as text, videos %TERMIN_201_FILMY_EN%; EBM 101: text soon, videos %TERMIN_101_FILMY_EN%; EBM 302 %TERMIN_302_EN%. All courses are available in Polish now.</span></p>
         </div>
       </li>
       <li>
@@ -409,12 +403,8 @@ footer span.v { font-family: var(--mono); }
   menu.addEventListener('click', function (e) { if (e.target.closest('a')) ustaw(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') ustaw(false); });
 })();
-document.querySelectorAll('.jezyk button').forEach(function (b) {
-  b.addEventListener('click', function () {
-    document.documentElement.lang = b.dataset.l;
-    try { localStorage.setItem('hoebm-lang', b.dataset.l); } catch (e) {}
-  });
-});
+// PL/EN jest we wspólnym pasku (pasek.js, on też zapamiętuje wybór): obie wersje są w tej stronie, więc wystarczy zmienić lang
+document.addEventListener('pasek:jezyk', function (e) { e.preventDefault(); document.documentElement.lang = e.detail; });
 </script>
 </body>
 </html>

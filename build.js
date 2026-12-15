@@ -27,6 +27,12 @@ const must = (s, from, to, what) => { if (!s.includes(from)) { console.error(`bu
 const b64 = f => 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(R, f)).toString('base64');
 
 const site = JSON.parse(read('content/site.json'));
+// Terminy kursów EN (site.json → terminyEN): jedno miejsce do zmiany, znaczniki %TERMIN_<klucz>_PL% i %TERMIN_<klucz>_EN%
+const terminy = s => s.replace(/%TERMIN_([A-Z0-9_]+?)_(PL|EN)%/g, (z, k, j) => {
+  const t = (site.terminyEN || {})[k];
+  if (!t || !t[j.toLowerCase()]) { console.error(`build: brak terminu ${z} w content/site.json (terminyEN)`); process.exit(1); }
+  return t[j.toLowerCase()];
+});
 const PLIK_PRODUKTOW = process.env.PRODUKTY ? path.resolve(process.env.PRODUKTY) : path.join(R, 'worker', 'produkty.json');
 const PROD = fs.existsSync(PLIK_PRODUKTOW) ? JSON.parse(fs.readFileSync(PLIK_PRODUKTOW, 'utf8')) : {};
 const logowanie = new Set(PROD.logowanie || []), podglad = PROD.podglad || {};
@@ -154,6 +160,10 @@ const licznik = h => {
   return h.replace('</head>', js + '\n</head>');
 };
 
+// Wspólny pasek wszystkich stron (House of EBM, Sports Academy, SURGITOME, O autorze, Portfolio; PL/EN): src/publiczne/pasek.js
+// Strona z <header class="top">: jej menu przechodzi do paska, logo znika (jeden rząd)
+const PASEK = '<script src="/pasek.js" data-strona="ebm" data-naglowek="header.top" data-logo=".brand"%TELEFON%></script>', PASEK_SAM = '<script src="/pasek.js" data-strona="ebm"></script>';
+
 // CSP odtwarzacza (GitHub Pages nie ustawia nagłówków, więc <meta>). Skrypty wpisane w stronę dopuszczone skrótem sha256
 // liczonym tu, po wstawieniu katalogu; żadnego 'unsafe-inline' dla skryptów, więc HTML lekcji z Workera nie uruchomi
 // onclick= ani <script>. Dozwolone: Worker (api), Bunny (iframe), logowanie Google (skrypt ładowany po kliknięciu),
@@ -182,7 +192,8 @@ const app = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js'
   .map(f => `// ── src/app/${f}\n` + read(`src/app/${f}`)).join('\n');
 let html = read('src/shell.html');
 html = must(html, '/*APP*/', () => app, '/*APP*/');
-html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, wersje, zapowiedzi: (site.zapowiedzi || []).filter(z => !catalog.some(k => k.slug === z.slug)), bunnyLibrary: site.bunnyLibrary || null, api: site.api || null, uwagi: site.uwagiKlucz || null, produkty }), '%KATALOG%');
+html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, wersje, zewnetrzne: site.zewnetrzne || [], zapowiedzi: (site.zapowiedzi || []).filter(z => !catalog.some(k => k.slug === z.slug)).map(z => ({ ...z, title: terminy(z.title) })), bunnyLibrary: site.bunnyLibrary || null, api: site.api || null, uwagi: site.uwagiKlucz || null, produkty }), '%KATALOG%');
+html = must(html, '%PASEK%', () => PASEK.replace('%TELEFON%', ' data-telefon="znak"'), '%PASEK%');
 html = must(html, '%LOGO%', () => b64('assets/logo.svg'), '%LOGO%');
 html = must(html, '%FAVICON%', () => b64('assets/favicon.svg'), '%FAVICON%');
 html = must(html, '%VERSION%', () => require('./package.json').version, '%VERSION%');
@@ -201,10 +212,10 @@ for (const f of fs.readdirSync(path.join(R, 'src/strony')).sort())
     strony.push([`src/strony/${f}`, `${n}/index.html`]);
   }
 for (const [src, dst] of strony) {
-  let h = read(src);
+  let h = terminy(read(src));
   h = h.replaceAll('%LOGO%', b64('assets/logo.svg')).replaceAll('%FAVICON%', b64('assets/favicon.svg')).replaceAll('%VERSION%', require('./package.json').version);
   if (src.endsWith('dom.html')) h = must(h, '%KURSY_PL%', () => listaKursow, '%KURSY_PL%');
-  if (!src.endsWith('/admin.html')) h = licznik(h);
+  if (!src.endsWith('/admin.html')) h = must(licznik(h), '<body>', () => `<body>\n${/<header class="top"/.test(h) ? PASEK.replace('%TELEFON%', /menu-btn/.test(h) ? '' : ' data-telefon="menu"') : PASEK_SAM}`, `<body> w ${src}`);   // licznik i wspólny pasek: wszędzie poza panelem
   else { // CSP panelu: skrót jedynego skryptu w treści strony
     const sk = [...h.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     if (sk.length !== 1 || /<script\s[^>]*src=/.test(h)) stop('admin.html — CSP zakłada dokładnie jeden skrypt w treści strony');
@@ -216,4 +227,5 @@ for (const [src, dst] of strony) {
 }
 // Pliki z src/publiczne/ (robots.txt, sitemap.xml, llms.txt, umowa/*.pdf) trafiają do katalogu głównego bez zmian.
 if (fs.existsSync(path.join(R, 'src/publiczne'))) fs.cpSync(path.join(R, 'src/publiczne'), DIST, { recursive: true });
+{ const l = path.join(DIST, 'llms.txt'); if (fs.existsSync(l)) fs.writeFileSync(l, terminy(fs.readFileSync(l, 'utf8'))); }
 console.log(`dist/kursy/index.html ${Math.round(html.length / 1024)} KB · kursy: ${catalog.map(c => `${c.slug} (${c.lessons} lekcji)`).join(', ')} · wideo lokalne: ${localVideos}`);

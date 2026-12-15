@@ -63,6 +63,15 @@ const stanProb = (p, id) => {
 };
 export const zablokowane = (prog, p) => Object.keys(prog.quizy).filter(id => stanProb(p, id).zablokowany);
 
+// E-mail z certyfikatem w języku ukończonej wersji kursu
+const MAIL = {
+  pl: { temat: t => `Certyfikat ukończenia: ${t}`, tresc: (t, nr, imie, adres) => [`Gratulujemy ukończenia kursu „${t}”.`, '',
+    `Certyfikat nr ${nr} (wystawiony dla: ${imie}) możesz pobrać i zapisać jako PDF pod adresem:`, adres, '',
+    'Pod tym samym adresem każdy, komu podasz numer, sprawdzi, że certyfikat jest prawdziwy.', '', 'House of EBM · info@houseofebm.com'] },
+  en: { temat: t => `Certificate of completion: ${t}`, tresc: (t, nr, imie, adres) => [`Congratulations on completing “${t}”.`, '',
+    `Certificate no. ${nr} (issued to: ${imie}) is available to download and save as a PDF at:`, adres, '',
+    'Anyone you give the number to can check at the same address that the certificate is genuine.', '', 'House of EBM · info@houseofebm.com'] },
+};
 export function numer(slug, kiedy = teraz(), los = crypto.getRandomValues(new Uint8Array(6))) {
   const kod = (slug.replace(/^ebm-/, '').replace(/[^a-z0-9]/g, '').toUpperCase() || 'X').slice(0, 8);
   const rr = String(new Date(kiedy * 1000).getUTCFullYear()).slice(2);
@@ -125,7 +134,7 @@ export async function obsluzCertyfikaty(req, env, s, M, h) {
   if (mc && M === 'GET' && NR.test(mc[1])) {
     const c = await env.DOSTEP.get('cert:' + mc[1], 'json');
     if (!c) throw new h.Blad(404, 'brak_certyfikatu');
-    return h.json({ nr: c.nr, imie: c.imie, kurs: c.kurs, tytul: c.tytul, wideoMin: c.wideoMin, kiedy: c.kiedy, wazny: c.wazny !== false });
+    return h.json({ nr: c.nr, imie: c.imie, kurs: c.kurs, tytul: c.tytul, wideoMin: c.wideoMin, kiedy: c.kiedy, wazny: c.wazny !== false, lang: c.lang || 'pl' });
   }
 
   const slug = (mp || mc)[1], prog = PROGRAM[slug];
@@ -137,11 +146,14 @@ export async function obsluzCertyfikaty(req, env, s, M, h) {
   const p = { done: {}, quiz: {}, od: null, ...((await env.DOSTEP.get(kluczP, 'json')) || {}) };
   // Certyfikat: kurs płatny — dostęp wystarcza; pozostałe — trzeba mieć płatny dostęp do czegokolwiek
   const uprawniony = h.platne().includes(slug) || h.platnyDostep(rek);
+  // Jeden certyfikat na kurs: wersje językowe (ebm-201-en → ebm-201) dzielą wpis w u:<email>.certyfikaty pod slugiem bazowym;
+  // wydajemy go w języku wersji ukończonej jako pierwsza, druga wersja pokazuje ten sam numer (postęp i próby liczą się osobno)
+  const baza = prog.baza || slug;
   const certyfikaty = { ...(rek.certyfikaty || {}) };
   // Certyfikat usunięty ręcznie z KV (sprzeciw, Polityka 3.4): konto go nie pokazuje i można wystawić nowy
-  if (certyfikaty[slug] && !(await env.DOSTEP.get('cert:' + certyfikaty[slug]))) delete certyfikaty[slug];
+  if (certyfikaty[baza] && !(await env.DOSTEP.get('cert:' + certyfikaty[baza]))) delete certyfikaty[baza];
   const odpowiedz = () => ({ kurs: slug, done: Object.keys(p.done), quiz: Object.fromEntries(Object.entries(p.quiz).map(([id, q]) => [id, q.dobrze])),
-    ...stanKursu(prog, p), prog: PROG, uprawniony, certyfikat: certyfikaty[slug] || null, imie: rek.imie || null,
+    ...stanKursu(prog, p), prog: PROG, uprawniony, certyfikat: certyfikaty[baza] || null, imie: rek.imie || null,
     limitProb: LIMIT_PROB, zablokowane: zablokowane(prog, p), ...extra });
   let extra = {};
 
@@ -165,7 +177,7 @@ export async function obsluzCertyfikaty(req, env, s, M, h) {
   }
 
   if (mc && M === 'POST') {
-    if (certyfikaty[slug]) return h.json({ nr: certyfikaty[slug], adres: h.adresWeryfikacji(env, certyfikaty[slug]) });
+    if (certyfikaty[baza]) return h.json({ nr: certyfikaty[baza], adres: h.adresWeryfikacji(env, certyfikaty[baza]) });
     if (!uprawniony) throw new h.Blad(403, 'certyfikat_platny');
     if (!stanKursu(prog, p).ukonczony) throw new h.Blad(409, 'kurs_nieukonczony');
     const imie = okImie((await h.cialo(req)).imie);
@@ -174,18 +186,17 @@ export async function obsluzCertyfikaty(req, env, s, M, h) {
     let nr;
     for (let i = 0; i < 5 && !nr; i++) { const x = numer(slug, kiedy); if (!(await env.DOSTEP.get('cert:' + x))) nr = x; }
     if (!nr) throw new h.Blad(500, 'numer');
-    await env.DOSTEP.put('cert:' + nr, JSON.stringify({ nr, imie, kurs: slug, tytul: prog.tytul, wideoMin: prog.wideoMin, kiedy, wazny: true }));
+    await env.DOSTEP.put('cert:' + nr, JSON.stringify({ nr, imie, kurs: slug, tytul: prog.tytul, wideoMin: prog.wideoMin, kiedy, wazny: true, lang: prog.lang || 'pl' }));
     const rek2 = await h.wczytaj(env, email); // świeży odczyt tuż przed zapisem
-    rek2.certyfikaty = { ...(rek2.certyfikaty || {}), [slug]: nr };
+    const juz = (rek2.certyfikaty || {})[baza]; // wyścig: druga wersja wystawiona w tej samej chwili
+    if (juz && await env.DOSTEP.get('cert:' + juz)) { await env.DOSTEP.delete('cert:' + nr); return h.json({ nr: juz, adres: h.adresWeryfikacji(env, juz) }); }
+    rek2.certyfikaty = { ...(rek2.certyfikaty || {}), [baza]: nr };
     rek2.imie = imie;
     await h.zapisz(env, email, rek2);
     const adres = h.adresWeryfikacji(env, nr);
     try {
-      await h.wyslij(env, email, `Certyfikat ukończenia: ${prog.tytul}`, [
-        `Gratulujemy ukończenia kursu „${prog.tytul}”.`, '',
-        `Certyfikat nr ${nr} (wystawiony dla: ${imie}) możesz pobrać i zapisać jako PDF pod adresem:`, adres, '',
-        'Pod tym samym adresem każdy, komu podasz numer, sprawdzi, że certyfikat jest prawdziwy.', '',
-        'House of EBM · info@houseofebm.com'].join('\n'));
+      const m = MAIL[prog.lang] || MAIL.pl;
+      await h.wyslij(env, email, m.temat(prog.tytul), m.tresc(prog.tytul, nr, imie, adres).join('\n'));
     } catch (e) { console.error('certyfikat e-mail', e.message); }
     return h.json({ nr, adres });
   }

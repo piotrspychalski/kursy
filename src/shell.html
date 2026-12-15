@@ -200,13 +200,12 @@ dialog.skroty dd { margin: 0; }
 dialog.skroty .wsk { font-size: 13px; color: var(--muted); margin: 0 0 14px; }
 h1[tabindex="-1"]:focus { outline: none; }
 
-/* Liczniki rozdziałów, start i reset na stronie kursu */
+/* Liczniki rozdziałów i start na stronie kursu */
 .program h3, .spis h3 { display: flex; align-items: baseline; gap: 0; }
 .ile { margin-left: auto; padding-left: 12px; font: 400 12px var(--mono); color: var(--muted); white-space: nowrap; }
 .start { margin: 0 0 8px; }
 .start .btn { flex-direction: column; align-items: flex-start; gap: 0; text-align: left; }
 .start .btn small { display: block; font: 400 13px var(--sans); opacity: .85; }
-.reset { margin-top: 34px; font-size: 13px; color: var(--muted); }
 
 /* Dolny pasek i arkusz spisu (telefon) */
 .dol { display: none; }
@@ -259,6 +258,11 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 
 /* Druk lekcji tekstowej: sama treść, adresy linków w nawiasach */
+/* Nagłówek w jednym rzędzie ze wspólnym paskiem (pasek.js, data-naglowek) */
+[data-pasek] .top { gap: 12px; }
+[data-pasek] .top .dzial { border: 0; margin: 0 auto 0 0; padding: 0; }
+[data-pasek] .top .kurs { text-align: left; }
+
 @media print {
   .top, .spis, .zaslona, .dol, .koniec, .dalej, .wideo, .wznow, #sprawdz, footer.stopka { display: none !important; }
   body { background: #fff; }
@@ -277,6 +281,20 @@ body.tryb-lekcji footer.stopka { max-width: none; margin: 0 0 0 var(--side); bor
   body.tryb-lekcji .lekcja { padding-bottom: 32px; }
   body.tryb-lekcji footer.stopka { margin: 0; border-left: 0; padding: 16px 16px calc(84px + env(safe-area-inset-bottom)); }
 }
+/* Stopka „O autorze”: przycisk w tekście stopki i okno z krótkim bio oraz informacją o narzędziach LLM */
+footer.stopka .autor-btn { color: var(--muted); text-align: left; }
+footer.stopka .autor-btn:hover { color: var(--ink); }
+dialog.autor { border: 2px solid var(--ink); background: var(--paper); color: var(--ink-2); padding: 22px 26px 18px; width: min(540px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; font-size: 15px; line-height: 1.55; }
+dialog.autor::backdrop { background: rgba(56, 48, 95, .28); }
+dialog.autor .kicker { margin: 0 0 2px; }
+dialog.autor h2 { margin: 0 0 12px; padding-right: 28px; }
+dialog.autor h3 { font: 600 13px var(--sans); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 6px; padding-top: 14px; border-top: 1px solid var(--hair); }
+dialog.autor p { margin: 0 0 10px; }
+dialog.autor .linki { font-size: 13.5px; }
+dialog.autor .zamknij { position: absolute; right: 12px; top: 10px; width: 36px; height: 36px; background: none; border: 0; font-size: 18px; color: var(--muted); }
+dialog.autor .zamknij:hover { color: var(--ink); }
+dialog.autor .dol-okna { margin-top: 14px; }
+@media (max-width: 560px) { dialog.autor { padding: 18px 18px 14px; font-size: 14.5px; } }
 /* Znacznik ukończenia pod lekcją: pojawia się sam po zaliczeniu, z linkiem „cofnij” */
 .ukonczona { display: inline-flex; align-items: center; gap: 10px; margin: 0; min-height: 44px; font: 600 15px var(--sans); color: var(--ink); }
 .ukonczona[hidden] { display: none; }
@@ -286,15 +304,26 @@ body.tryb-lekcji footer.stopka { max-width: none; margin: 0 0 0 var(--side); bor
 </style>
 </head>
 <body>
+%PASEK%
 <header class="top">
-  <a class="brand" href="../" title="Strona główna House of EBM"><img src="%LOGO%" alt="House of EBM: strona główna"></a><a class="dzial" href="#/" title="Wszystkie kursy">Kursy</a>
+  <a class="brand" href="../" title="Strona główna House of EBM" data-en-title="House of EBM home page"><img src="%LOGO%" alt="House of EBM: strona główna" data-en-alt="House of EBM: home page"></a><a class="dzial" href="#/" title="Wszystkie kursy" data-en-title="All courses" data-en="Courses">Kursy</a>
   <a class="wstecz" id="topWstecz" href="#/" hidden><span aria-hidden="true">←</span><span class="wstecz-tekst"></span></a>
   <a class="kurs" id="topKurs" href="#/" hidden></a>
   <div class="postep" id="topPostep" hidden><span id="topLicz"></span><span class="bar"><i id="topBar"></i></span></div>
 </header>
 <main id="app"></main>
 <noscript><div class="strona"><h1>Kursy</h1><p class="lead">Ta strona potrzebuje JavaScriptu. Włącz go w przeglądarce, żeby zobaczyć kursy.</p></div></noscript>
-<footer class="stopka">© 2026 House of EBM · Piotr Spychalski, MD, PhD. Treści kursów: wszelkie prawa zastrzeżone. Materiały edukacyjne, nie porada medyczna. · <a href="../prywatnosc/">Polityka prywatności</a> · <a href="../regulamin/">Regulamin</a> <span class="typ">v%VERSION%</span></footer>
+<footer class="stopka">© 2026 House of EBM · <button type="button" class="link autor-btn" id="autorBtn" aria-haspopup="dialog" aria-controls="autor" data-en="About the author: Piotr Spychalski, MD, PhD">O autorze: Piotr Spychalski, MD, PhD</button>. <span data-en="Course content: all rights reserved. Educational material, not medical advice.">Treści kursów: wszelkie prawa zastrzeżone. Materiały edukacyjne, nie porada medyczna.</span> · <a href="../prywatnosc/" data-en="Privacy Policy (in Polish)">Polityka prywatności</a> · <a href="../regulamin/" data-en="Terms of Service (in Polish)">Regulamin</a> <span class="typ">v%VERSION%</span></footer>
+<dialog class="autor" id="autor" aria-labelledby="autorTytul">
+  <form method="dialog"><button class="zamknij" aria-label="Zamknij" data-en-aria-label="Close">✕</button></form>
+  <p class="kicker" data-en="About the author">O autorze</p>
+  <h2 id="autorTytul">Piotr Spychalski, MD, PhD</h2>
+  <p data-en="Physician and specialist in general surgery at the Department of Oncological, Transplant and General Surgery, University Clinical Centre in Gdańsk, and assistant professor at the Medical University of Gdańsk (PhD in medical sciences since 2021). Author of 53 papers indexed in PubMed, including in &lt;i&gt;JAMA&lt;/i&gt; and &lt;i&gt;Gut&lt;/i&gt; (Scopus h-index 15). He leads the CORAL project funded by the Polish Medical Research Agency and is the principal investigator at the Medical University of Gdańsk site in the ECOPOP project (Horizon Europe).">Lekarz, specjalista chirurgii ogólnej w Klinice Chirurgii Onkologicznej, Transplantacyjnej i Ogólnej UCK w Gdańsku i adiunkt Gdańskiego Uniwersytetu Medycznego (doktor nauk medycznych od 2021 r.). Autor 53 artykułów indeksowanych w PubMed, m.in. w <i>JAMA</i> i <i>Gut</i> (h-index 15 według Scopus). Kieruje projektem CORAL finansowanym przez Agencję Badań Medycznych i jest głównym badaczem ośrodka GUMed w projekcie ECOPOP (Horyzont Europa).</p>
+  <p class="linki"><a href="https://piotrspychalski.pl/" target="_blank" rel="noopener">piotrspychalski.pl</a> · <a href="https://orcid.org/0000-0001-7111-4660" target="_blank" rel="noopener">ORCID 0000-0001-7111-4660</a></p>
+  <h3 data-en="How the courses were made">Jak powstały kursy</h3>
+  <p data-en="The courses were prepared with the help of LLM tools (large language models). All content was checked by the author. Some videos or parts of them have synthetic narration in the author’s voice made with ElevenLabs; such videos are marked on the slides.">Kursy przygotowano z wykorzystaniem narzędzi LLM (dużych modeli językowych). Wszystkie treści sprawdził autor. Część filmów lub ich fragmentów ma narrację syntetyczną głosem autora z wykorzystaniem narzędzia ElevenLabs; takie filmy są oznaczone na slajdach.</p>
+  <form method="dialog" class="dol-okna"><button class="btn jasny" data-en="Close">Zamknij</button></form>
+</dialog>
 <script>
 const KATALOG = %KATALOG%;
 /*APP*/
