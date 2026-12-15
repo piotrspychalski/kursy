@@ -145,6 +145,7 @@ td.mail { font-weight: 600; word-break: break-all; }
 .rab-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink2); }
 .rab-form input, .rab-form select { width: 100%; box-sizing: border-box; color: var(--ink); }
 .rab-form fieldset { grid-column: 1 / -1; border: 1px solid var(--grid); border-radius: 8px; padding: 8px 12px; margin: 0; }
+.rab-form .rab-publ { grid-column: 1 / -1; } .rab-form .rab-publ input { width: auto; } .rab-publ .note { margin: 0; }
 .rab-form legend { font-size: 13px; color: var(--ink2); padding: 0 4px; }
 .rab-prod { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .rab-prod label { flex-direction: row; align-items: center; gap: 6px; color: var(--ink); font-size: 14px; }
@@ -252,7 +253,8 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
         <label>Limit użyć (opcjonalnie)<input type="number" id="rabLimit" min="1" step="1" placeholder="bez limitu"></label>
         <label>Przy abonamencie<select id="rabCzas"><option value="once">tylko pierwsza opłata</option><option value="repeating">przez N miesięcy</option><option value="forever">każda opłata</option></select></label>
         <label id="rabMiesEt" hidden>Liczba miesięcy<input type="number" id="rabMies" min="1" max="36" step="1" value="3"></label>
-        <fieldset><legend>Dotyczy (nic nie zaznaczone = wszystkie produkty)</legend><div class="rab-prod" id="rabProd">Wczytuję cennik…</div></fieldset>
+        <fieldset><legend>Dotyczy (nic nie zaznaczone = wszystkie oprócz konsultacji)</legend><div class="rab-prod" id="rabProd">Wczytuję cennik…</div></fieldset>
+        <label class="rab-publ"><span><input type="checkbox" id="rabPubl" checked> Kod ogłoszony klientom</span><span class="note">Cena z tym kodem wejdzie do „najniższej ceny z 30 dni” przy następnych obniżkach. Odznacz tylko przy kodzie indywidualnym, dla jednej osoby, np. na dowolny zakup.</span></label>
         <div><button class="btn" type="submit" id="rabZaloz">Załóż kod</button> <button class="btn ghost" type="button" id="rabAnuluj" hidden>Anuluj</button></div>
       </form>
       <p class="msg" id="rabMsg" hidden></p>
@@ -619,7 +621,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
   function produktyRab() {
     if (PRODUKTY) return Promise.resolve(PRODUKTY);
     return api('/api/produkty').then(function (d) {
-      PRODUKTY = d.produkty || [];
+      PRODUKTY = (d.produkty || []).filter(function (p) { return p.rodzaj !== 'usluga'; }); // kodów nie stosujemy do konsultacji
       $('rabProd').innerHTML = PRODUKTY.map(function (p) {
         return '<label><input type="checkbox" value="' + esc(p.id) + '"> ' + esc(p.nazwa) + ' <span class="note" style="margin:0">' + zl(p.cena) + (p.interwal ? '/' + (p.interwal === 'year' ? 'rok' : 'mies.') : '') + '</span></label>';
       }).join('');
@@ -634,7 +636,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
       $('rabLista').innerHTML = l.length ? l.map(function (r) {
         var stanK = !r.aktywny ? 'wyłączony' : r.do && r.do < Date.now() / 1000 ? 'wygasł' : r.limit && r.uzyte >= r.limit ? 'wyczerpany' : 'aktywny';
         return '<tr class="' + (stanK === 'aktywny' ? '' : 'wyl') + '"><td class="kod">' + esc(r.kod) + '</td><td>' + esc(r.opis) + '</td><td>' +
-          (r.produkty.length ? '<div class="chips">' + r.produkty.map(function (id) { return '<span class="chip">' + esc(nazwaProd(id)) + '</span>'; }).join('') + '</div>' : 'wszystkie') +
+          (r.produkty.length ? '<div class="chips">' + r.produkty.map(function (id) { return '<span class="chip">' + esc(nazwaProd(id)) + '</span>'; }).join('') + '</div>' : 'wszystkie oprócz konsultacji') + '<div class="note" style="margin:0">' + (r.publiczny === true ? 'ogłoszony klientom' : r.publiczny === false ? 'indywidualny' : '<b>do oznaczenia: ogłoszony czy indywidualny?</b>') + '</div>' +
           '</td><td class="r">' + (r.do ? dataDo(r.do) : 'bez terminu') + '</td><td class="r">' + r.uzyte + (r.limit ? ' / ' + r.limit : '') + '</td><td>' + stanK + '</td><td class="r">' +
           '<button type="button" class="btn small ghost" data-edytuj="' + esc(r.kod) + '">' + (r.aktywny ? 'Edytuj' : 'Edytuj i włącz') + '</button> ' +
           (r.aktywny ? '<button type="button" class="btn small danger" data-wylacz="' + esc(r.kod) + '">Wyłącz</button>' : '') + '</td></tr>';
@@ -654,7 +656,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     var prod = Array.prototype.map.call($('rabProd').querySelectorAll('input:checked'), function (x) { return x.value; });
     var edycja = EDYCJA;
     api('/api/admin/rabaty' + (edycja ? '/edytuj' : ''), { kod: edycja || $('rabKod').value, typ: $('rabTyp').value, wartosc: $('rabWart').value, do: $('rabDo').value || null,
-      limit: $('rabLimit').value || null, czas: $('rabCzas').value, miesiace: $('rabMies').value, produkty: prod })
+      limit: $('rabLimit').value || null, czas: $('rabCzas').value, miesiace: $('rabMies').value, produkty: prod, publiczny: $('rabPubl').checked })
       .then(function (d) {
         trybNowy();
         $('rabOk').hidden = false;
@@ -680,6 +682,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     $('rabLimit').value = r.limit || '';
     $('rabCzas').value = r.czas || 'once'; $('rabMies').value = r.miesiace || 3; $('rabCzas').dispatchEvent(new Event('change'));
     $('rabProd').querySelectorAll('input').forEach(function (x) { x.checked = r.produkty.indexOf(x.value) >= 0; });
+    $('rabPubl').checked = r.publiczny !== false;
     $('rabTytul').textContent = 'Edytuj kod ' + r.kod; $('rabZaloz').textContent = r.aktywny ? 'Zapisz zmiany' : 'Zapisz i włącz';
     $('rabAnuluj').hidden = false; $('rabEdycjaInfo').hidden = false;
     $('rabTytul').scrollIntoView({ behavior: 'smooth', block: 'start' });

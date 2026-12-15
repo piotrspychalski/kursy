@@ -81,11 +81,12 @@ const KONTO = (() => {
     const wybrana = () => opcje.find(o => o.getAttribute('aria-pressed') === 'true');
     // Kod rabatowy: Worker sprawdza go dla wybranej opcji i podaje cenę po rabacie; zmiana opcji sprawdza kod jeszcze raz
     const pole = $('[name=kod]', el), info = $('.k-kod-info', el);
+    if (opcje.every(o => o.dataset.kup.startsWith('usluga:'))) $('.k-kod', el).hidden = true; // kodów nie stosujemy do konsultacji (Regulamin § 10 ust. 8)
     let kod = null;
     const tekstDalej = b.textContent, tekstPodp = podp.textContent;
     const cenaPrzed = o => { const c = $('.k-op-cena', o); if (!c.dataset.przed) c.dataset.przed = c.innerHTML; return c; };
     const sprawdzKod = async () => {
-      opcje.forEach(o => { const c = cenaPrzed(o); c.innerHTML = c.dataset.przed; });
+      opcje.forEach(o => { const c = cenaPrzed(o), n = $('.k-op-naj', o); c.innerHTML = c.dataset.przed; if (n) n.remove(); });
       kod = null; b.textContent = tekstDalej; podp.textContent = tekstPodp;
       const k = pole.value.trim();
       if (!k) { info.hidden = true; return; }
@@ -94,10 +95,17 @@ const KONTO = (() => {
       if (status !== 200) { info.textContent = komunikat(d); return; }
       kod = d.kod;
       const c = cenaPrzed(o), okres = c.dataset.przed.match(/\s\/\s.*$/);
-      c.innerHTML = `<s>${zl(d.przed, d.waluta)}</s> ${zl(d.cena, d.waluta)}${okres ? okres[0] : ''}`;
+      // Przekreślona jest cena odniesienia: najniższa z 30 dni przed obniżką (zwykle równa regularnej); bez przekreślenia, gdy kod jej nie obniża
+      // Rabat na część opłat abonamentu: nie „9,75 zł / mies.”, bo to nie jest stała cena
+      const okresZKodem = d.czas === 'once' ? (d.interwal === 'year' ? t(' za pierwszy rok', ' for the first year') : t(' za pierwszy miesiąc', ' for the first month'))
+        : `${okres ? t(okres[0], d.interwal === 'year' ? ' / year' : ' / month') : ''}${d.czas === 'repeating' ? t(` przez ${d.miesiace} mies.`, ` for ${d.miesiace} months`) : ''}`;
+      const kw = gr => t(zl(gr, d.waluta), `PLN ${(gr / 100).toFixed(gr % 100 ? 2 : 0)}`);
+      const naj = d.najnizsza, odniesienie = naj ? naj.cena : d.przed;
+      c.innerHTML = `${odniesienie > d.cena ? `<s>${kw(odniesienie)}</s> ` : ''}${kw(d.cena)}<span class="k-op-okres">${okresZKodem}</span>`;
+      if (naj) c.insertAdjacentHTML('afterend', `<span class="k-op-opis k-op-naj">${naj.od === 'sprzedaz' ? t('Najniższa cena od rozpoczęcia sprzedaży', 'Lowest price since the start of sales') : t('Najniższa cena z 30 dni przed obniżką', 'Lowest price in the 30 days before the reduction')}: ${kw(naj.cena)}</span>`);
       const zaDarmo = d.cena === 0 && !d.abonament;
       if (zaDarmo) { b.textContent = 'Odbierz dostęp'; podp.textContent = tekstPodp.replace('przejść do płatności', 'odebrać dostęp'); }
-      info.textContent = zaDarmo ? `Kod ${d.kod}: dostęp bez płatności${stan ? '' : ' (wymaga zalogowania)'}.` : `Kod ${d.kod}: ${d.opis}. Rabat odejmie się w kasie Stripe.`;
+      info.textContent = zaDarmo ? `Kod ${d.kod}: dostęp bez płatności${stan ? '' : ' (wymaga zalogowania)'}.` : t(`Kod ${d.kod}: ${d.opis}. Rabat odejmie się w kasie Stripe.`, `Code ${d.kod} applied. The discount will be deducted at the Stripe checkout.`);
     };
     $('[data-kod]', el).addEventListener('click', sprawdzKod);
     pole.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sprawdzKod(); } });
@@ -403,7 +411,7 @@ const KONTO = (() => {
   .k-akc{margin:6px 0 4px}.k-akc .k-meta{margin:0 0 10px}.k-akc-btn{width:100%;max-width:400px}
   .k-kod{margin:12px 0 0;font-size:14px}.k-kod summary{cursor:pointer;color:var(--muted)}
   .k-kod-pole{display:flex;gap:8px;margin:8px 0 4px}.k-kod-pole input{flex:1;min-width:0;max-width:220px;font:500 16px/1.2 var(--mono);text-transform:uppercase;padding:8px 10px;border:1px solid var(--hair);background:transparent;color:var(--ink)}
-  .k-kod-info{margin:0}.k-op-cena s{opacity:.6;font-weight:400;margin-right:4px}
+  .k-op-naj{text-align:right;opacity:1}.k-op-cena:has(.k-op-okres){white-space:normal}@media (max-width:560px){.k-op-okres{display:block;font-size:12px}}.k-kod-info{margin:0}.k-op-cena s{opacity:.6;font-weight:400;margin-right:4px}
   .k-adm{font-size:11px;line-height:1.4;color:var(--muted);margin:16px 0 0}.k-adm a{color:inherit}
   .k-google .btn{margin-bottom:6px}.k-google .k-meta{font-size:12px;margin:6px 0 0}
   .k-odst{font-size:14px}
