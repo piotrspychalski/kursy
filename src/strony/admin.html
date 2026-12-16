@@ -23,18 +23,12 @@
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root {
     color-scheme: dark;
     --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
     --grid: #2c2c2a; --axis: #383835; --border: rgba(255, 255, 255, .10); --wash: rgba(255, 255, 255, .06);
     --accent: #5b9bd8; --s-jeden: #5b9bd8; --ok: #3fbf86; --crit: #e06060; --warn-bg: #3a2e10; --warn-ink: #f3d58a;
   }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
-  --grid: #2c2c2a; --axis: #383835; --border: rgba(255, 255, 255, .10); --wash: rgba(255, 255, 255, .06);
-  --accent: #5b9bd8; --s-jeden: #5b9bd8; --ok: #3fbf86; --crit: #e06060; --warn-bg: #3a2e10; --warn-ink: #f3d58a;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--page); color: var(--ink); }
@@ -76,9 +70,8 @@ input[type=email], input[type=search], input[type=date], input[type=text], input
 .tabs button { border: 0; background: none; padding: 10px 12px; cursor: pointer; color: var(--ink2); border-bottom: 2px solid transparent; white-space: nowrap; font-weight: 500; }
 .tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 14px; align-items: center; }
-.seg { display: inline-flex; border: 1px solid var(--axis); border-radius: 8px; overflow: hidden; }
-.seg button { border: 0; background: var(--surface); padding: 6px 12px; cursor: pointer; font-size: 14px; color: var(--ink2); }
-.seg button + button { border-left: 1px solid var(--axis); }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 1px; background: var(--axis); border: 1px solid var(--axis); border-radius: 8px; overflow: hidden; }
+.seg button { flex: 1 0 auto; border: 0; background: var(--surface); padding: 6px 12px; cursor: pointer; font-size: 14px; color: var(--ink2); }
 .seg button[aria-pressed=true] { background: var(--ink); color: var(--page); font-weight: 600; }
 
 /* kafelki */
@@ -96,8 +89,8 @@ table { border-collapse: collapse; font-size: 14px; width: 100%; }
 th, td { padding: 7px 8px; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; }
 th { color: var(--ink2); font-weight: 600; font-size: 13px; white-space: nowrap; background: var(--surface); position: sticky; top: 0; }
 th.r, td.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-tbody tr { cursor: pointer; }
-tbody tr:hover, tbody tr[aria-selected=true] { background: var(--wash); }
+#lista tr[data-email] { cursor: pointer; }
+#lista tr[data-email]:hover, #lista tr[aria-selected=true] { background: var(--wash); }
 td.mail { font-weight: 600; word-break: break-all; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--axis); white-space: nowrap; }
@@ -165,7 +158,6 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
 .note { font-size: 13px; color: var(--ink2); margin: 6px 0 10px; }
 @media (max-width: 600px) { :root { font-size: 14px; } .tile .big { font-size: 26px; } .panel { padding: 12px; } }
 .licz { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--crit); color: #fff; font-size: 12px; font-weight: 600; text-align: center; line-height: 18px; }
-.licz[hidden] { display: none; }
 .rec { padding: 14px 16px; margin-bottom: 10px; }
 .rec header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
 .rec .gw { color: #C9A227; letter-spacing: 1px; font-size: 16px; } .rec .gw i { font-style: normal; color: var(--axis); }
@@ -223,10 +215,10 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     </article>
     <article class="card panel">
       <h3>Nadaj dostęp osobie spoza listy</h3>
-      <p class="note">Wpisz e-mail, którym ta osoba się zaloguje. Konto powstanie od razu, a kurs zobaczy po zalogowaniu.</p>
+      <p class="note">Wpisz e-mail, którym ta osoba się zaloguje, i w otwartym panelu nadaj kurs. Konto powstanie z pierwszym nadanym dostępem, a kurs będzie widać po zalogowaniu.</p>
       <form id="nowy" class="filters" style="margin:0">
         <input type="email" id="nowyEmail" placeholder="e-mail" required aria-label="E-mail">
-        <button class="btn" type="submit">Otwórz konto</button>
+        <button class="btn" type="submit">Otwórz panel osoby</button>
       </form>
     </article>
   </section>
@@ -258,13 +250,13 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
         <label>Kod<input type="text" id="rabKod" required maxlength="32" placeholder="np. WIOSNA20" autocomplete="off"></label>
         <label>Rodzaj<select id="rabTyp"><option value="procent">procent</option><option value="kwota">kwota w zł</option></select></label>
         <label><span id="rabWartEt">Rabat (%)</span><input type="number" id="rabWart" required min="1" step="1" max="100"></label>
-        <label>Ważny do (włącznie, opcjonalnie)<input type="date" id="rabDo"></label>
+        <label>Ważny do (włącznie, najdalej 5 lat, opcjonalnie)<input type="date" id="rabDo"></label>
         <label>Limit użyć (opcjonalnie)<input type="number" id="rabLimit" min="1" step="1" placeholder="bez limitu"></label>
         <label>Przy abonamencie<select id="rabCzas"><option value="once">tylko pierwsza opłata</option><option value="repeating">przez N miesięcy</option><option value="forever">każda opłata</option></select></label>
         <label id="rabMiesEt" hidden>Liczba miesięcy<input type="number" id="rabMies" min="1" max="36" step="1" value="3"></label>
         <fieldset><legend>Dotyczy (nic nie zaznaczone = wszystkie oprócz konsultacji)</legend><div class="rab-prod" id="rabProd">Wczytuję cennik…</div></fieldset>
         <label class="rab-publ"><span><input type="checkbox" id="rabPubl" checked> Kod ogłoszony klientom</span><span class="note">Cena z tym kodem wejdzie do „najniższej ceny z 30 dni” przy następnych obniżkach. Odznacz tylko przy kodzie indywidualnym, dla jednej osoby, np. na dowolny zakup.</span></label>
-        <div><button class="btn" type="submit" id="rabZaloz">Załóż kod</button> <button class="btn ghost" type="button" id="rabAnuluj" hidden>Anuluj</button></div>
+        <div><button class="btn" type="submit" id="rabZaloz" disabled>Załóż kod</button> <button class="btn ghost" type="button" id="rabAnuluj" hidden>Anuluj</button></div>
       </form>
       <p class="msg" id="rabMsg" hidden></p>
       <p class="rab-ok" id="rabOk" role="status" hidden></p>
@@ -316,11 +308,14 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
   var dataDo = function (t) { return t ? new Date(t * 1000).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—'; };
   var kiedy = function (t) {
     if (!t) return '—';
-    var d = Math.floor((Date.now() / 1000 - t) / 86400);
+    var polnoc = function (x) { return new Date(x).setHours(0, 0, 0, 0); }, d = Math.round((polnoc(Date.now()) - polnoc(t * 1000)) / 864e5); // dni kalendarzowe
     return d <= 0 ? 'dziś' : d === 1 ? 'wczoraj' : d < 30 ? d + ' dni temu' : data(t);
   };
+  // 1 zakup, 2 zakupy, 5 zakupów, 22 zakupy
+  var odmiana = function (n, jeden, kilka, wiele) { return n === 1 ? jeden : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? kilka : wiele; };
   var BLEDY = { brak_regulaminu: 'Worker nie przyjął wersji regulaminu — odśwież stronę i spróbuj ponownie.', nie_admin: 'Ten e-mail nie ma dostępu do panelu.', niezalogowany: 'Zaloguj się ponownie.', za_duzo: 'Za dużo linków w ciągu godziny. Spróbuj później.',
     link_niewazny: 'Link wygasł albo był już użyty. Wyślij nowy.', zly_email: 'Nieprawidłowy e-mail.', kupiony: 'Ten kurs jest kupiony — dostępu z zakupu panel nie zmienia.',
+    brak_prob: 'Ten quiz nie ma prób do wyzerowania (może być już odblokowany).', zly_quiz: 'Tego quizu nie ma już w kursie.', zly_kurs: 'Tego kursu nie można nadać.', brak_recenzji: 'Tej recenzji już nie ma. Odśwież listę.',
     nie_reczny: 'Ten dostęp nie był nadany ręcznie.', zly_kod: 'Kod: 3–32 znaki, litery, cyfry, „-” i „_”.', kod_istnieje: 'Taki kod już istnieje (także wyłączony).',
     zla_wartosc: 'Procent 1–100 albo kwota większa od zera.', zly_limit: 'Limit musi być liczbą większą od zera.', zle_miesiace: 'Liczba miesięcy: 1–36.', zly_produkt: 'Nieznany produkt.', limit_ponizej_uzyc: 'Limit musi być większy niż liczba dotychczasowych użyć.', kod_nieznany: 'Nie ma takiego kodu.',
     stripe: 'Stripe odrzucił kupon. Spróbuj ponownie za chwilę.', zla_data: 'Data musi być w przyszłości.', brak_goatcountera: 'GoatCounter nie jest jeszcze podłączony: brak klucza GOATCOUNTER_TOKEN w Workerze.',
@@ -344,6 +339,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
   /* ---------- logowanie (link z e-maila wraca na /admin/?zaloguj=…) ---------- */
   function pokazLogin(msg) {
     $('app').hidden = true; $('login').hidden = false;
+    WYBRANY = null; U = null; $('side').hidden = true; $('side').innerHTML = ''; $('scrim').hidden = true; // dane osoby nie zostają nad logowaniem
     $('loginMsg').hidden = !msg; $('loginMsg').textContent = msg || '';
   }
   $('loginForm').addEventListener('submit', function (e) {
@@ -365,7 +361,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
   var TAB = 'ucz';
   document.querySelectorAll('.tabs button').forEach(function (b) {
     b.addEventListener('click', function () {
-      TAB = b.dataset.tab;
+      TAB = b.dataset.tab; $('baner').hidden = true;
       document.querySelectorAll('.tabs button').forEach(function (x) { x.setAttribute('aria-selected', String(x === b)); });
       $('tab-ucz').hidden = TAB !== 'ucz'; $('tab-ruch').hidden = TAB !== 'ruch'; $('tab-rab').hidden = TAB !== 'rab'; $('tab-rec').hidden = TAB !== 'rec';
       if (TAB === 'ruch') zaladujRuch(false);
@@ -373,7 +369,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
       if (TAB === 'rec') zaladujRec();
     });
   });
-  $('odswiez').addEventListener('click', function () { TAB === 'ruch' ? zaladujRuch(true) : TAB === 'rab' ? zaladujRab() : TAB === 'rec' ? zaladujRec() : zaladujUcz(); });
+  $('odswiez').addEventListener('click', function () { $('baner').hidden = true; TAB === 'ruch' ? zaladujRuch(true) : TAB === 'rab' ? zaladujRab() : TAB === 'rec' ? zaladujRec() : zaladujUcz(); });
   function seg(host, wartosc, fn) {
     host.querySelectorAll('button').forEach(function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.v === wartosc));
@@ -411,7 +407,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
       $('meta').textContent = 'Zalogowany: ' + (stan && stan.email || '') + ' · dane z ' + new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
       rysujUcz();
       if (WYBRANY) otworz(WYBRANY);
-    }).catch(blad);
+    }).catch(function (er) { $('meta').textContent = ''; blad(er); });
   }
   function blad(er) {
     if (er.status === 401 || er.kod === 'nie_admin') { if (er.status === 401) zapiszStan(null); pokazLogin(er.message); return; }
@@ -426,7 +422,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
         fmtN(platni.filter(function (u) { return Object.keys(u.dostep).some(function (k) { return u.dostep[k] === 'admin'; }); }).length) + ' z dostępem nadanym ręcznie</div></div>' +
       '<div class="card tile"><div class="lab">Aktywni w 7 dni</div><div class="big num">' + fmtN(L.filter(function (u) { return u.ostatnio > t7; }).length) + '</div><div class="note">logowanie w ostatnim tygodniu</div></div>' +
       '<div class="card tile"><div class="lab">Sprzedaż</div><div class="big num">' + zl(L.reduce(function (a, u) { return a + u.wydano; }, 0)) + '</div><div class="note">' +
-        fmtN(L.reduce(function (a, u) { return a + u.zakupow; }, 0)) + ' zakupów (bez kolejnych opłat abonamentu)' +
+        fmtN(L.reduce(function (a, u) { return a + u.zakupow; }, 0)) + ' ' + odmiana(L.reduce(function (a, u) { return a + u.zakupow; }, 0), 'zakup', 'zakupy', 'zakupów') + ' (bez kolejnych opłat abonamentu)' +
         (function (t) { return t ? '; pominięte testowe: ' + fmtN(t) : ''; })(L.reduce(function (a, u) { return a + (u.testowych || 0); }, 0)) + '</div></div>';
     var q = $('szukaj').value.trim().toLowerCase();
     var w = L.filter(function (u) {
@@ -455,7 +451,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     WYBRANY = email; U && rysujUcz();
     var S = $('side'); S.hidden = false; $('scrim').hidden = false;
     S.innerHTML = '<button class="btn ghost small x" type="button" data-zamknij>Zamknij</button><h2>' + esc(email) + '</h2><p class="muted small">Wczytuję…</p>';
-    api('/api/admin/uczestnik?email=' + encodeURIComponent(email)).then(function (d) { if (WYBRANY === email) rysujSzczegoly(d); }).catch(function (er) { S.querySelector('p').textContent = er.message; });
+    api('/api/admin/uczestnik?email=' + encodeURIComponent(email)).then(function (d) { if (WYBRANY === email) rysujSzczegoly(d); }).catch(function (er) { if (er.status === 401) blad(er); else if (WYBRANY === email) S.querySelector('p').textContent = er.message; });
   }
   $('side').addEventListener('click', function (e) {
     if (e.target.closest('[data-zamknij]')) { zamknij(); return; }
@@ -475,6 +471,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
       .catch(function (er) { alert(er.message); b.disabled = false; });
   });
 
+  var ABON = { active: 'aktywny', trialing: 'okres próbny', past_due: 'nieudana płatność, Stripe ponawia', unpaid: 'nieopłacony', canceled: 'anulowany', incomplete: 'nieopłacony', incomplete_expired: 'nieopłacony, wygasł', paused: 'wstrzymany' };
   function rysujSzczegoly(d) {
     var kursy = U ? U.kursy.filter(function (k) { return k.platny; }) : [];
     var html = '<button class="btn ghost small x" type="button" data-zamknij>Zamknij</button><h2>' + esc(d.email) + '</h2>' +
@@ -489,13 +486,13 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
         : '<button class="btn small" type="button" data-akcja="nadaj" data-kurs="' + esc(k.slug) + '">Nadaj bezterminowo</button>' +
           '<span>albo do</span><input type="date" id="do-' + esc(k.slug) + '" aria-label="Dostęp do dnia"><button class="btn ghost small" type="button" data-akcja="nadaj-do" data-kurs="' + esc(k.slug) + '">Nadaj do daty</button>';
       return '<div class="kursrow dost"><div>' + esc(k.tytul) + '</div><div class="small">' + opis + '</div><div class="op">' + op + '</div></div>';
-    }).join('') + '<p class="note">„Pakiet” i „abonament” wynikają z zakupu; ręcznie można dodać pojedynczy kurs. Zakup kursu zastępuje dostęp nadany ręcznie.</p></section>';
+    }).join('') + '<p class="note">„Pakiet” i „abonament” wynikają z zakupu; ręcznie można dodać pojedynczy kurs. Dostęp obejmuje też angielską wersję kursu, jeśli już jest. Zakup kursu zastępuje dostęp nadany ręcznie.</p></section>';
     var P = Object.keys(d.postep);
     html += '<section><h3>Postęp</h3>' + (P.length ? P.map(function (sl) {
       var p = d.postep[sl];
       return '<div class="kursrow"><div>' + esc(p.tytul) + '</div><div class="small num">' + p.ukonczonych + ' / ' + p.lekcji + ' lekcji · ' + procent(p) + '%</div>' +
         '<div class="op" style="display:block">' + pasek(p) + '<div class="muted">' +
-        (p.ukonczony ? 'ukończony' + (d.certyfikaty[sl] ? ' · certyfikat ' + esc(d.certyfikaty[sl]) : '') : (p.quizyDoZaliczenia.length ? 'zaliczone quizy: ' + (p.quizow - p.quizyDoZaliczenia.length) + ' z ' + p.quizow : 'w trakcie')) +
+        (p.ukonczony ? 'ukończony' + (p.certyfikat ? ' · certyfikat ' + esc(p.certyfikat) : '') : (p.quizyDoZaliczenia.length ? 'zaliczone quizy: ' + (p.quizow - p.quizyDoZaliczenia.length) + ' z ' + p.quizow : 'w trakcie')) +
         ' · ostatnio ' + esc(kiedy(p.ostatnio)) + '</div>' + (p.lista ? lekcjeKursu(p) : '') + '</div></div>' +
         // Quiz po 3 nieudanych próbach: odblokowuje tylko admin (zeruje próby)
         // Pierwsze odblokowanie przysługuje zawsze (Regulamin § 8), kolejne według uznania: licznik z historii zmian
@@ -509,12 +506,12 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     if (d.zakupy.length) html += '<section><h3>Zakupy</h3><ul class="log">' + d.zakupy.map(function (z) {
       return '<li>' + esc(data(z.kiedy)) + ' — ' + esc(z.nazwa || z.produkt) + ', ' + esc(zl(z.kwota || 0)) + (z.rabat ? ', kod <b>' + esc(z.rabat) + '</b>' : '') + (z.do ? ' (do ' + esc(data(z.do)) + ')' : '') + (z.test ? ' <span class="muted">(testowy, poza sprzedażą)</span>' : '') + (z.zwrot || z.odstapiono ? ' <span class="muted">(' + (z.zwrot ? 'zwrócony' : 'odstąpienie od umowy') + ', poza sprzedażą)</span>' : '') + '</li>';
     }).join('') + '</ul></section>';
-    if (d.abonament) html += '<section><h3>Abonament</h3><p class="small">' + esc(d.abonament.status) + (d.abonament.do ? ', opłacony do ' + esc(data(d.abonament.do)) : '') + '</p></section>';
+    if (d.abonament) html += '<section><h3>Abonament</h3><p class="small">' + esc(ABON[d.abonament.status] || d.abonament.status) + (d.abonament.do ? ', opłacony do ' + esc(data(d.abonament.do)) : '') + '</p></section>';
     if (d.konsultacje) html += '<section><h3>Konsultacje</h3><p class="small">wykorzystane ' + d.konsultacje.wykorzystane + ' z ' + d.konsultacje.kupione + '</p></section>';
     var zg = d.zgody || {};
     html += '<section><h3>Zgody</h3><p class="small">newsletter: ' + (zg.newsletter && zg.newsletter.tak ? 'tak' : 'nie') + ' · informacje handlowe: ' + (zg.marketing && zg.marketing.tak ? 'tak' : 'nie') + '</p></section>';
     if (d.zmiany.length) html += '<section><h3>Zmiany w panelu</h3><ul class="log">' + d.zmiany.map(function (z) {
-      if (z.akcja === 'odblokuj_quiz') return '<li>' + esc(data(z.kiedy)) + ' — odblokowano quiz w lekcji ' + esc(z.quiz) + ' „' + esc(tytul(z.kurs)) + '” (było ' + esc(String(z.bylo)) + ' prób) <span class="muted">(' + esc(z.kto) + ')</span></li>';
+      if (z.akcja === 'odblokuj_quiz') return '<li>' + esc(data(z.kiedy)) + ' — odblokowano quiz w lekcji ' + esc(z.quiz) + ' „' + esc(tytul(z.kurs)) + '” (było ' + esc(String(z.bylo)) + ' ' + odmiana(z.bylo, 'próba', 'próby', 'prób') + ') <span class="muted">(' + esc(z.kto) + ')</span></li>';
       return '<li>' + esc(data(z.kiedy)) + ' — ' + (z.akcja === 'nadaj' ? 'nadano' : 'odebrano') + ' „' + esc(tytul(z.kurs)) + '”' + (z.do ? ' do ' + esc(dataDo(z.do)) : '') + ' <span class="muted">(' + esc(z.kto) + ')</span></li>';
     }).join('') + '</ul></section>';
     $('side').innerHTML = html;
@@ -543,19 +540,20 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     var tot = await gc('/stats/total', { start: Z.start, end: Z.end }), seria = dni.map(function () { return 0; });
     (tot.stats || []).forEach(function (s) { var i = dni.indexOf(s.day); if (i >= 0) seria[i] += s.daily || 0; });
     var hits = await gc('/stats/hits', { start: Z.start, end: Z.end, limit: 30 });
-    var out = { dni: dni, odwiedziny: seria, total: tot.total || 0, strony: (hits.hits || []).filter(function (h) { return !h.event; }).map(function (h) { return { nm: h.path + (h.title ? ' — ' + h.title : ''), count: h.count || 0 }; }), listy: {} };
+    var out = { dni: dni, odwiedziny: seria, strony: (hits.hits || []).filter(function (h) { return !h.event; }).map(function (h) { return { nm: h.path + (h.title ? ' — ' + h.title : ''), count: h.count || 0 }; }), listy: {} };
     for (var i = 0; i < LISTY.length; i++) {
-      $('ruchStan').textContent = 'Pobieram z GoatCountera… ' + (i + 3) + '/' + (LISTY.length + 2);
+      if (z === ZAKRES) $('ruchStan').textContent = 'Pobieram z GoatCountera… ' + (i + 3) + '/' + (LISTY.length + 2);
       try { out.listy[LISTY[i][0]] = ((await gc('/stats/' + LISTY[i][0], { start: Z.start, end: Z.end, limit: 15 })).stats || []); }
       catch (e) { if (e.status === 401 || e.status === 403 || e.status === 503) throw e; out.listy[LISTY[i][0]] = null; }
     }
     return out;
   }
   function zaladujRuch(sila) {
-    if (R[ZAKRES] && !sila) { rysujRuch(); return; }
+    var z = ZAKRES; // wybór mógł się zmienić, zanim przyjdą dane
+    if (R[z] && !sila) { rysujRuch(); return; }
     $('ruchStan').textContent = 'Pobieram z GoatCountera…';
-    pobierzRuch(ZAKRES).then(function (d) { R[ZAKRES] = d; $('ruchStan').textContent = 'Dane z GoatCountera, ' + new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) + '. Panel /admin/ nie jest liczony.'; rysujRuch(); })
-      .catch(function (er) { if (er.status === 401) { blad(er); return; } $('ruchStan').textContent = er.message; $('ruchTiles').innerHTML = ''; $('chOdw').innerHTML = ''; $('listy').innerHTML = ''; });
+    pobierzRuch(z).then(function (d) { d.z = new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }); R[z] = d; if (z === ZAKRES) rysujRuch(); })
+      .catch(function (er) { if (er.status === 401) { blad(er); return; } if (z !== ZAKRES) return; $('ruchStan').textContent = er.message; $('ruchTiles').innerHTML = ''; $('chOdw').innerHTML = ''; $('listy').innerHTML = ''; });
   }
   seg($('zakres'), ZAKRES, function (v) { ZAKRES = v; zaladujRuch(false); });
   seg($('grupuj'), GRUPA, function (v) { GRUPA = v; R[ZAKRES] && rysujRuch(); });
@@ -587,12 +585,12 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
   }
   function rysujRuch() {
     var d = R[ZAKRES]; if (!d) return;
+    $('ruchStan').textContent = 'Dane z GoatCountera, ' + d.z + '. Panel /admin/ nie jest liczony.';
     var suma = d.odwiedziny.reduce(function (a, v) { return a + v; }, 0), maxI = 0;
     d.odwiedziny.forEach(function (v, i) { if (v > d.odwiedziny[maxI]) maxI = i; });
     $('ruchTiles').innerHTML =
       '<div class="card tile"><div class="lab">Odwiedzający</div><div class="big num">' + fmtN(suma) + '</div><div class="note">średnio ' + fmtN(suma / (d.dni.length || 1), 1) + ' dziennie</div></div>' +
-      '<div class="card tile"><div class="lab">Najwięcej w jednym dniu</div><div class="big num">' + fmtN(d.odwiedziny[maxI]) + '</div><div class="note">' + esc(d.dni.length ? pelna(d.dni[maxI]) : '—') + '</div></div>' +
-      '<div class="card tile"><div class="lab">Wyświetlenia stron</div><div class="big num">' + fmtN(d.total) + '</div><div class="note">wszystkie wejścia, także powtórne</div></div>';
+      '<div class="card tile"><div class="lab">Najwięcej w jednym dniu</div><div class="big num">' + fmtN(d.odwiedziny[maxI]) + '</div><div class="note">' + esc(d.dni.length ? pelna(d.dni[maxI]) : '—') + '</div></div>';
     rysujWykres($('chOdw'), okresy(d));
     $('listy').innerHTML = lista('Najczęściej oglądane strony', d.strony) + LISTY.map(function (l) {
       var w = d.listy[l[0]]; return lista(l[1], w === null ? null : (w || []).map(function (x) { return { nm: nazwa(l[0], x), count: x.count || 0 }; }));
@@ -632,7 +630,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
       var rc = svg.getBoundingClientRect(), px = (e.clientX - rc.left) * (W / rc.width), i = Math.floor((px - L) / band);
       if (i < 0 || i >= n) { ukryj(); return; }
       hov.setAttribute('x', (L + i * band).toFixed(1)); hov.setAttribute('visibility', 'visible');
-      tip.innerHTML = '<b>' + esc(ok[i].pel) + '</b>' + fmtN(ok[i].w) + ' odwiedzających'; tip.hidden = false;
+      tip.innerHTML = '<b>' + esc(ok[i].pel) + '</b>' + fmtN(ok[i].w) + ' ' + odmiana(ok[i].w, 'odwiedzający', 'odwiedzających', 'odwiedzających'); tip.hidden = false;
       var tx = e.clientX + 14, ty = e.clientY - tip.offsetHeight - 10; if (tx + tip.offsetWidth > innerWidth - 8) tx = e.clientX - tip.offsetWidth - 14; if (ty < 8) ty = e.clientY + 16;
       tip.style.left = tx + 'px'; tip.style.top = ty + 'px';
     }
@@ -640,7 +638,6 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     svg.addEventListener('pointermove', pokaz); svg.addEventListener('pointerdown', pokaz); svg.addEventListener('pointerleave', ukryj);
   }
   var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { var h = $('chOdw'); if (h.__ok) rysujWykres(h, h.__ok); }, 150); });
-
 
   /* ---------- kody rabatowe (worker/src/rabaty.js) ---------- */
   var PRODUKTY = null, KODY = {}, EDYCJA = null;
@@ -651,6 +648,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
       $('rabProd').innerHTML = PRODUKTY.map(function (p) {
         return '<label><input type="checkbox" value="' + esc(p.id) + '"> ' + esc(p.nazwa) + ' <span class="note" style="margin:0">' + zl(p.cena) + (p.interwal ? '/' + (p.interwal === 'year' ? 'rok' : 'mies.') : '') + '</span></label>';
       }).join('');
+      $('rabZaloz').disabled = false; // bez listy produktów pusty wybór znaczyłby „wszystkie”
       return PRODUKTY;
     });
   }
@@ -692,6 +690,9 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
       .catch(function (er) { if (er.status === 401 || er.kod === 'nie_admin') return blad(er); $('rabMsg').hidden = false; $('rabMsg').textContent = er.message; })
       .then(function () { b.disabled = false; });
   });
+  // Stripe nie przyjmuje kuponu z terminem dalszym niż 5 lat; dzień zapasu na strefę czasową
+  var za5lat = new Date(); za5lat.setFullYear(za5lat.getFullYear() + 5); za5lat.setDate(za5lat.getDate() - 1);
+  $('rabDo').max = za5lat.toISOString().slice(0, 10);
   // Edycja: ten sam formularz, wypełniony danymi kodu; kod (nazwa) bez zmian
   function trybNowy() {
     EDYCJA = null; $('rabForm').reset(); $('rabKod').readOnly = false;
@@ -704,8 +705,8 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     $('rabKod').value = r.kod; $('rabKod').readOnly = true;
     $('rabTyp').value = r.typ; $('rabTyp').dispatchEvent(new Event('change'));
     $('rabWart').value = r.typ === 'kwota' ? String(r.wartosc / 100) : String(r.wartosc);
-    $('rabDo').value = r.do && r.do > Date.now() / 1000 ? new Date(r.do * 1000).toISOString().slice(0, 10) : '';
-    $('rabLimit').value = r.limit || '';
+    $('rabDo').value = r.do ? new Date(r.do * 1000).toISOString().slice(0, 10) : '';
+    $('rabLimit').value = r.limit || ''; // miniony termin zostaje w polu: pusty zrobiłby z wygasłego kodu bezterminowy
     $('rabCzas').value = r.czas || 'once'; $('rabMies').value = r.miesiace || 3; $('rabCzas').dispatchEvent(new Event('change'));
     $('rabProd').querySelectorAll('input').forEach(function (x) { x.checked = r.produkty.indexOf(x.value) >= 0; });
     $('rabPubl').checked = r.publiczny !== false;
@@ -720,20 +721,19 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     var b = e.target.closest('[data-wylacz]');
     if (!b || !confirm('Wyłączyć kod ' + b.dataset.wylacz + '? Włączysz go z powrotem przyciskiem „Edytuj i włącz”. Abonamenty, które już mają ten rabat, zachowają go.')) return;
     b.disabled = true;
-    api('/api/admin/rabaty/wylacz', { kod: b.dataset.wylacz }).then(zaladujRab).catch(blad);
+    api('/api/admin/rabaty/wylacz', { kod: b.dataset.wylacz }).then(function () { if (EDYCJA === b.dataset.wylacz) trybNowy(); return zaladujRab(); }).catch(function (er) { b.disabled = false; blad(er); });
   });
 
   /* ---------- recenzje (worker/src/recenzje.js) ---------- */
   var REC = [], REC_FILTR = 'oczekuje';
   var STAN_REC = { oczekuje: 'czeka', opublikowana: 'opublikowana', odrzucona: 'odrzucona' };
   var gwiazdki = function (n) { return '<span class="gw" aria-label="' + n + ' na 5">' + new Array(n + 1).join('★') + '<i>' + new Array(6 - n).join('★') + '</i></span>'; };
-  var tytulKursu = function (slug) { var p = (PRODUKTY || []).filter(function (x) { return x.id === 'kurs:' + slug; })[0]; return p ? p.nazwa : slug; };
   function licznikRec(n) { $('recLicz').hidden = !n; $('recLicz').textContent = n || ''; }
   function rysujRec() {
     var l = REC.filter(function (r) { return REC_FILTR === 'wszystkie' || r.stan === REC_FILTR; });
     $('recLista').innerHTML = l.length ? l.map(function (r) {
       var i = REC.indexOf(r);
-      return '<article class="card rec ' + esc(r.stan) + '"><header>' + gwiazdki(r.ocena) + '<b>' + esc(r.podpis) + '</b><span class="chip">' + esc(tytulKursu(r.kurs)) + '</span>' +
+      return '<article class="card rec ' + esc(r.stan) + '"><header>' + gwiazdki(r.ocena) + '<b>' + esc(r.podpis) + '</b><span class="chip">' + esc(tytul(r.kurs)) + '</span>' +
         '<span class="small muted">' + (r.zrodlo === 'thinkific' ? 'z Thinkific' : esc(r.email) + ' · ' + esc(kiedy(r.zmieniono))) + ' · ' + esc(STAN_REC[r.stan] || r.stan) + '</span></header>' +
         (r.tytul ? '<p class="tekst"><b>' + esc(r.tytul) + '</b></p>' : '') + '<p class="tekst">' + (r.tekst ? esc(r.tekst) : '<span class="muted">(bez komentarza)</span>') + '</p><div class="akcje">' +
         (r.stan !== 'opublikowana' ? '<button type="button" class="btn small" data-rec="zatwierdz" data-i="' + i + '">Zatwierdź</button>' : '') +
@@ -742,8 +742,8 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     }).join('') : '<p class="note">' + (REC_FILTR === 'oczekuje' ? 'Nie ma recenzji do zatwierdzenia.' : 'Brak recenzji.') + '</p>';
   }
   function zaladujRec() {
-    return produktyRab().catch(function () { return []; }).then(function () { return api('/api/admin/recenzje'); }).then(function (d) {
-      REC = d.recenzje || []; licznikRec(d.oczekuje); var ti = d.thinkific || []; $('recImport').hidden = !ti.length; $('recImportKursy').textContent = ti.join(', '); rysujRec();
+    return api('/api/admin/recenzje').then(function (d) {
+      REC = d.recenzje || []; licznikRec(d.oczekuje); var ti = d.thinkific || []; $('recImport').hidden = !ti.length; $('recImportKursy').textContent = ti.map(tytul).join(', '); rysujRec();
     }).catch(blad);
   }
   $('recImportBtn').addEventListener('click', function () {
@@ -760,7 +760,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
     b.disabled = true;
     api('/api/admin/recenzje', { kurs: r.kurs, email: r.email, akcja: a, zmieniono: r.zmieniono }).then(zaladujRec, function (er) {
       if (er.kod === 'recenzja_zmieniona') { alert('Kursant właśnie poprawił tę recenzję. Lista zostanie odświeżona, przeczytaj nową wersję.'); return zaladujRec(); }
-      blad(er);
+      b.disabled = false; blad(er);
     });
   });
 

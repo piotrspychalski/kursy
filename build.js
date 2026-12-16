@@ -3,7 +3,7 @@
 // Wynik w dist/ (strona houseofebm.com):
 //   index.html          strona domowa House of EBM (src/strony/dom.html)
 //   404.html            brak strony + przekierowania starych adresów Thinkific (src/strony/404.html)
-//   courses/index.html  kursy po angielsku (na razie zapowiedź, src/strony/courses.html)
+//   courses/index.html  strona kursów po angielsku (src/strony/courses.html)
 //   kursy/index.html    kursy po polsku: katalog + odtwarzacz (src/shell.html + src/app/*.js, katalog wpisany do strony)
 //   kursy/k/<slug>.js   dane kursu (program, teksty lekcji, quizy), ładowane na żądanie; działa też z file://
 //   kursy/img/<slug>/…  obrazki lekcji
@@ -20,28 +20,37 @@
 //   Na stronę (k/<slug>.js) lekcje spoza podglądu trafiają tylko jako program (tytuł, typ, czas) z "platna": true,
 //   bez html, quizu, załączników i wideo; obrazki i załączniki tylko te, których używają lekcje darmowe.
 //   Pełne lekcje płatne wydaje worker: jego generator (worker/tools/tresc.cjs) czyta to samo kursy-tresc i produkty.json.
-const fs = require('fs'), path = require('path'), os = require('os');
+const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 const R = __dirname, DIST = process.env.DIST ? path.resolve(process.env.DIST) : path.join(R, 'dist'), OUT = path.join(DIST, 'kursy');  // DIST=… : inny katalog wyniku (testy)
 const read = f => fs.readFileSync(path.join(R, f), 'utf8');
-const must = (s, from, to, what) => { if (!s.includes(from)) { console.error(`build: brak „${what}”`); process.exit(1); } return s.replace(from, to); };
+const stop = msg => { console.error('build: ' + msg); process.exit(1); };
+const must = (s, from, to, what) => { if (!s.includes(from)) stop(`brak „${what}”`); return s.replace(from, to); };
 const b64 = f => 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(R, f)).toString('base64');
+const LOGO = b64('assets/logo.svg'), FAVICON = b64('assets/favicon.svg'), WERSJA = require('./package.json').version;
+const skrot = js => `sha256-${crypto.createHash('sha256').update(js, 'utf8').digest('base64')}`;  // CSP: skrypt wpisany w stronę
 
 const site = JSON.parse(read('content/site.json'));
 // Terminy kursów EN (site.json → terminyEN): jedno miejsce do zmiany, znaczniki %TERMIN_<klucz>_PL% i %TERMIN_<klucz>_EN%
 const terminy = s => s.replace(/%TERMIN_([A-Z0-9_]+?)_(PL|EN)%/g, (z, k, j) => {
   const t = (site.terminyEN || {})[k];
-  if (!t || !t[j.toLowerCase()]) { console.error(`build: brak terminu ${z} w content/site.json (terminyEN)`); process.exit(1); }
+  if (!t || !t[j.toLowerCase()]) stop(`brak terminu ${z} w content/site.json (terminyEN)`);
   return t[j.toLowerCase()];
 });
+// Zapowiedź: nazwa bez terminu (ta sama po polsku i angielsku), termin osobno jako {pl, en}
+const zapowiedz = ({ termin, ...z }) => {
+  if (!termin) return z;
+  const t = (site.terminyEN || {})[termin];
+  if (!t || !t.pl || !t.en) stop(`zapowiedź ${z.slug}: brak terminu „${termin}” w content/site.json (terminyEN)`);
+  return { ...z, termin: t };
+};
 const PLIK_PRODUKTOW = process.env.PRODUKTY ? path.resolve(process.env.PRODUKTY) : path.join(R, 'worker', 'produkty.json');
 const PROD = fs.existsSync(PLIK_PRODUKTOW) ? JSON.parse(fs.readFileSync(PLIK_PRODUKTOW, 'utf8')) : {};
 const logowanie = new Set(PROD.logowanie || []), podglad = PROD.podglad || {};
 const platne = new Set([...(PROD.platne || []), ...logowanie]);  // wszystkie zamknięte; rodzaj dostępu: logowanie.has(slug)
-for (const sl of PROD.platne || []) if (logowanie.has(sl)) { console.error(`build: produkty.json — ${sl} jest i w "platne", i w "logowanie"`); process.exit(1); }
+for (const sl of PROD.platne || []) if (logowanie.has(sl)) stop(`produkty.json — ${sl} jest i w "platne", i w "logowanie"`);
 const ONEDRIVE = process.env.ONEDRIVE || path.join(os.homedir(), 'Library/CloudStorage/OneDrive-Personal');
 const MEDIA_MAX_MB = +process.env.MEDIA_MAX_MB || 200;
 const TRESC = process.env.TRESC ? path.resolve(process.env.TRESC) : path.join(R, '..', 'kursy-tresc');
-const stop = msg => { console.error('build: ' + msg); process.exit(1); };
 // Skąd jest każdy kurs: publiczne content/ albo prywatne kursy-tresc/content/
 const zrodlo = {};
 for (const [baza, prywatny] of [[path.join(R, 'content'), false], [path.join(TRESC, 'content'), true]]) {
@@ -109,17 +118,17 @@ for (const slug of slugs) {
   const missingImg = [];
   for (const l of lessons) for (const m of (l.html || '').matchAll(/src="img\/([^"]+)"/g))
     if (!fs.existsSync(path.join(dir, 'img', m[1]))) missingImg.push(`${l.id}: ${m[1]}`);
-  if (missingImg.length) { console.error(`build: ${slug} — brak obrazków:\n  ` + missingImg.join('\n  ')); process.exit(1); }
+  if (missingImg.length) stop(`${slug} — brak obrazków:\n  ` + missingImg.join('\n  '));
   // Ścieżki obrazków względem dist/kursy/index.html
   for (const l of lessons) if (l.html) l.html = l.html.replace(/src="img\//g, `src="img/${slug}/`);
   const zalaczniki = lessons.flatMap(l => (l.files || []).map(f => [l.id, f.file]));
   const zleZal = zalaczniki.filter(([, f]) => !f || /[\\/]|^\./.test(f) || !fs.existsSync(path.join(dir, 'pliki', f)));
-  if (zleZal.length) { console.error(`build: ${slug} — brak załączników albo zła nazwa:\n  ` + zleZal.map(([id, f]) => `${id}: ${f}`).join('\n  ')); process.exit(1); }
+  if (zleZal.length) stop(`${slug} — brak załączników albo zła nazwa:\n  ` + zleZal.map(([id, f]) => `${id}: ${f}`).join('\n  '));
   // Kurs płatny: poza podglądem zostaje sam program lekcji
   const platny = platne.has(slug);
   if (platny) {
     const wolne = new Set(podglad[slug] || []);
-    for (const id of wolne) if (!lessons.some(l => l.id === id)) { console.error(`build: produkty.json — ${slug} nie ma lekcji ${id}`); process.exit(1); }
+    for (const id of wolne) if (!lessons.some(l => l.id === id)) stop(`produkty.json — ${slug} nie ma lekcji ${id}`);
     for (const l of lessons) if (!wolne.has(l.id)) {
       // Na stronę sam program; pełną lekcję wydaje worker
       l.platna = true; delete l.html; delete l.quiz; delete l.files;
@@ -140,7 +149,7 @@ for (const slug of slugs) {
     for (const f of uzyte[d]) { fs.mkdirSync(path.join(OUT, d, slug), { recursive: true }); fs.copyFileSync(path.join(src, f), path.join(OUT, d, slug, f)); }
   }
   fs.writeFileSync(path.join(OUT, 'k', `${slug}.js`), `KURSY.dodaj(${JSON.stringify({ ...c, media })});\n`);
-  catalog.push({ slug, title: c.title, lang: c.lang, summary: c.summary, chapters: c.chapters.length, lessons: lessons.length, ...(platny && (logowanie.has(slug) ? { dostep: 'logowanie' } : { platny: true, dostep: 'platny' })),
+  catalog.push({ slug, title: c.title, lang: c.lang, summary: c.summary, chapters: c.chapters.length, lessons: lessons.length, ...(platny && { dostep: logowanie.has(slug) ? 'logowanie' : 'platny' }),
     videoMin: Math.round(lessons.reduce((s, l) => s + (l.duration || 0), 0) / 60) });
 }
 
@@ -171,7 +180,7 @@ const PASEK = '<script src="/pasek.js" data-strona="ebm" data-naglowek="header.t
 // Obrazki z każdego https: (podpisane adresy płatnych treści). frame-ancestors nie działa w <meta>.
 const csp = h => {
   const hasze = [...h.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-    .map(m => `'sha256-${require('crypto').createHash('sha256').update(m[1], 'utf8').digest('base64')}'`);
+    .map(m => `'${skrot(m[1])}'`);
   const api = site.api ? new URL(site.api).origin : 'http://localhost:8787';
   const gc = site.goatcounter ? ` https://${site.goatcounter}.goatcounter.com` : '';
   const zasady = [
@@ -192,11 +201,11 @@ const app = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js'
   .map(f => `// ── src/app/${f}\n` + read(`src/app/${f}`)).join('\n');
 let html = read('src/shell.html');
 html = must(html, '/*APP*/', () => app, '/*APP*/');
-html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, wersje, zewnetrzne: site.zewnetrzne || [], zapowiedzi: (site.zapowiedzi || []).filter(z => !catalog.some(k => k.slug === z.slug)).map(z => ({ ...z, title: terminy(z.title) })), bunnyLibrary: site.bunnyLibrary || null, api: site.api || null, uwagi: site.uwagiKlucz || null, produkty }), '%KATALOG%');
+html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, wersje, zewnetrzne: site.zewnetrzne || [], zapowiedzi: (site.zapowiedzi || []).filter(z => !catalog.some(k => k.slug === z.slug)).map(zapowiedz), bunnyLibrary: site.bunnyLibrary || null, api: site.api || null, uwagi: site.uwagiKlucz || null, produkty }), '%KATALOG%');
 html = must(html, '%PASEK%', () => PASEK.replace('%TELEFON%', ' data-telefon="znak"'), '%PASEK%');
-html = must(html, '%LOGO%', () => b64('assets/logo.svg'), '%LOGO%');
-html = must(html, '%FAVICON%', () => b64('assets/favicon.svg'), '%FAVICON%');
-html = must(html, '%VERSION%', () => require('./package.json').version, '%VERSION%');
+html = must(html, '%LOGO%', LOGO, '%LOGO%');
+html = must(html, '%FAVICON%', FAVICON, '%FAVICON%');
+html = must(html, '%VERSION%', WERSJA, '%VERSION%');
 html = licznik(html);
 html = csp(html);
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
@@ -213,15 +222,15 @@ for (const f of fs.readdirSync(path.join(R, 'src/strony')).sort())
   }
 for (const [src, dst] of strony) {
   let h = terminy(read(src));
-  h = h.replaceAll('%LOGO%', b64('assets/logo.svg')).replaceAll('%FAVICON%', b64('assets/favicon.svg')).replaceAll('%VERSION%', require('./package.json').version);
+  h = h.replaceAll('%LOGO%', LOGO).replaceAll('%FAVICON%', FAVICON).replaceAll('%VERSION%', WERSJA);
   if (src.endsWith('dom.html')) h = must(h, '%KURSY_PL%', () => listaKursow, '%KURSY_PL%');
   if (!src.endsWith('/admin.html')) h = must(licznik(h), '<body>', () => `<body>\n${/<header class="top"/.test(h) ? PASEK.replace('%TELEFON%', /menu-btn/.test(h) ? '' : ' data-telefon="menu"') : PASEK_SAM}`, `<body> w ${src}`);   // licznik i wspólny pasek: wszędzie poza panelem
   else { // CSP panelu: skrót jedynego skryptu w treści strony
     const sk = [...h.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     if (sk.length !== 1 || /<script\s[^>]*src=/.test(h)) stop('admin.html — CSP zakłada dokładnie jeden skrypt w treści strony');
-    h = must(h, '%CSP_SKRYPT%', () => 'sha256-' + require('crypto').createHash('sha256').update(sk[0][1]).digest('base64'), '%CSP_SKRYPT%');
+    h = must(h, '%CSP_SKRYPT%', () => skrot(sk[0][1]), '%CSP_SKRYPT%');
   }
-  if (/%[A-Z_]+%/.test(h)) { console.error(`build: ${src} — niepodmieniony znacznik ${h.match(/%[A-Z_]+%/)[0]}`); process.exit(1); }
+  if (/%[A-Z_]+%/.test(h)) stop(`${src} — niepodmieniony znacznik ${h.match(/%[A-Z_]+%/)[0]}`);
   fs.mkdirSync(path.dirname(path.join(DIST, dst)), { recursive: true });
   fs.writeFileSync(path.join(DIST, dst), h);
 }

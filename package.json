@@ -6,7 +6,7 @@
   "author": "Piotr Spychalski, MD, PhD",
   "scripts": {
     "build": "node build.js",
-    "test": "node tests/test.js"
+    "test": "for f in tests/*.js worker/tests/*.js; do node \"$f\" || exit 1; done"
   },
   "license": "MIT"
 }

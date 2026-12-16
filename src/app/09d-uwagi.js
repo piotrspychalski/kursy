@@ -7,7 +7,9 @@ const UWAGI = (() => {
 
   // Gdzie jest kursant: kurs, lekcja, urządzenie, adres i czas (dołączane do każdej uwagi)
   function kontekst() {
-    const [slug, id] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+    let czesci = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+    try { czesci = czesci.map(decodeURIComponent); } catch (e) { /* uszkodzony adres: uwagę i tak da się wysłać */ }
+    const [slug, id] = czesci;
     const k = slug ? KURSY.dane[slug] : null, l = k && id ? k.lekcje.find(x => x.id === id) : null;
     const gdzie = k ? k.title + (l ? ` · ${l.id} ${l.title}` : '') : (slug ? slug : t('Katalog kursów', 'Course catalogue'));
     return { gdzie, url: location.href, czas: new Date().toISOString(),
@@ -16,7 +18,7 @@ const UWAGI = (() => {
   const temat = c => `Kursy HoEBM — uwaga: ${c.gdzie}`;
   const mailto = (msg, c) => `mailto:${MAIL}?subject=${encodeURIComponent(temat(c))}&body=${encodeURIComponent(`${msg}\n\n— ${c.gdzie}\n${c.urzadzenie}\n${c.url}`)}`;
 
-  let d = null;
+  let d = null, zamykanie = 0;
   function okno() {
     if (d && d.dataset.jezyk === JEZYK) return d;
     if (d) d.remove();
@@ -47,6 +49,7 @@ const UWAGI = (() => {
     if (link) { const a = document.createElement('a'); a.href = link; a.textContent = t('Wyślij z programu pocztowego', 'Send from your e-mail app'); s.append(' ', a); }
   }
   function pokaz() {
+    clearTimeout(zamykanie);
     okno();
     $('#uwKontekst', d).textContent = kontekst().gdzie;
     stan(''); $('#uwWyslij', d).disabled = false;
@@ -71,13 +74,13 @@ const UWAGI = (() => {
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.success === true) {
         stan(t('Dziękuję, uwaga wysłana.', 'Thank you, your feedback has been sent.'), 'ok'); $('#uwTresc', d).value = '';
-        setTimeout(() => { if (d.open) d.close(); }, 1800);
+        zamykanie = setTimeout(() => { if (d.open) d.close(); }, 1800);
         return;
       }
       throw new Error(j.message || '');
     } catch (err) {
       b.disabled = false;
-      stan(t('Nie udało się wysłać.', 'Could not send.') + (err.message ? ` (${String(err.message).slice(0, 120)})` : ''), 'zle', mailto(msg, c));
+      stan(t('Nie udało się wysłać.', 'Could not send.') + (err.message && !(err instanceof TypeError) ? ` (${String(err.message).slice(0, 120)})` : ''), 'zle', mailto(msg, c));
     }
   }
 

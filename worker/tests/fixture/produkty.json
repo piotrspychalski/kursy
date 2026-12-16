@@ -60,6 +60,7 @@
  "abonamenty": {
   "miesiac": {
    "nazwa": "Abonament miesięczny",
+   "nazwa_en": "Monthly subscription",
    "cena": 4900,
    "waluta": "pln",
    "interwal": "month"
@@ -86,6 +87,7 @@
  "uslugi": {
   "konsultacja": {
    "nazwa": "Konsultacja 1 h",
+   "nazwa_en": "Consultation, 1 hour",
    "cena": 39900,
    "waluta": "pln",
    "konsultacje": 1

@@ -35,9 +35,9 @@
 //                     plik:<slug>/img|pliki/<nazwa> = obrazek/załącznik płatnej lekcji (tools/wyslij_pliki.sh)
 import TRESC, { PRODUKTY } from './tresc.gen.js'; // cennik i płatna treść: tools/tresc.cjs
 import { obsluzCertyfikaty, usunDaneKursanta } from './certyfikaty.js'; // zapis postępu i certyfikaty: /api/postep/*, /api/certyfikat/*
-import { obsluzAdmin, admini } from './admin.js';
+import { obsluzAdmin, admini } from './admin.js'; // panel właściciela: /api/admin/* (lista kont, postęp, ręczny dostęp, ruch z GoatCountera)
 import { obsluzRecenzje, usunRecenzje } from './recenzje.js'; // recenzje kursów: /api/recenzje/*, /api/admin/recenzje
-import { obsluzRabaty, rabatWKasie, odnotujRabat, sprawdzKod, ZASADY_KODU_ABONAMENTU } from './rabaty.js'; // kody rabatowe: /api/rabat, /api/admin/rabaty* // panel właściciela: /api/admin/* (lista kont, postęp, ręczny dostęp, ruch z GoatCountera)
+import { obsluzRabaty, rabatWKasie, odnotujRabat, sprawdzKod, ZASADY_KODU_ABONAMENTU } from './rabaty.js'; // kody rabatowe: /api/rabat, /api/admin/rabaty*
 
 const DZIEN = 86400;
 const SESJA_S = 60 * DZIEN, LINK_S = 20 * 60, LINKOW_NA_GODZ = 5;
@@ -149,6 +149,7 @@ export function maDostep(rek, slug) {
 // (przez maDostep, więc obejmuje każdą formę zakupu: kurs, pakiet, ścieżkę, abonament)
 const platnyDostep = rek => !!rek && platne().some(s => maDostep(rek, s));
 const wszystkieKursy = () => [...platne(), ...zLogowaniem()];
+const nazwy = p => ({ nazwa: (p && p.nazwa) || null, ...(p && p.nazwa_en ? { nazwa_en: p.nazwa_en } : {}) });
 function podsumowanie(email, rek) {
   return { email, kursy: wszystkieKursy().filter(s => maDostep(rek, s)),
     wszystkie: rek.wszystkie ? { do: rek.wszystkie.do || null, aktywny: pakietAktywny(rek.wszystkie) } : null,
@@ -156,7 +157,7 @@ function podsumowanie(email, rek) {
     regulamin: rek.regulamin ? rek.regulamin.wersja : null,
     odstapienie: doOdstapienia(rek),
     abonament: rek.abonament ? { status: rek.abonament.status, do: rek.abonament.do, aktywny: abonamentAktywny(rek.abonament),
-      nazwa: (produkt(rek.abonament.produkt) || {}).nazwa || null, kursy: kursyAbonamentu(rek.abonament) } : null,
+      ...nazwy(produkt(rek.abonament.produkt)), kursy: kursyAbonamentu(rek.abonament) } : null,
     konsultacje: rek.konsultacje ? { kupione: rek.konsultacje.kupione, wykorzystane: rek.konsultacje.wykorzystane,
       zostalo: Math.max(0, rek.konsultacje.kupione - rek.konsultacje.wykorzystane) } : null,
     portal: !!rek.klient };
@@ -189,7 +190,7 @@ async function stripe(env, metoda, sciezka, dane) {
     body: dane ? formularz(dane).toString() : undefined,
   });
   const d = await r.json();
-  if (!r.ok) { console.error('stripe', sciezka, r.status, d.error && d.error.message); throw new Blad(502, 'stripe'); }
+  if (!r.ok) { console.error('stripe', sciezka, r.status, d.error && d.error.message); throw Object.assign(new Blad(502, 'stripe'), { stripe: r.status }); }
   return d;
 }
 
@@ -285,7 +286,6 @@ const zlote = (kwota, waluta) => `${(kwota / 100).toFixed(2).replace('.', ',')} 
 // E-mail z potwierdzeniem zawarcia umowy i żądania dostępu przed upływem 14 dni (trwały nośnik). TEKST DO SPRAWDZENIA PRZEZ PRAWNIKA.
 export function trescPotwierdzenia(env, z) {
   if (z.jezyk === 'en') return trescPotwierdzeniaEn(env, z);
-  const kwota = `${(z.kwota / 100).toFixed(2).replace('.', ',')} ${String(z.waluta).toUpperCase() === 'PLN' ? 'zł' : String(z.waluta).toUpperCase()}`;
   const data = d => new Date(d * 1000).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' });
   const sprzedawca = env.SPRZEDAWCA || 'House of EBM';
   const linie = [
@@ -293,7 +293,7 @@ export function trescPotwierdzenia(env, z) {
     '',
     String(z.produkt || '').startsWith('usluga:') ? 'Potwierdzamy zawarcie umowy o świadczenie usługi:' : 'Potwierdzamy zawarcie umowy o dostarczanie treści cyfrowych:',
     `- produkt: ${z.nazwa}`,
-    z.kwota === 0 && z.rabat ? `- cena: 0,00 zł (${(produkt(z.produkt) || {}).cena ? `cena regularna ${zlote(produkt(z.produkt).cena, z.waluta)}, ` : ''}kod rabatowy ${z.rabat}, bez płatności)` : `- cena: ${kwota} (zapłacono)`,
+    z.kwota === 0 && z.rabat ? `- cena: 0,00 zł (${(produkt(z.produkt) || {}).cena ? `cena regularna ${zlote(produkt(z.produkt).cena, z.waluta)}, ` : ''}kod rabatowy ${z.rabat}, bez płatności)` : `- cena: ${zlote(z.kwota, z.waluta)} (zapłacono)`,
     ...(z.rabatWarunki ? [`- kod rabatowy ${z.rabat}: ${z.rabatWarunki}`, `- zasady kodu: ${ZASADY_KODU_ABONAMENTU.pl}`] : []),
     `- data zawarcia umowy: ${data(z.kiedy)}`,
     String(z.produkt || '').startsWith('usluga:') ? null : z.abonament ? `- abonament odnawiany automatycznie co ${OKRES_TXT[z.abonament] || z.abonament}; anulujesz go w każdej chwili w Koncie („Zarządzaj abonamentem”), ze skutkiem na koniec opłaconego okresu`
@@ -365,7 +365,7 @@ export function doOdstapienia(rek) {
   return Object.entries(rek.zakupy || {}).filter(([, z]) => {
     const p = produkt(z.produkt);
     return p && p.rodzaj === 'usluga' && !z.odstapiono && teraz() - z.kiedy < 14 * DZIEN && z.konsultacje > 0 && zostalo >= z.konsultacje;
-  }).map(([id, z]) => ({ id, nazwa: z.nazwa, kwota: z.kwota, waluta: z.waluta, kiedy: z.kiedy }));
+  }).map(([id, z]) => ({ id, ...nazwy({ ...produkt(z.produkt), nazwa: z.nazwa }), kwota: z.kwota, waluta: z.waluta, kiedy: z.kiedy }));
 }
 export function trescOdstapienia(env, z) {
   // Po angielsku: zgody-en.md pkt 4 (PRAWNE, 16.12)
@@ -478,6 +478,8 @@ async function zmianaAbonamentu(env, sub) {
   const email = await env.DOSTEP.get('sub:' + sub.id);
   if (!email) return; // subskrypcja spoza kursów albo jeszcze nieprzypisana (przypisze ją checkout.session.completed)
   const rek = await wczytaj(env, email);
+  // Zdarzenie innej subskrypcji (np. koniec poprzedniego abonamentu) nie może zastąpić trwającego
+  if (rek.abonament && rek.abonament.id !== sub.id && abonamentAktywny(rek.abonament)) return;
   // Zakres abonamentu: z rekordu (ten sam abonament) albo z metadanych subskrypcji w Stripe (subscription_data.metadata.produkt).
   // Gdy rekord zginął (KV bez transakcji), nie zgadujemy: bez produktu abonament nie daje żadnych kursów (kursyAbonamentu).
   const a = rek.abonament && rek.abonament.id === sub.id ? rek.abonament : {};
@@ -511,12 +513,14 @@ export async function sprawdzGoogle(env, jwt, pobierzKlucz = kluczGoogle) {
 }
 
 // ── e-mail z linkiem (Resend)
-async function wyslijLink(env, email, link) {
+async function wyslijLink(env, email, link, jezyk) {
   const klucz = await kluczResend(env);
   if (!klucz) { console.log('link logowania (brak klucza Resend)'); return; }
-  await mail(env, klucz, email, 'Logowanie do kursów House of EBM',
-    `Kliknij, żeby się zalogować do kursów House of EBM:\n\n${link}\n\nLink działa przez 20 minut. Jeśli to nie Ty prosisz o logowanie, zignoruj tę wiadomość.\n\nHouse of EBM · info@houseofebm.com`,
-    `<p>Kliknij, żeby się zalogować do kursów House of EBM:</p><p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#1B5996;color:#fff;text-decoration:none;border-radius:4px">Zaloguj się</a></p><p style="color:#666;font-size:13px">Link działa przez 20 minut. Jeśli to nie Ty prosisz o logowanie, zignoruj tę wiadomość.</p><p style="color:#666;font-size:13px">House of EBM · info@houseofebm.com</p>`);
+  const [temat, wstep, przycisk, uwaga] = jezyk === 'en'
+    ? ['Sign in to House of EBM courses', 'Click to sign in to House of EBM courses:', 'Sign in', 'The link works for 20 minutes. If you did not ask to sign in, ignore this message.']
+    : ['Logowanie do kursów House of EBM', 'Kliknij, żeby się zalogować do kursów House of EBM:', 'Zaloguj się', 'Link działa przez 20 minut. Jeśli to nie Ty prosisz o logowanie, zignoruj tę wiadomość.'];
+  await mail(env, klucz, email, temat, `${wstep}\n\n${link}\n\n${uwaga}\n\nHouse of EBM · info@houseofebm.com`,
+    `<p>${wstep}</p><p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#1B5996;color:#fff;text-decoration:none;border-radius:4px">${przycisk}</a></p><p style="color:#666;font-size:13px">${uwaga}</p><p style="color:#666;font-size:13px">House of EBM · info@houseofebm.com</p>`);
 }
 
 // ── płatna treść kursu dla zalogowanego z dostępem
@@ -560,24 +564,27 @@ async function wydajPlik(env, klucz, url) {
   return new Response(cialo, { headers: nagl });
 }
 
-// Wersja sesji (sv:<email>, osobny klucz, zostaje po usunięciu konta): token niesie wersję z chwili logowania;
-// wylogowanie wszędzie i usunięcie konta podbijają wersję, więc wszystkie wcześniej wydane sesje przestają działać.
+// Wersja sesji (sv:<email>, osobny klucz, zostaje po usunięciu konta): token niesie wersję z chwili logowania; wylogowanie wszędzie
+// i usunięcie konta podbijają ją, więc wcześniejsze sesje przestają działać. Klucz wygasa dzień po ostatniej z nich (adres nie zostaje
+// na zawsze). Wersją jest czas, nie licznik: po wygaśnięciu klucza kolejna i tak jest większa od każdej wydanej.
 const wersjaSesji = async (env, email) => +(await env.DOSTEP.get('sv:' + email)) || 0;
-async function uniewaznijSesje(env, email) { await env.DOSTEP.put('sv:' + email, String((await wersjaSesji(env, email)) + 1)); }
+async function uniewaznijSesje(env, email) { await env.DOSTEP.put('sv:' + email, String(Math.max(teraz(), (await wersjaSesji(env, email)) + 1)), { expirationTtl: SESJA_S + DZIEN }); }
 async function zalogowany(env, req) {
   const m = /^Bearer (.+)$/.exec(req.headers.get('Authorization') || '');
   const d = m && await sprawdzToken(env, m[1], 'sesja');
-  if (!d || (d.v || 0) !== await wersjaSesji(env, d.e)) throw new Blad(401, 'niezalogowany');
+  if (!d || (d.v || 0) < await wersjaSesji(env, d.e)) throw new Blad(401, 'niezalogowany');
   return d.e;
 }
 // Limit zapytań na adres IP (CF-Connecting-IP; w KV tylko skrót adresu, okno 1 h). Bez nagłówka (testy, wrangler dev) bez limitu.
+// KV przyjmuje ok. 1 zapis na sekundę pod tym samym kluczem i nadmiar odrzuca błędem: licznik nie może wtedy przerwać zapytania klienta.
+async function zapiszLicznik(env, k, ile) { try { await env.DOSTEP.put(k, String(ile), { expirationTtl: 3600 }); } catch (e) { console.error('licznik', e && e.message); } }
 async function limitIP(env, req, nazwa, max) {
   const ip = req.headers.get('CF-Connecting-IP');
   if (!ip) return;
-  const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode((env.SEKRET || '') + ip)))].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
+  const h = hex(await crypto.subtle.digest('SHA-256', enc.encode((env.SEKRET || '') + ip))).slice(0, 24);
   const k = `ip:${nazwa}:${h}`, ile = +(await env.DOSTEP.get(k)) || 0;
   if (ile >= max) throw new Blad(429, 'za_duzo');
-  await env.DOSTEP.put(k, String(ile + 1), { expirationTtl: 3600 });
+  await zapiszLicznik(env, k, ile + 1);
 }
 // Każde logowanie zapisuje k:<email> (metadane: u = założone, o = ostatnie logowanie), żeby konto było widać w /admin/.
 // Osobny klucz, nie u:<email> — logowanie nie może nadpisać zakupu zapisanego chwilę wcześniej. Błąd zapisu nie blokuje logowania.
@@ -589,7 +596,7 @@ async function sesja(env, email) {
   } catch (e) { console.error('konto', e && e.message); }
   return { sesja: await podpisz(env, { t: 'sesja', e: email, x: teraz() + SESJA_S, v: await wersjaSesji(env, email) }), ...podsumowanie(email, rek) };
 }
-const cialo = async req => { try { return await req.json(); } catch (e) { throw new Blad(400, 'zly_json'); } };
+const cialo = async req => { let b = null; try { b = await req.json(); } catch (e) { /* niżej */ } if (!b || typeof b !== 'object') throw new Blad(400, 'zly_json'); return b; };
 
 // Zgody przy rejestracji/logowaniu: osobne, domyślnie niezaznaczone; zapisujemy tylko wyrażone (z datą i źródłem).
 // Brak pola przy logowaniu niczego nie cofa; cofnięcie: /api/konto/zgody.
@@ -615,20 +622,33 @@ async function zwrotPlatnosci(env, ch) {
   const lista = await stripe(env, 'GET', 'checkout/sessions?limit=1&payment_intent=' + encodeURIComponent(pi));
   const sesja = lista && lista.data && lista.data[0];
   if (!sesja) return;
-  const email = normEmail(sesja.metadata && sesja.metadata.konto || sesja.customer_details && sesja.customer_details.email || sesja.customer_email);
-  if (!email) return;
-  const rek = await wczytaj(env, email), z = rek.zakupy[sesja.id];
+  // Zakup jest zapisany pod adresem z płatności (przyznaj), a ten może być inny niż konto, które otworzyło kasę
+  let email, rek, z;
+  for (email of new Set([sesja.customer_details && sesja.customer_details.email, sesja.customer_email, sesja.metadata && sesja.metadata.konto].map(normEmail))) {
+    if (!email) continue;
+    rek = await wczytaj(env, email); z = rek.zakupy[sesja.id];
+    if (z) break;
+  }
   if (!z || z.zwrot) return;
   const p = produkt(z.produkt) || {};
-  for (const [sl, k] of Object.entries(rek.kursy)) if (k && k.zrodlo === sesja.id) delete rek.kursy[sl];
-  const w = rek.wszystkie;
-  if (w && w.zrodlo === sesja.id) {
-    // Pakiet czasowy mógł przedłużyć wcześniejszy: odejmujemy tylko jego okres
-    const reszta = w.do && p.dni ? w.do - p.dni * DZIEN : 0;
-    rek.wszystkie = reszta > teraz() ? { ...w, do: reszta, zrodlo: 'przed-zwrotem' } : null;
+  z.zwrot = teraz();
+  for (const [sl, k] of Object.entries(rek.kursy)) if (k && k.zrodlo === sesja.id) {
+    // Ten sam kurs kupiony też inaczej (np. osobno i w Ścieżce): dostęp zostaje z tamtego zakupu
+    const inny = Object.entries(rek.zakupy).find(([, x]) => { const q = !x.zwrot && produkt(x.produkt); return q && (q.rodzaj === 'kurs' ? q.klucz === sl : q.rodzaj === 'pakiet' && !q.dni && (q.kursy || []).includes(sl)); });
+    if (inny) rek.kursy[sl] = { od: inny[1].kiedy, zrodlo: inny[0] }; else delete rek.kursy[sl];
+  }
+  // Pakiety: okres liczymy od nowa z zakupów, których nie zwrócono, tak samo jak przyznaj() (kolejny zaczyna się po poprzednim).
+  // Samo odjęcie 365 dni przy zwrocie wcześniejszego Pakietu zabrałoby część okresu opłaconego w późniejszym.
+  if (p.rodzaj === 'pakiet' && rek.wszystkie) {
+    let w = null;
+    for (const [id, x] of Object.entries(rek.zakupy).filter(([, y]) => !y.zwrot).sort(([, a], [, b]) => a.kiedy - b.kiedy)) {
+      const q = produkt(x.produkt);
+      if (!q || q.rodzaj !== 'pakiet' || (q.kursy && !q.dni) || (w && !w.do)) continue;
+      w = { od: w ? w.od : x.kiedy, do: q.dni ? Math.max(x.kiedy, w ? w.do : 0) + q.dni * DZIEN : null, zrodlo: id };
+    }
+    rek.wszystkie = pakietAktywny(w) ? w : null;
   }
   if (rek.konsultacje && z.konsultacje && !z.odstapiono) rek.konsultacje.kupione = Math.max(rek.konsultacje.wykorzystane || 0, rek.konsultacje.kupione - z.konsultacje);
-  z.zwrot = teraz();
   await zapisz(env, email, rek);
   console.log('zwrot: dostęp zdjęty', sesja.id);
 }
@@ -668,10 +688,10 @@ async function obsluz(req, env) {
     wymagajRegulaminu(env, b);
     const lim = 'lim:' + email, ile = +(await env.DOSTEP.get(lim)) || 0;
     if (ile >= LINKOW_NA_GODZ) throw new Blad(429, 'za_duzo');
-    await env.DOSTEP.put(lim, String(ile + 1), { expirationTtl: 3600 });
+    await zapiszLicznik(env, lim, ile + 1);
     const t = await podpisz(env, { t: 'link', e: email, x: teraz() + LINK_S, n: crypto.randomUUID().slice(0, 8), z: zgodyZ(b.zgody), r: b.regulamin });
     const link = `${wroc}?zaloguj=${encodeURIComponent(t)}${b.hash && /^#\/[\w\-/]*$/.test(b.hash) ? b.hash : ''}`;
-    await wyslijLink(env, email, link);
+    await wyslijLink(env, email, link, b.jezyk);
     return json(env.DEV === '1' ? { ok: true, link } : { ok: true });
   }
   if (s === '/api/zaloguj/link' && M === 'POST') {
@@ -783,16 +803,16 @@ async function obsluz(req, env) {
       try { const u = new URL(ses.success_url || ''); wroc = adresPowrotu(env, u.origin + u.pathname); } catch (e) { wroc = null; }
       if (wroc) {
         const t = await podpisz(env, { t: 'link', e: email, x: teraz() + LINK_S, n: crypto.randomUUID().slice(0, 8), r: md.regulamin || undefined });
-        try { await wyslijLink(env, email, `${wroc}?zaloguj=${encodeURIComponent(t)}`); } catch (e) { console.error('link po zakupie', e.message); }
+        try { await wyslijLink(env, email, `${wroc}?zaloguj=${encodeURIComponent(t)}`, md.jezyk); } catch (e) { console.error('link po zakupie', e.message); }
       }
     }
     return json({ ok: true, zaloguj: true });
   }
   if (s === '/api/konto/portal' && M === 'POST') {
-    const email = await zalogowany(env, req), wroc = adresPowrotu(env, (await cialo(req)).wroc);
+    const email = await zalogowany(env, req), b = await cialo(req), wroc = adresPowrotu(env, b.wroc);
     const rek = await wczytaj(env, email);
     if (!rek.klient) throw new Blad(404, 'brak_klienta');
-    const p = await stripe(env, 'POST', 'billing_portal/sessions', { customer: rek.klient, return_url: wroc, locale: 'pl' });
+    const p = await stripe(env, 'POST', 'billing_portal/sessions', { customer: rek.klient, return_url: wroc, locale: jezykKasy(b.jezyk) });
     return json({ url: p.url });
   }
 
@@ -820,10 +840,17 @@ async function obsluz(req, env) {
     const email = await zalogowany(env, req);
     if ((await cialo(req)).potwierdz !== true) throw new Blad(400, 'brak_potwierdzenia');
     const rek = await wczytaj(env, email), a = rek.abonament;
-    if (a && a.id && !['canceled', 'incomplete_expired'].includes(a.status)) await stripe(env, 'DELETE', 'subscriptions/' + a.id);
-    if (a && a.id) await env.DOSTEP.delete('sub:' + a.id);
-    for (const id of new Set([a && a.id, ...Object.values(rek.zakupy).map(z => z.subskrypcja)])) if (id) await env.DOSTEP.delete('op:' + id);
-    await usunDaneKursanta(env, email, rek); // postęp nauki; wydane certyfikaty zostają (Polityka 3.4)
+    // Rekord pamięta jeden abonament, a konto mogło kupić kolejny przy trwającym: bierzemy też te z zakupów. O stan zawsze pytamy
+    // Stripe: zapis może być nieaktualny, a ponowione usuwanie nie może utknąć na abonamencie anulowanym za pierwszym razem.
+    const anuluj = async id => {
+      let st; try { st = await stripe(env, 'GET', 'subscriptions/' + id); } catch (e) { if (e.stripe === 404) return; throw e; } // 404: np. stary zakup testowy
+      if (!['canceled', 'incomplete_expired'].includes(st.status)) await stripe(env, 'DELETE', 'subscriptions/' + id);
+    };
+    for (const id of new Set([a && a.id, ...Object.values(rek.zakupy).map(z => z.subskrypcja)])) if (id) {
+      await anuluj(id);
+      await env.DOSTEP.delete('sub:' + id); await env.DOSTEP.delete('op:' + id);
+    }
+    await usunDaneKursanta(env, email); // postęp nauki; wydane certyfikaty zostają (Polityka 3.4)
     await usunRecenzje(env, email);
     for (const k of ['u:', 'k:', 'g:', 'ab:']) await env.DOSTEP.delete(k + email);
     await uniewaznijSesje(env, email);

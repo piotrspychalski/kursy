@@ -30,7 +30,6 @@ h1 { font: 800 28px/1.15 var(--display); color: var(--ink); margin: 0 0 8px; }
 form.szukaj { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0 8px; }
 form.szukaj input { flex: 1 1 260px; font: 16px var(--mono); padding: 9px 11px; border: 1px solid var(--hair); background: #fff; color: var(--ink-2); text-transform: uppercase; }
 .btn { font: 600 14px var(--sans); border: 2px solid var(--ink); background: var(--ink); color: #fff; padding: 8px 16px; cursor: pointer; }
-.btn.jasny { background: transparent; color: var(--ink); }
 .status { border-left: 4px solid var(--ok); background: var(--sheet); padding: 10px 14px; margin: 18px 0; }
 .status.zly { border-color: var(--pink); }
 .status b { color: var(--ok); } .status.zly b { color: var(--pink); }
@@ -68,19 +67,19 @@ footer a { color: var(--muted); }
 <body>
 <header class="top">
   <a class="brand" href="../"><img src="%LOGO%" alt="House of EBM — Science made clear"></a>
-  <nav aria-label="Menu"><a href="../kursy/">Kursy</a></nav>
+  <nav aria-label="Menu"><a href="../kursy/" data-t="kursy">Kursy</a></nav>
 </header>
 <main class="strona">
-  <h1>Weryfikacja certyfikatu</h1>
+  <h1 data-t="h1">Weryfikacja certyfikatu</h1>
   <div class="szuk">
-    <p class="meta">Wpisz numer z certyfikatu, np. HOEBM-302-26-7KQ4M9.</p>
-    <form class="szukaj" id="szukaj"><input id="nrPole" name="nr" autocomplete="off" spellcheck="false" aria-label="Numer certyfikatu" placeholder="HOEBM-…" required><button class="btn" type="submit">Sprawdź</button></form>
+    <p class="meta" data-t="wpisz">Wpisz numer z certyfikatu, np. HOEBM-302-26-7KQ4M9.</p>
+    <form class="szukaj" id="szukaj"><input id="nrPole" name="nr" autocomplete="off" spellcheck="false" aria-label="Numer certyfikatu" placeholder="HOEBM-…" required><button class="btn" type="submit" data-t="szukaj">Sprawdź</button></form>
   </div>
   <div id="wynik" aria-live="polite"></div>
 </main>
 <footer>
   <span>© 2020–2026 House of EBM · Piotr Spychalski, MD, PhD</span>
-  <span><a href="../">Strona główna</a> · <a href="../kursy/">Kursy</a> · <a href="../regulamin/">Regulamin</a> · <a href="../prywatnosc/">Prywatność</a> · v%VERSION%</span>
+  <span><a href="../" data-t="glowna">Strona główna</a> · <a href="../kursy/" data-t="kursy">Kursy</a> · <a href="../regulamin/" data-t="regulamin">Regulamin</a> · <a href="../prywatnosc/" data-t="prywatnosc">Prywatność</a> · v%VERSION%</span>
 </footer>
 <script>
 (() => {
@@ -90,40 +89,67 @@ footer a { color: var(--muted); }
   const $ = s => document.querySelector(s);
   const el = (tag, cls, tekst) => { const e = document.createElement(tag); if (cls) e.className = cls; if (tekst != null) e.textContent = tekst; return e; };
   const wynik = $('#wynik'), pole = $('#nrPole');
-  // Certyfikat w języku wersji kursu, którą kursant ukończył (c.lang z Workera: pl albo en); strona wyszukiwania zostaje po polsku
+  // Arkusz w języku wersji kursu, którą kursant ukończył (c.lang z Workera: pl albo en). Reszta strony w języku czytającego:
+  // wybór PL/EN ze wspólnego paska, a bez wyboru język certyfikatu
   const T = {
     pl: { data: 'pl-PL', wideo: 'materiału wideo', tytul: 'Certyfikat', prawdziwy: 'Certyfikat prawdziwy.', uniewazniony: 'Certyfikat unieważniony.',
       wystawiony: (d, imie, t) => ` Wystawiony ${d} dla: ${imie}, kurs „${t}”.`, cofniety: ' Ten numer istniał, ale certyfikat cofnięto. W razie pytań: info@houseofebm.com.',
       druk: 'Drukuj lub zapisz jako PDF', aria: 'Certyfikat ukończenia', nr: 'Nr ', kicker: 'Certyfikat ukończenia kursu', opis: 'ukończenie kursu online',
       warunki: 'Wszystkie lekcje ukończone, każdy quiz zaliczony (co najmniej 70% poprawnych odpowiedzi).', sprawdz: 'Sprawdź autentyczność: ',
-      zastrzezenie: 'Zaświadczenie ukończenia kursu, nie dokument punktów edukacyjnych.' },
+      zastrzezenie: 'Zaświadczenie ukończenia kursu, nie dokument punktów edukacyjnych.',
+      ui: { h1: 'Weryfikacja certyfikatu', wpisz: 'Wpisz numer z certyfikatu, np. HOEBM-302-26-7KQ4M9.', pole: 'Numer certyfikatu', szukaj: 'Sprawdź',
+        kursy: ['Kursy', '../kursy/'], glowna: ['Strona główna', '../'], regulamin: ['Regulamin', '../regulamin/'], prywatnosc: ['Prywatność', '../prywatnosc/'] },
+      format: ['Zły format numeru.', 'Numer wygląda tak: HOEBM-302-26-7KQ4M9.'], czekaj: ['Sprawdzam…', ''], siec: ['Brak połączenia.', 'Spróbuj ponownie za chwilę.'],
+      brak: ['Nie ma takiego certyfikatu.', 'Sprawdź numer. W razie wątpliwości napisz na info@houseofebm.com.'], blad: ['Nie udało się sprawdzić.', 'Spróbuj ponownie za chwilę.'] },
     en: { data: 'en-GB', wideo: 'of video', tytul: 'Certificate', prawdziwy: 'Genuine certificate.', uniewazniony: 'Certificate revoked.',
       wystawiony: (d, imie, t) => ` Issued on ${d} to ${imie} for the course “${t}”.`, cofniety: ' This number existed, but the certificate has been revoked. Questions: info@houseofebm.com.',
       druk: 'Print or save as PDF', aria: 'Certificate of completion', nr: 'No. ', kicker: 'Certificate of completion', opis: 'has completed the online course',
       warunki: 'All lessons completed, every quiz passed (at least 70% correct answers).', sprawdz: 'Verify: ',
-      zastrzezenie: 'Certificate of course completion; not a document of continuing education credits.' },
+      zastrzezenie: 'Certificate of course completion; not a document of continuing education credits.',
+      ui: { h1: 'Certificate verification', wpisz: 'Enter the certificate number, e.g. HOEBM-302-26-7KQ4M9.', pole: 'Certificate number', szukaj: 'Verify',
+        kursy: ['Courses', '../courses/'], glowna: ['Home', '../'], regulamin: ['Terms', '../terms/'], prywatnosc: ['Privacy', '../privacy/'] },
+      format: ['Invalid number format.', 'A number looks like this: HOEBM-302-26-7KQ4M9.'], czekaj: ['Checking…', ''], siec: ['No connection.', 'Please try again in a moment.'],
+      brak: ['No such certificate.', 'Check the number. If in doubt, write to info@houseofebm.com.'], blad: ['The check failed.', 'Please try again in a moment.'] },
   };
   const data = (s, t = T.pl) => new Date(s * 1000).toLocaleDateString(t.data, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Warsaw' });
   const godziny = (m, t = T.pl) => !m ? '' : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min ` : ''}${t.wideo}` : `${m} min ${t.wideo}`;
 
-  function komunikat(klasa, mocno, reszta) { wynik.replaceChildren(); const p = el('p', 'status' + (klasa ? ' ' + klasa : '')); p.append(el('b', null, mocno), ' ' + reszta); wynik.append(p); }
+  if (window.goatcounter) window.goatcounter.title = document.title; // licznik odwiedzin dostaje stały tytuł, bez numeru certyfikatu
+  let wybrany = null, rysuj = null; // język wybrany w pasku; ostatni wynik, rysowany od nowa po zmianie języka
+  try { wybrany = localStorage.getItem('hoebm-lang'); } catch (e) { /* prywatne okno */ }
+  const strona = () => T[document.documentElement.lang] || T.pl;
+  function jezyk(l) {
+    const u = T[l].ui;
+    document.documentElement.lang = l; document.title = `${u.h1} · House of EBM`; pole.setAttribute('aria-label', u.pole);
+    document.querySelectorAll('[data-t]').forEach(e => { const w = u[e.dataset.t]; if (Array.isArray(w)) { e.textContent = w[0]; e.setAttribute('href', w[1]); } else e.textContent = w; });
+    if (rysuj) rysuj();
+  }
+  document.addEventListener('pasek:jezyk', e => { e.preventDefault(); wybrany = e.detail; jezyk(e.detail); });
+
+  function komunikat(klasa, co) {
+    rysuj = () => {
+      const t = strona(), p = el('p', 'status' + (klasa ? ' ' + klasa : ''));
+      document.title = `${t.ui.h1} · House of EBM`;
+      p.append(el('b', null, t[co][0]), ' ' + t[co][1]); wynik.replaceChildren(p);
+    };
+    rysuj();
+  }
 
   function certyfikat(c) {
-    const t = T[c.lang] || T.pl;
-    document.title = `${t.tytul} ${c.nr} · House of EBM`;
+    const t = T[c.lang] || T.pl, s = strona(); // t: arkusz, s: strona
+    document.title = `${s.tytul} ${c.nr} · House of EBM`;
     const adres = `https://houseofebm.com/certyfikat/?nr=${c.nr}`;
     wynik.replaceChildren();
     const st = el('p', 'status' + (c.wazny ? '' : ' zly'));
-    st.lang = c.lang === 'en' ? 'en' : 'pl';
-    st.append(el('b', null, c.wazny ? t.prawdziwy : t.uniewazniony), c.wazny ? t.wystawiony(data(c.kiedy, t), c.imie, c.tytul) : t.cofniety);
+    st.append(el('b', null, c.wazny ? s.prawdziwy : s.uniewazniony), c.wazny ? s.wystawiony(data(c.kiedy, s), c.imie, c.tytul) : s.cofniety);
     wynik.append(st);
     if (!c.wazny) return;
-    const akcje = el('p', 'akcje'), druk = el('button', 'btn', t.druk);
+    const akcje = el('p', 'akcje'), druk = el('button', 'btn', s.druk);
     druk.type = 'button'; druk.addEventListener('click', () => window.print());
     akcje.append(druk);
     wynik.append(akcje);
 
-    const a = el('article', 'arkusz'); a.setAttribute('aria-label', t.aria); a.lang = st.lang;
+    const a = el('article', 'arkusz'); a.setAttribute('aria-label', t.aria); a.lang = t === T.en ? 'en' : 'pl';
     const gora = el('div', 'gora'), logo = document.querySelector('.top .brand img').cloneNode();
     const nr = el('p', 'nr'); nr.append(t.nr, el('b', null, c.nr), document.createElement('br'), data(c.kiedy, t));
     gora.append(logo, nr);
@@ -139,25 +165,27 @@ footer a { color: var(--muted); }
     wynik.append(a);
   }
 
+  const czysty = nr => String(nr || '').toUpperCase().replace(/\s+/g, '');
   async function sprawdz(nr) {
-    nr = String(nr || '').trim().toUpperCase().replace(/\s+/g, '');
     pole.value = nr;
-    if (!NR.test(nr)) return komunikat('zly', 'Zły format numeru.', 'Numer wygląda tak: HOEBM-302-26-7KQ4M9.');
-    komunikat('', 'Sprawdzam…', '');
+    if (!NR.test(nr)) return komunikat('zly', 'format');
+    komunikat('', 'czekaj');
     let r, d;
     try { r = await fetch(`${API}/api/certyfikat/${encodeURIComponent(nr)}`); d = await r.json(); }
-    catch (e) { return komunikat('zly', 'Brak połączenia.', 'Spróbuj ponownie za chwilę.'); }
-    if (r.status === 404) return komunikat('zly', 'Nie ma takiego certyfikatu.', 'Sprawdź numer. W razie wątpliwości napisz na info@houseofebm.com.');
-    if (!r.ok) return komunikat('zly', 'Nie udało się sprawdzić.', 'Spróbuj ponownie za chwilę.');
-    certyfikat(d);
+    catch (e) { return komunikat('zly', 'siec'); }
+    if (r.status === 404) return komunikat('zly', 'brak');
+    if (!r.ok) return komunikat('zly', 'blad');
+    rysuj = () => certyfikat(d);
+    jezyk(T[wybrany] ? wybrany : T[d.lang] ? d.lang : 'pl');
   }
   $('#szukaj').addEventListener('submit', e => {
     e.preventDefault();
-    const nr = pole.value.trim().toUpperCase();
+    const nr = czysty(pole.value);
     history.replaceState(null, '', `?nr=${encodeURIComponent(nr)}`);
     sprawdz(nr);
   });
-  const nr = new URLSearchParams(location.search).get('nr');
+  if (wybrany === 'en') jezyk('en');
+  const nr = czysty(new URLSearchParams(location.search).get('nr'));
   if (nr) sprawdz(nr);
 })();
 </script>

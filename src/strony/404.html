@@ -8,16 +8,15 @@
 <link rel="icon" type="image/svg+xml" href="%FAVICON%">
 <script>
 // Stare adresy z Thinkific (courses.houseofebm.com/courses/<kurs>, /courses/take/<kurs>/…) i adresy bez # prowadzą
-// do odpowiedniego kursu na nowej stronie. Kursy po angielsku są pod /courses/, po polsku pod /kursy/.
+// do odpowiedniego kursu na nowej stronie (po polsku i po angielsku: /kursy/#/<kurs>), a nieznane na listę kursów.
 (function () {
   var p = location.pathname.replace(/\/+$/, '');
-  var EN = { 'ebm-001-en': 1, 'ebm-101-theorecticalconcepts': 1, 'ebm-201-practicalconcepts': 1 };
-  var PL = { 'ebm-001': 'ebm-001', 'ebm-101': 'ebm-101', 'ebm-201': 'ebm-201', 'ebm-301-case-report': 'ebm-301',
-    'ebm-302-systematic-reviews': 'ebm-302', 'ebm-302-systematic-reviews-kons': 'ebm-302' };
-  var m = p.match(/^\/courses\/(?:take\/)?([\w-]+)/) || p.match(/^\/kursy\/([\w-]+)/);
+  var KURS = { 'ai-001': 1, 'ebm-001': 1, 'ebm-101': 1, 'ebm-201': 1, 'ebm-302': 1, 'ebm-001-en': 1, 'ebm-101-en': 1, 'ebm-201-en': 1,
+    'ebm-101-theorecticalconcepts': 'ebm-101-en', 'ebm-201-practicalconcepts': 'ebm-201-en',
+    'ebm-302-systematic-reviews': 'ebm-302', 'ebm-302-systematic-reviews-kons': 'ebm-302' };   // 1 = adres bez zmian
+  var m = p.match(/^\/courses\/(?:take\/)?([\w-]+)/) || p.match(/^\/kursy\/([\w-]+)/), k = m && KURS.hasOwnProperty(m[1]) && KURS[m[1]];
   var cel = null;
-  if (m && EN[m[1]]) cel = '/courses/';
-  else if (m && PL[m[1]]) cel = '/kursy/#/' + PL[m[1]];
+  if (k) cel = '/kursy/#/' + (k === 1 ? m[1] : k);
   else if (/^\/kursy\//.test(p)) cel = '/kursy/';
   else if (/^\/(courses|collections|enrollments|users|pages|bundles)(\/|$)/.test(p)) cel = '/kursy/';
   if (cel) location.replace(cel);

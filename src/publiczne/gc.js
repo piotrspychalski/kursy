@@ -1,6 +1,6 @@
 // Licznik GoatCountera serwowany z houseofebm.com (nie z gc.zgo.at): kopia count.v4.js z 13.12.2026
 // (sha256 oryginału b9f5c4c04edb8802d7b73f479a2f532f52367b633b56a09a224fc659fde86c03), licencja ISC (niżej).
-// Jedyna zmiana: pole q (patrz „HoEBM:”). Aktualizacja: pobrać nowy count.v4.js, przejrzeć, przenieść tę zmianę.
+// Zmiany: pole q i odnośnik z własnej strony (patrz „HoEBM:”). Aktualizacja: pobrać nowy count.v4.js, przejrzeć, przenieść obie.
 // GoatCounter: https://www.goatcounter.com
 // This file is released under the ISC license: https://opensource.org/licenses/ISC
 ;(function() {
@@ -48,6 +48,8 @@
 		if (rcb) data.r = rcb(data.r)
 		if (tcb) data.t = tcb(data.t)
 		if (pcb) data.p = pcb(data.p)
+		// HoEBM: odnośnik z tej samej domeny pomijamy, jego ?zapytanie bywa numerem certyfikatu (Sports Academy i SURGITOME też używają tego pliku)
+		try { if (new URL(data.r).host === location.host) data.r = '' } catch (e) { /* pusty albo nie-adres */ }
 		return data
 	}
 

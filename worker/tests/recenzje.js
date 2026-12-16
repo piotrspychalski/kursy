@@ -184,6 +184,47 @@ test('import z Thinkific: tylko admin, jednorazowo, opublikowane ze źródłem, 
   assert.equal((await zJson(await zapytanie(env, 'GET', R))).d.lista[0].podpis, 'Anna K.');
 });
 
+test('KV z opóźnieniem: decyzja od razu na liście, choć list() i get() pokazują jeszcze stary stan; recsum zapisany raz', async () => {
+  const env = srodowisko({ ADMINI: 'szef@example.com' }), adm = await zaloguj(env, 'szef@example.com'), e = 'kv@example.com';
+  const h = await zaloguj(env, e), L = '/api/recenzje/test-logowanie'; await kup(env, e, 'test-platny');
+  for (const u of [R, L]) await zapytanie(env, 'POST', u, dobra, h);
+  // Odczyty recenzji zamrożone na stanie sprzed decyzji, jak w KV tuż po zapisie
+  const { list, get, put } = env.DOSTEP, zapisy = [];
+  const zamroz = async () => {
+    const klucze = await list.call(env.DOSTEP, { prefix: 'rec:' }), stare = {};
+    for (const k of klucze.keys) stare[k.name] = JSON.stringify(await get.call(env.DOSTEP, k.name, 'json'));
+    env.DOSTEP.list = async ({ prefix }) => ({ ...klucze, keys: klucze.keys.filter(k => k.name.startsWith(prefix)) });
+    env.DOSTEP.get = async function (k, typ) { return k in stare ? JSON.parse(stare[k]) : get.call(this, k, typ); };
+  };
+  const odmroz = () => Object.assign(env.DOSTEP, { list, get });
+  for (const [u, kurs] of [[R, 'test-platny'], [L, 'test-logowanie']]) {
+    await zamroz();
+    const { d } = await zJson(await zapytanie(env, 'POST', A, { kurs, email: e, akcja: 'zatwierdz' }, adm));
+    assert.equal(d.ile, 1); assert.equal(d.srednia, 5);
+    assert.equal((await zJson(await zapytanie(env, 'GET', u))).d.ile, 1);
+    odmroz();
+  }
+  env.DOSTEP.put = function (k, ...x) { zapisy.push(k); return put.call(this, k, ...x); };
+  await zamroz();
+  assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, h)).status, 200);
+  odmroz();
+  assert.equal(zapisy.filter(k => k === 'recsum').length, 1, 'recsum: jeden zapis przy dwóch kursach');
+  assert.deepEqual((await zJson(await zapytanie(env, 'GET', '/api/recenzje'))).d, { oceny: {} });
+});
+
+test('dwie decyzje tuż po sobie przy spóźnionym list(): obie recenzje na liście, zdjęta znika', async () => {
+  const env = srodowisko({ ADMINI: 'szef@example.com' }), adm = await zaloguj(env, 'szef@example.com'), osoby = ['d1@example.com', 'd2@example.com'];
+  for (const e of osoby) { const h = await zaloguj(env, e); await kup(env, e, 'test-platny'); await zapytanie(env, 'POST', R, dobra, h); }
+  const stare = await env.DOSTEP.list({ prefix: 'rec:' });
+  for (const k of stare.keys) k.metadata = { s: 'oczekuje' }; // stare rekordy mają metadane ze stanem: nie wolno na nich polegać
+  env.DOSTEP.list = async ({ prefix }) => ({ ...stare, keys: stare.keys.filter(k => k.name.startsWith(prefix)) });
+  const decyzja = async (email, akcja) => (await zJson(await zapytanie(env, 'POST', A, { kurs: 'test-platny', email, akcja }, adm))).d.ile;
+  assert.equal(await decyzja(osoby[0], 'zatwierdz'), 1);
+  assert.equal(await decyzja(osoby[1], 'zatwierdz'), 2);
+  assert.equal(await decyzja(osoby[0], 'odrzuc'), 1);
+  assert.equal(await decyzja(osoby[1], 'usun'), 0);
+});
+
 let ok = 0;
 for (const [n, f] of testy) {
   try { await f(); ok++; log('  ✓ ' + n); } catch (e) { log('  ✗ ' + n + '\n    ' + (e.stack || e.message).split('\n').slice(0, 3).join('\n    ')); }

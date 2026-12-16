@@ -5,10 +5,11 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/mp4', '.m4v': 'video/mp4' };
 
 http.createServer((req, res) => {
-  let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  let p;
+  try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (e) { res.writeHead(400).end(); return; } // np. /%E0%A4%A
   if (p.endsWith('/')) p += 'index.html';
   const f = path.join(ROOT, path.normalize(p));
-  if (!f.startsWith(ROOT)) { res.writeHead(403).end(); return; }
+  if (f !== ROOT && !f.startsWith(ROOT + path.sep)) { res.writeHead(403).end(); return; }
   fs.stat(f, (err, st) => {
     // Jak GitHub Pages: katalog bez ukośnika → przekierowanie, brak pliku → 404.html
     if (!err && st.isDirectory()) { res.writeHead(301, { location: p + '/' }).end(); return; }

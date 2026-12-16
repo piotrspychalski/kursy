@@ -1,6 +1,7 @@
 dist/
 media/
 node_modules/
+__pycache__/
 .DS_Store
 tools/og/_tmp.html
 # sekrety lokalne Workera (wrangler dev)

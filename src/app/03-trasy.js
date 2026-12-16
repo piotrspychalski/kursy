@@ -3,6 +3,10 @@ const app = $('#app');
 let sprzatnij = null;  // zapis miejsca w filmie itp. przed opuszczeniem lekcji
 let odtwarzacz = null; // sterowanie filmem bieżącej lekcji (skróty klawiszowe), patrz podlaczWideo
 
+// Części adresu po „#/”; uszkodzone kodowanie (np. urwany link z „%”) zostaje bez zmian zamiast przerywać skrypt
+const czesciAdresu = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
+  .map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
+
 function pasekGorny(k) {
   const a = $('#topKurs'), p = $('#topPostep');
   a.hidden = p.hidden = !k;
@@ -17,29 +21,30 @@ function pasekGorny(k) {
 function trasa() {
   if (sprzatnij) { sprzatnij(); sprzatnij = null; }
   odtwarzacz = null;
-  const czesci = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-  const [slug, id] = czesci;
+  const [slug, id] = czesciAdresu(), tu = location.hash;
   document.body.classList.remove('arkusz', 'tryb-lekcji');
   ustawJezyk(slug && /-en$/.test(slug) ? 'en' : 'pl'); // do czasu wczytania kursu (też zapowiedź kursu EN)
   przyciskWstecz(slug, id);
   if (!slug) { pasekGorny(null); katalog(); return pokazStrone(); }
+  // Kurs wczytany po przejściu pod inny adres już nie jest potrzebny: nie może zastąpić nowszej strony
   KURSY.wez(slug).then(k => {
+    if (location.hash !== tu) return;
     ustawJezyk(k.lang);
-    przyciskWstecz(slug, id);
-    if (!id) stronaKursu(k);
-    else { const l = k.lekcje.find(x => x.id === id); l ? lekcja(k, l) : stronaKursu(k); }
+    const l = id && k.lekcje.find(x => x.id === id);
+    przyciskWstecz(slug, l); // nieznana lekcja otwiera stronę kursu, więc „wstecz” prowadzi do listy
+    l ? lekcja(k, l) : stronaKursu(k);
     pokazStrone();
-  }, () => { pasekGorny(null); brakKursu(slug); pokazStrone(); });
+  }, () => { if (location.hash !== tu) return; przyciskWstecz(slug); pasekGorny(null); brakKursu(slug); pokazStrone(); });
 }
 
 // Przycisk „wstecz” w pasku: z lekcji do strony kursu, ze strony kursu do listy kursów
-function przyciskWstecz(slug, id) {
+function przyciskWstecz(slug, zLekcji) {
   const w = $('#topWstecz');
   w.hidden = !slug;
   if (!slug) return;
-  const tekst = id ? t('Kurs', 'Course') : t('Wszystkie kursy', 'All courses');
-  w.href = id ? `#/${encodeURIComponent(slug)}` : '#/';
-  w.title = id ? t('Wróć do strony kursu', 'Back to the course page') : t('Wróć do listy kursów', 'Back to all courses');
+  const tekst = zLekcji ? t('Kurs', 'Course') : t('Wszystkie kursy', 'All courses');
+  w.href = zLekcji ? `#/${encodeURIComponent(slug)}` : '#/';
+  w.title = zLekcji ? t('Wróć do strony kursu', 'Back to the course page') : t('Wróć do listy kursów', 'Back to all courses');
   w.setAttribute('aria-label', w.title);
   $('.wstecz-tekst', w).textContent = tekst;
 }
@@ -54,19 +59,26 @@ function pokazStrone() {
 }
 
 function brakKursu(slug) {
-  const z = KATALOG.zapowiedzi.find(x => x.slug === slug);
+  const szukaj = lista => lista.find(x => x.slug === slug);
+  const kurs = szukaj(KATALOG.kursy), z = szukaj(KATALOG.zapowiedzi); // kurs z katalogu: plik się nie wczytał (np. brak sieci)
   document.title = t('Kursy · House of EBM', 'Courses · House of EBM');
   app.innerHTML = `<div class="strona"><p class="kicker">${t('Kursy House of EBM', 'House of EBM courses')}</p>
-    <h1>${z ? esc(z.title) : t('Nie ma takiego kursu', 'Course not found')}</h1>
-    <p class="lead">${z ? t('Ten kurs przenosimy na nową stronę. Będzie dostępny wkrótce.', 'This course is moving to the new site. It will be available soon.') : t('Sprawdź adres albo wróć do listy kursów.', 'Check the address or go back to the list of courses.')}</p>
-    <a class="btn jasny" href="#/">${t('Wszystkie kursy', 'All courses')}</a></div>`;
+    <h1>${kurs || z ? esc((kurs || z).title) : t('Nie ma takiego kursu', 'Course not found')}</h1>
+    <p class="lead">${kurs ? t('Nie udało się wczytać kursu. Sprawdź połączenie z internetem i spróbuj ponownie.', 'The course could not be loaded. Check your internet connection and try again.')
+      : z ? t(`Ten kurs jest w przygotowaniu. Będzie dostępny ${z.termin ? esc(z.termin.pl) : 'wkrótce'}.`, `This course is in preparation. It will be available ${z.termin ? esc(z.termin.en) : 'soon'}.`) : t('Sprawdź adres albo wróć do listy kursów.', 'Check the address or go back to the list of courses.')}</p>
+    ${kurs ? `<button type="button" class="btn" id="ponow">${t('Spróbuj ponownie', 'Try again')}</button> ` : ''}<a class="btn jasny" href="#/">${t('Wszystkie kursy', 'All courses')}</a></div>`;
+  if (kurs) $('#ponow', app).addEventListener('click', trasa);
 }
 
 window.addEventListener('hashchange', trasa);
 // PL/EN we wspólnym pasku (src/publiczne/pasek.js): w kursie przejście do jego drugiej wersji językowej, jeśli jest.
 // Bez niej pasek otwiera stronę z <link hreflang>: /kursy/ po polsku, /courses/ po angielsku.
 document.addEventListener('pasek:jezyk', e => {
-  const slug = decodeURIComponent(location.hash.replace(/^#\/?/, '').split('/')[0]);
-  const druga = slug && (e.detail === 'en' ? `${slug}-en` : slug.replace(/-en$/, ''));
-  if (druga && druga !== slug && KATALOG.kursy.some(k => k.slug === druga)) { e.preventDefault(); location.hash = `#/${druga}`; }
+  const [slug, id] = czesciAdresu(), wKatalogu = s => KATALOG.kursy.find(k => k.slug === s);
+  const druga = slug && wKatalogu(e.detail === 'en' ? `${slug}-en` : slug.replace(/-en$/, ''));
+  if (!druga || druga.slug === slug) return;
+  e.preventDefault();
+  // Ta sama lekcja tylko przy równej liczbie lekcji (EBM 101, 201): w EBM 001 numery w PL i EN się rozjeżdżają
+  const teSame = id && (wKatalogu(slug) || {}).lessons === druga.lessons;
+  location.hash = `#/${druga.slug}${teSame ? `/${id}` : ''}`;
 });

@@ -5,7 +5,7 @@
   "description": "Kursy House of EBM — logowanie, płatności Stripe i płatna treść (Cloudflare Worker)",
   "scripts": {
     "tresc": "node tools/tresc.cjs",
-    "test": "node tests/worker.js",
+    "test": "for f in tests/*.js; do node $f || exit 1; done",
     "dev": "node tools/tresc.cjs && npx --yes wrangler@4 dev --port 8787",
     "deploy": "node tools/tresc.cjs && npx --yes wrangler@4 deploy"
   },

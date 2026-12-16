@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- CSP: skrypty tylko własne i wbudowane w stronę; GoatCounter (skrypt z naszej domeny albo gc.zgo.at, zliczanie do *.goatcounter.com),
-     Worker kursy-dostep na przyszłość; Stripe otwiera się dopiero w /kursy/. frame-ancestors nie działa w meta, więc go nie ma. -->
+<!-- CSP: skrypty tylko własne i wbudowane w stronę; GoatCounter (skrypt z naszej domeny, zliczanie do *.goatcounter.com);
+     logowanie i Stripe są dopiero w /kursy/. frame-ancestors nie działa w meta, więc go nie ma. -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://gc.zgo.at; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://piotrspychalski.pl https://*.goatcounter.com; connect-src 'self' https://gc.zgo.at https://*.goatcounter.com https://kursy-dostep.kursy-dostep.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self' mailto:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://piotrspychalski.pl https://*.goatcounter.com; connect-src 'self' https://*.goatcounter.com; object-src 'none'; base-uri 'self'; form-action 'self' mailto:">
 <title>House of EBM · Kursy EBM, doradztwo naukowe i granty Horizon Europe i ABM</title>
 <meta name="description" content="House of EBM: kursy on-line z medycyny opartej na faktach (EBM) i metodologii badań, doradztwo naukowe oraz pozyskiwanie grantów badawczych: przygotowanie i złożenie wniosków do Horizon Europe i Agencji Badań Medycznych (ABM). Online EBM courses, research consultancy and grant writing support. Piotr Spychalski, MD, PhD.">
 <link rel="canonical" href="https://houseofebm.com/">
@@ -33,7 +33,7 @@
   "description":"Online courses in evidence-based medicine and research methods, research consultancy, and grant writing support for research teams applying to Horizon Europe and the Polish Medical Research Agency (Agencja Badań Medycznych, ABM).",
   "address":{"@type":"PostalAddress","addressLocality":"Gdańsk","addressCountry":"PL"},"areaServed":["PL","EU"],"availableLanguage":["pl","en"],
   "knowsAbout":["evidence-based medicine","research methodology","biostatistics","clinical trial design","systematic reviews","scientific writing","grant writing","Horizon Europe proposals","Medical Research Agency (Agencja Badań Medycznych, ABM) grant applications","non-commercial clinical trials"],
-  "sameAs":["https://www.facebook.com/House-of-EBM-112179820701393","https://www.instagram.com/house_of_ebm/"],
+  "sameAs":["https://www.facebook.com/houseofebm","https://www.instagram.com/house_of_ebm/"],
   "founder":{"@id":"https://piotrspychalski.pl/#person"},
   "hasOfferCatalog":{"@type":"OfferCatalog","name":"Usługi House of EBM / House of EBM services","itemListElement":[
    {"@type":"Offer","itemOffered":{"@type":"Service","@id":"https://houseofebm.com/#granty","name":"Pozyskiwanie grantów badawczych: wnioski do Horizon Europe i Agencji Badań Medycznych (ABM) / Research grant writing and submission support for Horizon Europe and the Polish Medical Research Agency (ABM)","serviceType":"Grant writing consultancy","areaServed":["PL","EU"],"provider":{"@id":"https://houseofebm.com/#org"},
@@ -187,7 +187,6 @@ footer span.v { font-family: var(--mono); }
   .top { gap: 12px; padding: 0 14px; }
   .top .brand img { height: 30px; }
   .top .soc { display: none; }
-  [data-pasek] .top nav { margin-left: auto; }
   .menu-btn { display: block; order: 2; }
   .top nav .sekcje { display: none; position: absolute; top: var(--top); left: 0; right: 0; flex-direction: column; background: var(--paper);
     border-bottom: 2px solid var(--ink); padding: 6px 14px 12px; }
@@ -223,8 +222,8 @@ footer span.v { font-family: var(--mono); }
       <a href="#kontakt"><span lang="pl">Kontakt</span><span lang="en">Contact</span></a>
     </span>
     <span class="soc">
-      <a href="https://www.facebook.com/House-of-EBM-112179820701393" aria-label="House of EBM na Facebooku" rel="noopener"><svg><use href="#fb"/></svg></a>
-      <a href="https://www.instagram.com/house_of_ebm/" aria-label="House of EBM na Instagramie" rel="noopener"><svg><use href="#ig"/></svg></a>
+      <a href="https://www.facebook.com/houseofebm" aria-label="House of EBM: Facebook" rel="noopener"><svg><use href="#fb"/></svg></a>
+      <a href="https://www.instagram.com/house_of_ebm/" aria-label="House of EBM: Instagram" rel="noopener"><svg><use href="#ig"/></svg></a>
     </span>
   </nav>
 </header>
@@ -263,14 +262,21 @@ footer span.v { font-family: var(--mono); }
         <span class="etyk">Courses · EN</span>
         <div>
           <h3><a href="courses/"><span lang="pl">Kursy po angielsku</span><span lang="en">Courses in English</span></a></h3>
-          <p class="wkrotce"><span lang="pl">Po angielsku: <a href="kursy/#/ebm-001-en">EBM 001</a> już dostępny, z filmami; <a href="kursy/#/ebm-201-en">EBM 201</a> jako tekst, filmy %TERMIN_201_FILMY_PL%; EBM 101: tekst wkrótce, filmy %TERMIN_101_FILMY_PL%; EBM 302 %TERMIN_302_PL%. Po polsku wszystkie kursy są dostępne już teraz.</span><span lang="en">In English: <a href="kursy/#/ebm-001-en">EBM 001</a> available now, with videos; <a href="kursy/#/ebm-201-en">EBM 201</a> as text, videos %TERMIN_201_FILMY_EN%; EBM 101: text soon, videos %TERMIN_101_FILMY_EN%; EBM 302 %TERMIN_302_EN%. All courses are available in Polish now.</span></p>
+          <p class="wkrotce"><span lang="pl">Po angielsku: <a href="kursy/#/ebm-001-en">EBM 001</a> już dostępny, z filmami; <a href="kursy/#/ebm-101-en">EBM 101</a> jako tekst, filmy %TERMIN_101_FILMY_PL%; <a href="kursy/#/ebm-201-en">EBM 201</a> jako tekst, filmy %TERMIN_201_FILMY_PL%; EBM 302 %TERMIN_302_PL%. Po polsku wszystkie kursy są dostępne już teraz.</span><span lang="en">In English: <a href="kursy/#/ebm-001-en">EBM 001</a> available now, with videos; <a href="kursy/#/ebm-101-en">EBM 101</a> as text, videos %TERMIN_101_FILMY_EN%; <a href="kursy/#/ebm-201-en">EBM 201</a> as text, videos %TERMIN_201_FILMY_EN%; EBM 302 %TERMIN_302_EN%. All courses are available in Polish now.</span></p>
         </div>
       </li>
       <li>
         <span class="etyk">Sports Academy</span>
         <div>
           <h3><a href="sports-academy/">Sports Academy</a></h3>
-          <p><span lang="pl">Interaktywne ryciny o fizjologii sportów wytrzymałościowych, z każdą liczbą opartą na źródle (po angielsku).</span><span lang="en">Interactive figures on endurance-sport physiology, with every number backed by a source.</span></p>
+          <p><span lang="pl">Interaktywne ryciny o fizjologii sportów wytrzymałościowych, z każdą liczbą opartą na źródle.</span><span lang="en">Interactive figures on endurance-sport physiology, with every number backed by a source.</span></p>
+        </div>
+      </li>
+      <li>
+        <span class="etyk">SURGITOME</span>
+        <div>
+          <h3><a href="surgitome/">SURGITOME</a></h3>
+          <p><span lang="pl">Interaktywny atlas 3D anatomii po operacjach: resekcje, zespolenia i rekonstrukcje.</span><span lang="en">Interactive 3D atlas of anatomy after surgery: resections, anastomoses and reconstructions.</span></p>
         </div>
       </li>
     </ul>
@@ -301,15 +307,14 @@ footer span.v { font-family: var(--mono); }
         <p><span lang="pl">Spotkania po 60 minut nad Twoim badaniem: pytanie badawcze i PICO, strategia wyszukiwania, analiza danych, wyniki, ocena artykułu. Zakup kursu nie jest potrzebny, a terminy ustalamy e-mailem.</span><span lang="en">60-minute sessions on your own study: research question and PICO, search strategy, data analysis, results, critical appraisal. No course purchase needed; we agree the dates by e-mail. Checkout is in Polish.</span></p>
       </div>
       <ul class="ceny">
-        <li><span><span lang="pl">Konsultacja 1 h</span><span lang="en">1-hour consultation</span></span><b>399 zł</b></li>
-        <li><span><span lang="pl">Pakiet 5 × 1 h</span><span lang="en">Package of 5 × 1 h</span></span><b>1499 zł</b></li>
+        <li><span><span lang="pl">Konsultacja 1 h</span><span lang="en">1-hour consultation</span></span><b><span lang="pl">399 zł</span><span lang="en">PLN 399</span></b></li>
+        <li><span><span lang="pl">Pakiet 5 × 1 h</span><span lang="en">Package of 5 × 1 h</span></span><b><span lang="pl">1499 zł</span><span lang="en">PLN 1499</span></b></li>
         <li class="kup"><a class="btn pelny" href="kursy/?konsultacje"><span lang="pl">Kup konsultację</span><span lang="en">Book a consultation</span></a></li>
       </ul>
     </div>
     <p class="lead"><span lang="pl">Większy projekt? Opisz krótko swoje badanie i potrzeby. Odpowiadamy zwykle w ciągu jednego dnia, z proponowaną wyceną.</span><span lang="en">A larger project? Briefly describe your study and what you need. We usually reply within one day with a quote.</span></p>
     <p class="srodek"><a class="btn" href="mailto:info@houseofebm.com"><span lang="pl">Napisz do nas</span><span lang="en">Write to us</span></a></p>
   </section>
-
 
   <hr class="kreska">
 
@@ -320,7 +325,7 @@ footer span.v { font-family: var(--mono); }
       <li><h3><span lang="pl">Wybór konkursu i strategia wniosku</span><span lang="en">Choosing the call and proposal strategy</span></h3>
         <p><span lang="pl">Dopasowanie pomysłu do konkursu (Horizon Europe, ABM), ocena szans, kryteria oceny i harmonogram prac nad wnioskiem.</span><span lang="en">Matching your idea to the right call (Horizon Europe, ABM), realistic chances, evaluation criteria and a timeline for writing.</span></p></li>
       <li><h3><span lang="pl">Konsorcjum i partnerzy</span><span lang="en">Consortium and partners</span></h3>
-        <p><span lang="pl">Skład konsorcjum międzynarodowego w Horizon Europe, podział ról, pakiety prac (work packages) i list intencyjny partnerów.</span><span lang="en">Building an international Horizon Europe consortium, roles, work packages and partner letters.</span></p></li>
+        <p><span lang="pl">Skład konsorcjum międzynarodowego w Horizon Europe, podział ról, pakiety prac (work packages) i listy intencyjne partnerów.</span><span lang="en">Building an international Horizon Europe consortium, roles, work packages and partner letters.</span></p></li>
       <li><h3><span lang="pl">Pisanie i redakcja wniosku</span><span lang="en">Writing and editing the proposal</span></h3>
         <p><span lang="pl">Horizon Europe: część B (Excellence, Impact, Implementation). ABM: uzasadnienie, cele, opis badania, harmonogram, budżet i zespół. Po polsku i po angielsku.</span><span lang="en">Horizon Europe: Part B (Excellence, Impact, Implementation). ABM: rationale, aims, study description, schedule, budget and team. In English and Polish.</span></p></li>
       <li><h3><span lang="pl">Protokół, metodologia i statystyka</span><span lang="en">Protocol, methods and statistics</span></h3>
@@ -335,7 +340,7 @@ footer span.v { font-family: var(--mono); }
       <li><span class="etyk">Horizon Europe</span>
         <div><p><span lang="pl"><b>ECOPOP</b>: współautor wniosku i kierownik ośrodka Gdańskiego Uniwersytetu Medycznego w projekcie Horizon Europe (umowa grantowa 101156165) koordynowanym przez Uniwersytet w Oslo, z 16 partnerami i trzema randomizowanymi badaniami klinicznymi (ETHOS, SCAR, T-REX). Nagroda GUMed za pozyskanie finansowania z Horizon Europe; wykład otwierający ACE2-EU Grants Academy (2026) o przygotowaniu tego wniosku.</span><span lang="en"><b>ECOPOP</b>: co-applicant, lead co-author of the proposal and site Principal Investigator at the Medical University of Gdańsk in this Horizon Europe project (grant agreement 101156165), coordinated by the University of Oslo, with 16 partners and three randomised trials (ETHOS, SCAR, T-REX). Award of the Medical University of Gdańsk for securing Horizon Europe funding; opening keynote at the ACE2-EU Grants Academy (2026) on preparing this proposal.</span></p></div></li>
       <li><span class="etyk"><span lang="pl">Agencja Badań Medycznych</span><span lang="en">Medical Research Agency (ABM)</span></span>
-        <div><p><span lang="pl"><b>CORAL</b>: kierownik wieloośrodkowego badania porównującego operacje robotyczne i laparoskopowe jelita grubego, finansowanego przez ABM (ABM/2025/2; 12,0 mln zł; pierwsze miejsce na liście rankingowej konkursu; 2026–2031).</span><span lang="en"><b>CORAL</b>: Principal Investigator of a multicentre trial comparing robotic and laparoscopic colon resection, funded by the Polish Medical Research Agency (ABM/2025/2; PLN 12.0 million; ranked first in the call; 2026–2031).</span></p></div></li>
+        <div><p><span lang="pl"><b>CORAL</b>: kierownik wieloośrodkowego badania porównującego robotyczne i laparoskopowe resekcje okrężnicy, finansowanego przez ABM (ABM/2025/2; 12,0 mln zł; pierwsze miejsce na liście rankingowej konkursu; 2026–2031).</span><span lang="en"><b>CORAL</b>: Principal Investigator of a multicentre trial comparing robotic and laparoscopic colon resection, funded by the Polish Medical Research Agency (ABM/2025/2; PLN 12.0 million; ranked first in the call; 2026–2031).</span></p></div></li>
     </ul>
     <h3 class="srodek" style="margin-top:30px"><span lang="pl">Częste pytania</span><span lang="en">Frequently asked questions</span></h3>
     <dl class="faq">
@@ -362,7 +367,7 @@ footer span.v { font-family: var(--mono); }
         <p lang="pl">Specjalista chirurgii ogólnej w zespole chirurgii kolorektalnej Kliniki Chirurgii Onkologicznej, Transplantacyjnej i Ogólnej Uniwersyteckiego Centrum Klinicznego w Gdańsku, adiunkt Gdańskiego Uniwersytetu Medycznego i koordynator naukowy Laboratorium Badań w Medycynie Narządowej GUMed. Doktorat z epidemiologii raka jelita grubego obronił z wyróżnieniem w 2021 roku.</p>
         <p lang="en">General surgery specialist in the colorectal surgery unit of the University Clinical Centre in Gdańsk, Assistant Professor at the Department of Surgical Oncology, Transplant and General Surgery of the Medical University of Gdańsk, and scientific coordinator of its Laboratory of Research in Organ Medicine. PhD with distinction (2021) on the epidemiology of colorectal cancer.</p>
         <ul lang="pl">
-          <li>Kierownik (PI) wieloośrodkowego badania CORAL, porównującego operacje robotyczne i laparoskopowe jelita grubego, finansowanego przez Agencję Badań Medycznych (2026–2031).</li>
+          <li>Kierownik (PI) wieloośrodkowego badania CORAL, porównującego robotyczne i laparoskopowe resekcje okrężnicy, finansowanego przez Agencję Badań Medycznych (2026–2031).</li>
           <li>Kierownik ośrodka GUMed i współautor wniosku projektu Horizon Europe ECOPOP (badania ETHOS, SCAR i T-REX); współkierownik badania ETHOS.</li>
           <li>Współautor randomizowanego badania NordICC o kolonoskopii przesiewowej (Lancet 2026) i pracy o wykrywalności gruczolaków (JAMA 2025).</li>
           <li>Autor kursu Evidence-Based Medicine dla studentów GUMed; staże w Istituto Europeo di Oncologia w Mediolanie i na Uniwersytecie w Aarhus.</li>
@@ -386,15 +391,15 @@ footer span.v { font-family: var(--mono); }
     <p class="lead"><span lang="pl">Opisz krótko swoje badanie i potrzeby albo zapytaj o kursy. Odpowiemy najszybciej, jak się da.</span><span lang="en">Briefly describe your study and needs, or ask about the courses. We will get back to you as soon as we can.</span></p>
     <p class="dane"><a href="mailto:info@houseofebm.com">info@houseofebm.com</a><br><a href="tel:+48667843555">+48 667 843 555</a></p>
     <p class="soc">
-      <a href="https://www.facebook.com/House-of-EBM-112179820701393" aria-label="Facebook" rel="noopener"><svg><use href="#fb"/></svg></a>
+      <a href="https://www.facebook.com/houseofebm" aria-label="Facebook" rel="noopener"><svg><use href="#fb"/></svg></a>
       <a href="https://www.instagram.com/house_of_ebm/" aria-label="Instagram" rel="noopener"><svg><use href="#ig"/></svg></a>
     </p>
   </section>
 </main>
 
 <footer>
-  <span>© 2020–2026 House of EBM · Piotr Spychalski, MD, PhD<br><span class="firma">Praktyka Lekarska lek. Piotr Spychalski · ul. Toruńska 20/12, 80-747 Gdańsk · NIP 5891940048 · REGON 384260841</span></span>
-  <span><a href="kursy/">Kursy</a> · <a href="courses/">Courses</a> · <a href="https://piotrspychalski.pl/">piotrspychalski.pl</a> · <a href="prywatnosc/"><span lang="pl">Prywatność</span><span lang="en">Privacy (PL)</span></a> · <a href="regulamin/"><span lang="pl">Regulamin</span><span lang="en">Terms (PL)</span></a> · <span class="v">v%VERSION%</span></span>
+  <span>© 2020–2026 House of EBM · Piotr Spychalski, MD, PhD<br><span>Praktyka Lekarska lek. Piotr Spychalski · ul. Toruńska 20/12, 80-747 Gdańsk · NIP 5891940048 · REGON 384260841</span></span>
+  <span><a href="kursy/">Kursy</a> · <a href="courses/">Courses</a> · <a href="https://piotrspychalski.pl/">piotrspychalski.pl</a> · <a href="prywatnosc/" lang="pl">Prywatność</a><a href="privacy/" lang="en">Privacy</a> · <a href="regulamin/" lang="pl">Regulamin</a><a href="terms/" lang="en">Terms</a> · <span class="v">v%VERSION%</span></span>
 </footer>
 <script>
 (function () {

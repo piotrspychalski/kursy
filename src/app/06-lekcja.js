@@ -24,18 +24,30 @@ function materialy(k, l) {
   }).join('')}</ul></section>`;
 }
 
-// Obrazek pomniejszony w tekście: klik otwiera go w pełnym rozmiarze (na telefonie można go wtedy powiększać palcami)
+// Obrazek pomniejszony w tekście: klik, Enter albo spacja otwiera go w pełnym rozmiarze (na telefonie można go wtedy powiększać
+// palcami). Esc i powrót fokusu na obrazek zapewnia <dialog>. Obrazek w linku nie jest przyciskiem: Enter otwiera link.
 function powiekszanieObrazkow(el) {
   $$('.tresc img', el).forEach(img => {
-    const sprawdz = () => img.classList.toggle('powieksz', img.naturalWidth > img.clientWidth * 1.15);
+    const sprawdz = () => {
+      if (!img.classList.toggle('powieksz', img.naturalWidth > img.clientWidth * 1.15) || img.closest('a')) return;
+      img.tabIndex = 0;
+      img.setAttribute('role', 'button');
+      img.setAttribute('aria-haspopup', 'dialog');
+      img.setAttribute('aria-label', `${t('Powiększ obrazek', 'Enlarge image')}${img.alt ? `: ${img.alt}` : ''}`);
+    };
     img.complete ? sprawdz() : img.addEventListener('load', sprawdz, { once: true });
+    img.addEventListener('keydown', e => {
+      if (img.getAttribute('role') !== 'button' || e.repeat || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault(); // spacja nie przewija strony
+      img.click();
+    });
     img.addEventListener('click', () => {
       if (!img.classList.contains('powieksz')) return;
       let d = $('#powiekszenie');
       if (!d) {
         d = document.createElement('dialog');
-        d.id = 'powiekszenie'; d.className = 'powiekszenie'; d.setAttribute('aria-label', t('Powiększony obrazek', 'Enlarged image'));
-        d.innerHTML = `<form method="dialog"><button class="zamknij" aria-label="${t('Zamknij powiększenie', 'Close')}">✕</button></form><img alt="">`;
+        d.id = 'powiekszenie'; d.className = 'powiekszenie';
+        d.innerHTML = `<form method="dialog"><button class="zamknij">✕</button></form><img alt="">`;
         // Klik w tło zamyka; klik w obrazek przełącza „cały na ekranie” ↔ „2× większy, z przewijaniem”
         d.addEventListener('click', e => {
           if (e.target === d) d.close();
@@ -43,6 +55,9 @@ function powiekszanieObrazkow(el) {
         });
         document.body.appendChild(d);
       }
+      // Okno powstaje raz, a język kursu może się zmienić
+      d.setAttribute('aria-label', t('Powiększony obrazek', 'Enlarged image'));
+      $('.zamknij', d).setAttribute('aria-label', t('Zamknij powiększenie', 'Close'));
       const duzy = $('img', d);
       duzy.classList.remove('pelny');
       duzy.src = img.currentSrc || img.src; duzy.alt = img.alt;
@@ -55,7 +70,8 @@ function powiekszanieObrazkow(el) {
 
 // Płatna lekcja, której treści przeglądarka jeszcze nie ma (publiczny k/<slug>.js ma tylko tytuł; treść dociąga konto po zakupie)
 let autoUkoncz = null; // obserwator końca lekcji tekstowej (samo zaliczanie), jeden na raz
-const zamknieta = (k, l) => !!l.platna && !l.html && !l.quiz && !zrodloWideo(k, l.id);
+// k._tresc: treść już wczytana (09b), więc pusta lekcja czeka na film („Wideo w przygotowaniu”), a nie na dostęp
+const zamknieta = (k, l) => !!l.platna && !k._tresc && !l.html && !l.quiz && !zrodloWideo(k, l.id);
 
 function lekcja(k, l) {
   document.title = `${l.title} · ${k.title}`;

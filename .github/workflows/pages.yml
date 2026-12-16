@@ -9,7 +9,7 @@ on:
   pull_request:
   workflow_dispatch:
   repository_dispatch: { types: [tresc, sports-academy] }   # kursy-tresc po zmianie treści; sports-academy po pushu na main
-permissions: { contents: read, pages: write, id-token: write }
+permissions: { contents: read }   # prawo do publikacji ma tylko zadanie deploy
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -24,7 +24,7 @@ jobs:
       - name: Program kursów zamkniętych (prywatne repo kursy-tresc)
         if: env.MA_TRESC == 'true'
         uses: actions/checkout@v4
-        with: { repository: piotrspychalski/kursy-tresc, token: '${{ secrets.KURSY_TRESC_TOKEN }}', path: kursy-tresc }
+        with: { repository: piotrspychalski/kursy-tresc, token: '${{ secrets.KURSY_TRESC_TOKEN }}', path: kursy-tresc, persist-credentials: false }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Testy (treść, budowa, odtwarzacz, worker; każdy plik tests/*.js i worker/tests/*.js)
@@ -71,6 +71,7 @@ jobs:
   deploy:
     if: github.event_name != 'pull_request'
     needs: build
+    permissions: { pages: write, id-token: write }
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
     steps:

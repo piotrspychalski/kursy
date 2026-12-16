@@ -13,7 +13,7 @@ for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js', 'najnizs
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore',
   env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), PUBLICZNE: path.join(FX, 'publiczne'), TRESC_WYJSCIE: TMP } });
 const { default: worker } = await import(path.join(TMP, 'index.js'));
-const { ocenQuiz, numer, okImie, stanKursu, PROG, usunDaneKursanta, czasWLekcji } = await import(path.join(TMP, 'certyfikaty.js'));
+const { ocenPytania, numer, okImie, stanKursu, PROG, czasWLekcji } = await import(path.join(TMP, 'certyfikaty.js'));
 const { PROGRAM } = await import(path.join(TMP, 'tresc.gen.js'));
 
 const log = console.log; console.log = (...a) => { if (!/^(link logowania|potwierdzenie zakupu|certyfikat)/.test(String(a[0]))) log(...a); };
@@ -53,10 +53,11 @@ async function kup(env, email, slug) {
 }
 const P = '/api/postep/test-platny', D = '/api/postep/test-darmowy';
 const DOBRZE_P = { '01-03': [[0]] }, DOBRZE_D = { '01-02': [[0], [1, 0], [1]] };
-// Zegar testów: czas w lekcji liczy serwer z Date.now(), testy go przesuwają
+// Zegar testów stoi i rusza tylko przez czekaj(): czas w lekcji liczy serwer z Date.now(), więc na obciążonym komputerze
+// prawdziwa sekunda mijała między zapytaniami i „brakuje” bywało o 1 mniejsze
 let przesuniecie = 0;
-const zegarNode = Date.now;
-Date.now = () => zegarNode() + przesuniecie * 1000;
+const start = Date.now();
+Date.now = () => start + przesuniecie * 1000;
 const czekaj = s => { przesuniecie += s; };
 // Przejście lekcji jak w odtwarzaczu: wejście (start), czas w lekcji, ukończenie; potem quizy przez /api/quiz
 async function przejdz(env, h, kurs, ids, quizy = {}) {
@@ -81,12 +82,12 @@ test('program: lekcje i klucze quizów, także kursów publicznych i „po zalog
 
 test('ocena quizu: dokładnie poprawne odpowiedzi, kolejność bez znaczenia, zły format odrzucony', () => {
   const k = [[0], [0, 1], [1]];
-  assert.equal(ocenQuiz(k, [[0], [1, 0], [1]]), 3);
-  assert.equal(ocenQuiz(k, [[0], [0], [1]]), 2); // wielokrotny wybór: brak jednej poprawnej = błąd
-  assert.equal(ocenQuiz(k, [[0, 1], [0, 1], []]), 1);
-  assert.equal(ocenQuiz(k, [[0], [0, 1]]), null);
-  assert.equal(ocenQuiz(k, 3), null);
-  assert.equal(ocenQuiz(k, [[0], ['0'], [1]]), null);
+  assert.deepEqual(ocenPytania(k, [[0], [1, 0], [1]]), [true, true, true]);
+  assert.deepEqual(ocenPytania(k, [[0], [0], [1]]), [true, false, true]); // wielokrotny wybór: brak jednej poprawnej = błąd
+  assert.deepEqual(ocenPytania(k, [[0, 1], [0, 1], []]), [false, true, false]);
+  assert.deepEqual(ocenPytania(k, [[0], [0, 1]]), null);
+  assert.deepEqual(ocenPytania(k, 3), null);
+  assert.deepEqual(ocenPytania(k, [[0], ['0'], [1]]), null);
   assert.equal(PROG, 0.7);
 });
 
@@ -211,7 +212,7 @@ test('panel: postęp na liście kont (metadane i starszy zapis bez nich tak samo
   assert.deepEqual((await naLiscie()).postepy, []);
   await zapytanie(env, 'POST', '/api/quiz/test-darmowy/01-02', { odp: DOBRZE_D['01-02'] }, h);
   const u = await naLiscie(), p = u.postepy[0], prog = PROGRAM['test-darmowy'];
-  assert.deepEqual([u.postep, p.kurs, p.ukonczonych, p.lekcji, p.zaliczonych, p.quizow], [['test-darmowy'], 'test-darmowy', 1, prog.lekcje.length, 1, Object.keys(prog.quizy).length]);
+  assert.deepEqual([u.postepy.length, p.kurs, p.ukonczonych, p.lekcji, p.zaliczonych, p.quizow], [1, 'test-darmowy', 1, prog.lekcje.length, 1, Object.keys(prog.quizy).length]);
   assert.ok(p.ostatnio > 0);
   // zapis sprzed metadanych: panel czyta rekord i pokazuje to samo
   const klucz = `p:${email}:test-darmowy`;
@@ -297,7 +298,7 @@ test('certyfikat kursu płatnego: tylko po ukończeniu, imię raz, publiczna wer
   assert.deepEqual([st.certyfikat, st.imie], [d.nr, 'Jan Kowalski']);
   // Unieważniony
   const c = JSON.parse(env.DOSTEP.m.get('cert:' + d.nr)); c.wazny = false; env.DOSTEP.m.set('cert:' + d.nr, JSON.stringify(c));
-  assert.equal((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr))).d.wazny, false);
+  assert.deepEqual((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr))).d, { nr: d.nr, wazny: false, lang: 'pl' }, 'bez imienia i nazwiska');
 });
 
 test('wersje językowe: kurs bazowy i język w programie (płatne z „wersje”, otwarte po przyrostku -en)', () => {
@@ -348,6 +349,14 @@ test('weryfikacja: nieznany numer 404, numer w złym formacie nie jest kursem', 
   assert.equal((await zapytanie(env, 'GET', '/api/certyfikat/cokolwiek')).status, 404);
 });
 
+test('adresy z nazwami z Object.prototype: 404, nie błąd serwera', async () => {
+  const env = srodowisko(), h = await zaloguj(env, 'proto@example.com');
+  for (const [m, a, b] of [['GET', '/api/quiz/constructor/x'], ['POST', '/api/quiz/constructor/x', { odp: [] }], ['GET', '/api/quiz/test-darmowy/constructor'],
+    ['POST', '/api/quiz/test-darmowy/constructor', { odp: [[0]] }], ['GET', '/api/postep/constructor'], ['POST', '/api/certyfikat/constructor', { imie: 'Jan Kowalski' }]])
+    assert.equal((await zapytanie(env, m, a, b, h)).status, 404, `${m} ${a}`);
+  assert.equal((await zapytanie(env, 'GET', '/api/quiz/constructor/x')).status, 404);
+});
+
 test('certyfikat kursu bezpłatnego: tylko z płatnym dostępem (zakup albo pakiet), ważny po wygaśnięciu pakietu', async () => {
   const env = srodowisko(), email = 'e@example.com', h = await zaloguj(env, email);
   const C = '/api/certyfikat/test-darmowy';
@@ -367,20 +376,17 @@ test('certyfikat kursu bezpłatnego: tylko z płatnym dostępem (zakup albo paki
   assert.equal((await zJson(await zapytanie(env, 'POST', C, {}, h))).d.nr, r.d.nr);
 });
 
-test('usunięcie konta: postęp znika, certyfikat zostaje (albo znika na życzenie)', async () => {
+test('usunięcie konta: postęp znika, certyfikat zostaje', async () => {
   const env = srodowisko(), email = 'f@example.com', h = await zaloguj(env, email);
   await kup(env, email, 'test-platny');
   await przejdz(env, h, 'test-platny', ['01-01', '01-02', '02-01'], DOBRZE_P);
   await przejdz(env, h, 'test-darmowy', ['01-01']);
   const { d } = await zJson(await zapytanie(env, 'POST', '/api/certyfikat/test-platny', { imie: 'Filip Nowak' }, h));
-  const rek = JSON.parse(env.DOSTEP.m.get('u:' + email));
   // Trasa usunięcia konta (index.js) woła usunDaneKursanta: postęp znika, certyfikat zostaje
   assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, h)).status, 200);
   assert.ok(!env.DOSTEP.m.has('u:' + email), 'konto usunięte');
   assert.ok(![...env.DOSTEP.m.keys()].some(k => k.startsWith(`p:${email}:`)), 'postęp usunięty');
   assert.equal((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr))).d.wazny, true);
-  await usunDaneKursanta(env, email, rek, true);
-  assert.equal((await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr)).status, 404);
 });
 
 test('certyfikat usunięty ręcznie z KV (sprzeciw): konto go nie pokazuje, można wystawić nowy', async () => {

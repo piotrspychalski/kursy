@@ -1,15 +1,15 @@
 // Recenzje kursu na stronie kursu (Worker: worker/src/recenzje.js). Ocena przydatności 1–5 gwiazdek, krótki komentarz
 // i podpis. Publiczne są tylko recenzje zatwierdzone przez autora w /admin/; kursant widzi stan własnej recenzji.
 // Ocenić może zalogowany z dostępem do kursu (sprawdza Worker: pole „mozna”). Hak: stronaKursu (po 09b i 09c).
-const RECENZJE = (() => {
+(() => {
   const API = KATALOG.api || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : null);
-  if (!API || typeof KONTO === 'undefined' || typeof document.createElement !== 'function') return {}; // bez Workera albo w testach Node
+  if (!API || typeof KONTO === 'undefined' || typeof document.createElement !== 'function') return; // bez Workera albo w testach Node
   const TEKST_MAX = 1500;
   const STAN = () => ({ oczekuje: t('czeka na zatwierdzenie przez autora', 'awaiting approval by the author'), opublikowana: t('opublikowana', 'published'), odrzucona: t('nieopublikowana', 'not published') });
   const BLEDY = () => ({ zla_ocena: t('Wybierz od 1 do 5 gwiazdek.', 'Choose from 1 to 5 stars.'), zly_podpis: t('Podpis: 2–40 znaków, np. imię i pierwsza litera nazwiska (bez e-maila i linków).', 'Signature: 2–40 characters, e.g. first name and last initial (no e-mail or links).'),
     za_dlugi_tekst: t(`Komentarz może mieć najwyżej ${TEKST_MAX} znaków.`, `The comment can be at most ${TEKST_MAX} characters.`), brak_dostepu: t('Kurs mogą ocenić osoby z dostępem do kursu.', 'Only people with access to the course can rate it.'), za_duzo: t('Za dużo prób. Spróbuj za godzinę.', 'Too many attempts. Try again in an hour.'),
     niezalogowany: t('Zaloguj się ponownie.', 'Sign in again.'), siec: t('Brak połączenia. Spróbuj ponownie.', 'No connection. Try again.') });
-  const gw = (n, kl = '') => { n = Math.min(5, Math.max(0, Math.round(Number(n) || 0))); return `<span class="r-gw${kl}" aria-hidden="true">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`; };
+  const gw = n => { n = Math.min(5, Math.max(0, Math.round(Number(n) || 0))); return `<span class="r-gw" aria-hidden="true">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`; };
   // Średnia jako gwiazdki z ułamkowym wypełnieniem i liczba „4,5”
   const liczba = n => Number(n).toLocaleString(t('pl-PL', 'en-GB'), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   function odznaka(o) {
@@ -24,7 +24,6 @@ const RECENZJE = (() => {
   const zrodloTeksty = k => ZRODLO[((KATALOG.kursy.find(x => x.slug === k.slug) || {}).lang) === 'en' ? 'en' : 'pl'];
   const ocenSlownie = n => JEZYK === 'en' ? `${n} ${n === 1 ? 'rating' : 'ratings'}` : `${n} ${n === 1 ? 'ocena' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'oceny' : 'ocen'}`;
   const data = sek => new Date(sek * 1000).toLocaleDateString(t('pl-PL', 'en-GB'), { month: 'long', year: 'numeric' });
-  const sesja = () => !!(KONTO.stan() && KONTO.stan().sesja);
 
   function recenzja(r, zt = ZRODLO.pl) {
     const o = Math.min(5, Math.max(0, Math.round(Number(r.ocena) || 0)));
@@ -42,7 +41,7 @@ const RECENZJE = (() => {
     let forma = '';
     if (moja && !sek._edycja) {
       forma = `<div class="r-moja"><p><b>${t('Twoja recenzja', 'Your review')}</b> (${esc(STAN()[moja.stan] || moja.stan)}): ${gw(moja.ocena)} ${moja.tekst ? esc(moja.tekst.length > 140 ? moja.tekst.slice(0, 140) + '…' : moja.tekst) : ''}</p>
-        <p><button type="button" class="link" data-r="edytuj">${t('Popraw', 'Edit')}</button> · <button type="button" class="link" data-r="usun">${t('Usuń', 'Delete')}</button></p></div>`;
+        <p><button type="button" class="link" data-r="edytuj">${t('Popraw', 'Edit')}</button> · <button type="button" class="link" data-r="usun">${t('Usuń', 'Delete')}</button></p><p class="r-stan zle" role="status"></p></div>`;
     } else if (d.mozna) {
       const m = moja || {};
       forma = `<form class="r-form" novalidate><h3>${moja ? t('Popraw recenzję', 'Edit your review') : t('Oceń kurs', 'Rate the course')}</h3>${wybor(m.ocena)}
@@ -53,22 +52,24 @@ const RECENZJE = (() => {
         <p class="wsk">${t('Recenzja ukaże się po zatwierdzeniu przez autora kursu. Podpis będzie widoczny publicznie, adres e-mail nie.', 'Your review will appear after the course author approves it. The signature will be public, your e-mail address will not.')}</p>
         <p class="r-stan" role="status" aria-live="polite"></p>
         <p><button class="btn" type="submit">${t('Wyślij recenzję', 'Submit review')}</button>${moja ? ` <button type="button" class="btn jasny" data-r="anuluj">${t('Anuluj', 'Cancel')}</button>` : ''}</p></form>`;
-    } else if (!sesja()) {
+    } else if (d.mozna === undefined) { // bez sesji (także po jej wygaśnięciu) Worker nie podaje „mozna”
       forma = `<p class="r-zaloguj">${t('Uczysz się w tym kursie? <button type="button" class="link" data-r="zaloguj">Zaloguj się</button>, żeby ocenić jego przydatność.', 'Taking this course? <button type="button" class="link" data-r="zaloguj">Sign in</button> to rate how useful it is.')}</p>`;
     }
-    sek.innerHTML = `<h2 id="recenzjeTytul">${t('Recenzje', 'Reviews')}</h2>${naglowek}${forma}${ile ? `<ol class="r-lista">${d.lista.map(r => recenzja(r, zt)).join('')}</ol>` : ''}${(d.lista || []).some(r => r.zrodlo === 'thinkific') ? `<p class="r-zrodlo"${zt === ZRODLO.en ? ' lang="en"' : ''}>${esc(zt.nota)}</p>` : ''}`;
+    sek.innerHTML = `<h2 id="recenzjeTytul" tabindex="-1">${t('Recenzje', 'Reviews')}</h2>${naglowek}${forma}${ile ? `<ol class="r-lista">${d.lista.map(r => recenzja(r, zt)).join('')}</ol>` : ''}${(d.lista || []).some(r => r.zrodlo === 'thinkific') ? `<p class="r-zrodlo"${zt === ZRODLO.en ? ' lang="en"' : ''}>${esc(zt.nota)}</p>` : ''}`;
     const f = $('form', sek);
     if (f) f.addEventListener('submit', e => wyslij(e, sek, k, d));
     $$('[data-r]', sek).forEach(b => b.addEventListener('click', async () => {
       const a = b.dataset.r;
       if (a === 'zaloguj') return KONTO.otworz();
       if (a === 'edytuj') { sek._edycja = true; rysuj(sek, k, d); const p = $('input[name=rOcena]:checked', sek) || $('#rO5', sek); p.focus(); return; }
-      if (a === 'anuluj') { sek._edycja = false; return rysuj(sek, k, d); }
+      if (a === 'anuluj') { sek._edycja = false; rysuj(sek, k, d); $('[data-r=edytuj]', sek).focus(); return; }
       if (a === 'usun') {
         if (!confirm(t('Usunąć Twoją recenzję tego kursu?', 'Delete your review of this course?'))) return;
         b.disabled = true;
-        await KONTO.api('POST', `/api/recenzje/${k.slug}/usun`);
-        return wczytaj(sek, k);
+        const { status, d: w } = await KONTO.api('POST', `/api/recenzje/${k.slug}/usun`);
+        if (status !== 200) { b.disabled = false; $('.r-stan', sek).textContent = BLEDY()[w.blad] || t('Nie udało się usunąć. Spróbuj ponownie.', 'Could not delete. Try again.'); return; }
+        await wczytaj(sek, k);
+        $('h2', sek).focus();
       }
     }));
   }
@@ -84,24 +85,32 @@ const RECENZJE = (() => {
     btn.disabled = false;
     if (status !== 200) { pokaz(BLEDY()[w.blad] || t('Nie udało się wysłać. Spróbuj ponownie.', 'Could not send. Try again.'), true); return; }
     sek._edycja = false;
-    await wczytaj(sek, k);
+    // Wysłana bez zmian opublikowana recenzja zostaje opublikowana: wtedy bez podziękowania
+    const dzieki = w.moja.stan === 'oczekuje' ? t('Dziękuję! Recenzja trafiła do zatwierdzenia.', 'Thank you! Your review has been sent for approval.') : '';
+    if (!await wczytaj(sek, k)) { pokaz(dzieki); return; }
     const m = $('.r-moja', sek);
-    if (m) { m.insertAdjacentHTML('afterbegin', `<p class="r-ok" role="status">${t('Dziękuję! Recenzja trafiła do zatwierdzenia.', 'Thank you! Your review has been sent for approval.')}</p>`); m.querySelector('.r-ok').focus?.(); }
+    if (m && dzieki) m.insertAdjacentHTML('afterbegin', `<p class="r-ok" tabindex="-1">${dzieki}</p>`);
+    ($('.r-ok', sek) || $('h2', sek)).focus();
   }
 
   async function wczytaj(sek, k) {
     const { status, d } = await KONTO.api('GET', `/api/recenzje/${k.slug}`);
-    if (status !== 200) { sek.hidden = true; return; }
+    if (status !== 200 || !app.contains(sek)) return false; // błąd albo kursant jest już na innej stronie
     sek.hidden = false;
     sek._dane = d;
+    tytul(sek, d);
+    rysuj(sek, k, d);
+    return true;
+  }
+  // Średnia pod tytułem kursu
+  function tytul(sek, d) {
     const h1 = $('.strona h1', app);
     let n = $('.r-tytul', app);
     if (h1 && d.ile && !n) { n = document.createElement('p'); n.className = 'r-tytul'; h1.after(n); }
     if (n) {
-      if (d.ile) { n.innerHTML = `<button type="button" class="r-do" title="${t('Przejdź do recenzji', 'Go to reviews')}">${odznaka(d)}</button>`; $('button', n).addEventListener('click', () => sek.scrollIntoView({ behavior: 'smooth' })); }
+      if (d.ile) { n.innerHTML = `<button type="button" class="r-do" title="${t('Przejdź do recenzji', 'Go to reviews')}">${odznaka(d)}</button>`; $('button', n).addEventListener('click', () => { sek.scrollIntoView({ behavior: 'smooth' }); $('h2', sek).focus({ preventScroll: true }); }); }
       else n.parentNode.removeChild(n);
     }
-    rysuj(sek, k, d);
   }
 
   // Sekcja na końcu strony kursu. 09c może przerysować stronę (postęp z innego urządzenia): wtedy wstawiamy ją z powrotem.
@@ -112,7 +121,7 @@ const RECENZJE = (() => {
     if (obserwator) obserwator.disconnect();
     const sek = document.createElement('section');
     sek.className = 'r-sekcja'; sek.id = 'recenzje'; sek.hidden = true; sek.setAttribute('aria-labelledby', 'recenzjeTytul');
-    const wstaw = () => { const s = $('.strona', app); if (s && !s.contains(sek)) s.appendChild(sek); };
+    const wstaw = () => { const s = $('.strona', app); if (s && !s.contains(sek)) { s.appendChild(sek); if (sek._dane) tytul(sek, sek._dane); } };
     wstaw();
     const tu = location.hash;
     obserwator = new MutationObserver(() => { if (location.hash !== tu) { obserwator.disconnect(); return; } wstaw(); });
@@ -126,14 +135,14 @@ const RECENZJE = (() => {
     if (oceny && Date.now() - ocenyCzas < 300000) return oceny;
     const { status, d } = await KONTO.api('GET', '/api/recenzje');
     if (status === 200 && d && d.oceny) { oceny = d.oceny; ocenyCzas = Date.now(); }
-    return oceny || {};
+    return oceny; // null: API nie odpowiada, wtedy katalog nie pokazuje ocen (zamiast „Jeszcze bez ocen”)
   }
   const katalogBez = katalog;
   katalog = function () {
     katalogBez();
     const tu = location.hash;
     wszystkieOceny().then(o => {
-      if (location.hash !== tu) return;
+      if (!o || location.hash !== tu) return;
       $$('.katalog li > a[href^="#/"]', app).forEach(a => {
         const slug = a.getAttribute('href').slice(2), m = $('.meta', a);
         if (!m || $('.r-odz', a)) return;
@@ -143,8 +152,8 @@ const RECENZJE = (() => {
   };
 
   const css = document.createElement('style');
-  css.textContent = `.r-sekcja{margin-top:36px}.r-sekcja[hidden]{display:none}
-  .r-gw{color:#C9A227;letter-spacing:1px;font-size:15px}.r-gw i{font-style:normal;color:var(--hair)}.r-gw.duze{font-size:22px}
+  css.textContent = `.r-sekcja{margin-top:36px;scroll-margin-top:56px}.r-sekcja[hidden]{display:none}
+  .r-gw{color:#C9A227;letter-spacing:1px;font-size:15px}.r-gw i{font-style:normal;color:var(--hair)}
   .r-srednia{margin:0 0 14px;font-size:17px}.r-srednia .r-pas{font-size:22px}.r-srednia b{font:700 22px var(--display)}
   .r-odz{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.r-odz b{color:var(--ink);font-weight:700}.r-ile{color:var(--muted)}.r-bez{color:var(--muted)}
   .r-pas{position:relative;display:inline-block;line-height:1;letter-spacing:1px;color:var(--hair)}.r-pas::before{content:"★★★★★"}
@@ -162,7 +171,6 @@ const RECENZJE = (() => {
   .r-wybor label:has(~ input:checked),.r-wybor input:checked+label,.r-gwiazdy:hover label{color:#C9A227}
   .r-gwiazdy label:hover~label{color:var(--hair)}
   .r-wybor input:focus-visible+label{outline:2px solid var(--blood);outline-offset:2px}
-  .r-stan{min-height:1.2em;margin:8px 0 0;font-size:14px}.r-stan.zle{color:var(--blood)}.r-ok{color:var(--ink);font-weight:600}`;
+  .r-stan{min-height:1.2em;margin:8px 0 0;font-size:14px}.r-stan.zle{color:var(--blood)}.r-moja .r-stan{min-height:0}.r-sekcja h2:focus,.r-ok:focus{outline:none}.r-ok{color:var(--ink);font-weight:600}`;
   document.head.appendChild(css);
-  return { wczytaj };
 })();

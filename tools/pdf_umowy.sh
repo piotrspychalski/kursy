@@ -6,6 +6,7 @@
 #   2. drukuje /regulamin/ i /terms/ oraz sam Załącznik nr 2 (#formularz) obu wersji headless Chrome,
 #   3. zapisuje src/publiczne/umowa/regulamin-<data>.pdf, terms-<data>.pdf,
 #      formularz-odstapienia.pdf i withdrawal-form.pdf.
+# Istniejących plików nie rusza, bo mogły już trafić do kupujących; świadoma podmiana (np. zmieniony formularz): NADPISZ=1.
 # Potem: nowe adresy REGULAMIN_PDF (i TERMS_PDF) w worker/wrangler.toml. Starych wersji nie usuwamy.
 set -e
 cd "$(dirname "$0")/.."
@@ -14,7 +15,10 @@ CHROME=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/pdf-umowy.XXXXXX")
 DIST=$TMP/dist ONEDRIVE=/nonexistent node build.js >/dev/null
 mkdir -p src/publiczne/umowa
-druk() { "$CHROME" --headless=new --disable-gpu --no-pdf-header-footer --print-to-pdf="src/publiczne/umowa/$2" "file://$1" 2>/dev/null; }
+druk() {
+  [ -e "src/publiczne/umowa/$2" ] && [ -z "$NADPISZ" ] && { echo "pominięty, już istnieje: $2 (NADPISZ=1 zastępuje)"; return 0; }
+  "$CHROME" --headless=new --disable-gpu --no-pdf-header-footer --print-to-pdf="src/publiczne/umowa/$2" "file://$1" 2>/dev/null
+}
 for para in "regulamin regulamin-$DATA.pdf formularz-odstapienia.pdf" "terms terms-$DATA.pdf withdrawal-form.pdf"; do
   set -- $para
   [ -f "$TMP/dist/$1/index.html" ] || continue
