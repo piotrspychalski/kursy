@@ -23,7 +23,7 @@ Ankiety i lekcje live (Zoom) są pomijane. Poprawki ręczne, osobny plik na kurs
   "ukryj": ["NN-NN", …]             lekcje pominięte w kursie (pozostałe zachowują id, a z nimi postęp i wideo.json)
   "quiz": {"NN-NN": {"4": {"why": "<p>…</p>"}}}   pola pytania quizu (numer od 1; pola: why, prompt)
   "tekst": [[szukaj, zamień], …]    na tytułach, HTML lekcji i quizach (literówki, nieaktualne linki), po "quiz"
-  "pliki": {"NN-NN": [plik, …]}     dodatkowe materiały do pobrania: nazwa z zalaczniki/ eksportu albo ścieżka względem
+  "pliki": {"NN-NN": [plik, …]}     dodatkowe materiały do pobrania: nazwa z zalaczniki/ eksportu, plik obok poprawek albo ścieżka względem
                                     OneDrive (jak "video"), także {"plik": …, "nazwa": "podpis"}
   "lekcje": {"NN-NN": {"type": "text", "title": …, "html": …}}   nadpisanie lekcji z Thinkific (np. „Video” bez filmu
                                     → tekst: bez czasu i bez źródła wideo)
@@ -227,7 +227,7 @@ def pliki_z_poprawek(key, report):
     out = []
     for wpis in fixes.get("pliki", {}).get(key, []):
         plik, podpis = (wpis.get("plik", ""), wpis.get("nazwa")) if isinstance(wpis, dict) else (wpis, None)
-        zrodlo = os.path.join(ONEDRIVE, plik) if "/" in plik else w_zalacznikach(plik)
+        zrodlo = zrodlo_podmiany(plik)      # najpierw plik obok poprawek, potem OneDrive albo zalaczniki/
         if not zrodlo or not os.path.isfile(zrodlo):
             report["dropped"].append(f"{key}: pliki: nie ma {plik}")
             continue
