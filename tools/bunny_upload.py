@@ -16,8 +16,10 @@ Skąd co:
   klucz API      klucz biblioteki (Stream → biblioteka → API → API Key), nigdy w repozytorium ani na ekranie:
                  zmienna BUNNY_STREAM_KEY albo pęk kluczy macOS, zapisany raz poleceniem
                  security add-generic-password -s bunny-stream -a kursy -w
-Wynik: wideo.json obok course.json kursu {"01-01": {"bunny": "<guid>"}, …}, zapisywany po każdym filmie.
-Ponowne uruchomienie pomija filmy już wgrane, a przerwane wgrywa od nowa do tego samego id.
+Wynik: wideo.json obok course.json kursu {"01-01": {"bunny": "<guid>"}, …}, zapisywany po każdym filmie, dopiero gdy
+plik dotarł do Bunny. Ponowne uruchomienie pomija filmy już wgrane.
+Przerwane wgrywanie zawsze zaczyna od NOWEGO wpisu w Bunny: ponowienie na tym samym id potrafi skończyć się filmem, który
+najpierw działa, a potem pokazuje „Processing”. Uszkodzone wpisy skrypt wypisuje do ręcznego skasowania.
 --nowe KATALOG: podmiana filmów nagranych od nowa. Pliki KATALOG/<id>.mp4 (albo inne rozszerzenie) idą do Bunny jako
                 NOWE filmy, a wideo.json dostaje ich guid; stary film zostaje w Bunny (skrypt wypisuje jego guid do
                 ręcznego skasowania). Film w wideo.json utworzony po dacie zmiany pliku uznaje za już podmieniony,
@@ -42,6 +44,7 @@ SF_DATALESS = 0x40000000  # macOS: plik tylko w chmurze (File Provider), treść
 STATUS = {0: "utworzony", 1: "wgrany", 2: "przetwarzanie", 3: "kodowanie", 4: "gotowy", 5: "błąd kodowania",
           6: "wgrywanie nieudane", 7: "kodowanie", 8: "kodowanie"}
 OK = {1, 2, 3, 4, 7, 8}  # plik dotarł do Bunny
+KONIEC = {4, 5, 6}         # Bunny już nic z filmem nie zrobi
 
 
 def blad(msg):
@@ -196,6 +199,13 @@ def katalog_kursu(kurs, wymus_tresc):
     return publiczny
 
 
+def wypisz_uszkodzone(lista):
+    if lista:
+        print("\nUszkodzone wpisy po przerwanym wgrywaniu (nieużywane, do ręcznego skasowania w Bunny):")
+        for id_, guid in lista:
+            print(f"  {id_:9} {guid}")
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0].startswith("-"):
@@ -253,7 +263,7 @@ def main():
 
     api = Bunny(biblioteka, klucz())
     kolekcja = api.kolekcja(kod)
-    zastapione = []
+    zastapione, uszkodzone = [], []
     for p in plan:
         id_ = p["id"]
         print(f"\n{id_}  {p['tytul']}")
@@ -265,38 +275,45 @@ def main():
             # film starszy niż nowy plik: zostaje w Bunny, lekcja dostaje nowy
             zastapione.append((id_, guid))
             print(f"   stary film {guid} zostaje w Bunny, tworzę nowy")
-            v = api.wideo(api.utworz(p["tytul"], kolekcja))
-            print(f"   utworzony {v['guid']}")
-        if v is None and not p["nowy"]:
+            v = None
+        elif v is None and not p["nowy"]:
             # Film mógł powstać w przerwanym przebiegu, zanim id trafiło do wideo.json
             istniejace = api.szukaj(p["tytul"])
             v = max(istniejace, key=lambda x: x.get("status") in OK) if istniejace else None
-        if v is None:
-            guid = api.utworz(p["tytul"], kolekcja)
-            v = {"guid": guid, "status": 0, "title": p["tytul"]}
-            print(f"   utworzony {guid}")
-        guid = v["guid"]
-        wideo.setdefault(id_, {})["bunny"] = guid
-        zapisz(plik_wideo, wideo)
-        if v.get("title") != p["tytul"]:
-            api.zmien_tytul(guid, p["tytul"])
-            print("   poprawiony tytuł")
-        if v.get("status") in OK:
+        if v is not None and v.get("status") in OK:
+            if v.get("title") != p["tytul"]:
+                api.zmien_tytul(v["guid"], p["tytul"])
+                print("   poprawiony tytuł")
+            wideo.setdefault(id_, {})["bunny"] = v["guid"]
+            zapisz(plik_wideo, wideo)
             print(f"   już w Bunny ({STATUS.get(v['status'], v['status'])}), pomijam")
             continue
+        if v is not None:
+            # wpis po przerwanym wgrywaniu: nie używamy go ponownie
+            uszkodzone.append((id_, v["guid"]))
+            print(f"   {v['guid']}: {STATUS.get(v.get('status'), v.get('status'))}, tworzę nowy wpis")
         if p["chmura"]:
             sciagnij_z_chmury(p["plik"], p["rozmiar"])
         for proba_nr in range(1, 4):
+            guid = None
             try:
+                guid = api.utworz(p["tytul"], kolekcja)
+                print(f"   utworzony {guid}")
                 api.wgraj(guid, p["plik"], p["rozmiar"])
-                print(f"   wgrany {guid}")
                 break
             except (OSError, RuntimeError, http.client.HTTPException) as e:
                 print(f"   wgrywanie nieudane ({proba_nr}/3): {e}")
+                if guid:
+                    uszkodzone.append((id_, guid))
                 if proba_nr == 3:
+                    wypisz_uszkodzone(uszkodzone)
                     blad(f"{id_}: nie udało się wgrać; uruchom skrypt ponownie, dokończy od tego filmu")
                 time.sleep(10 * proba_nr)
+        wideo.setdefault(id_, {})["bunny"] = guid
+        zapisz(plik_wideo, wideo)
+        print(f"   wgrany {guid}")
 
+    wypisz_uszkodzone(uszkodzone)
     if zastapione:
         print("\nStare filmy (zostały w Bunny, do ręcznego skasowania po sprawdzeniu nowych):")
         for id_, guid in zastapione:
@@ -312,17 +329,19 @@ def main():
                 print(f"   chwilowy błąd połączenia ({e}), ponawiam", flush=True)
                 time.sleep(30)
                 continue
-            if all(s.get("status") in (4, 5) for s in stany.values()):
+            if all(s.get("status") in KONIEC for s in stany.values()):
                 if bez_plikow >= 10 or not any(pusty(s) for s in stany.values()):
                     break
                 bez_plikow += 1
             print("   " + ", ".join(f"{i}: {s.get('encodeProgress', 0)}%" + (", brak rozdzielczości" if pusty(s) else "")
-                                    for i, s in stany.items() if pusty(s) or s.get("status") not in (4, 5)), flush=True)
+                                    for i, s in stany.items() if pusty(s) or s.get("status") not in KONIEC), flush=True)
             time.sleep(30)
         for p in plan:
             s = stany[p["id"]]
             roznica = abs((s.get("length") or 0) - (p["dlugosc"] or 0)) if p["dlugosc"] else 0
             uwaga = f"  ≠ {p['dlugosc']} s w course.json" if roznica > 2 else ""
+            if s.get("status") in (5, 6):
+                uwaga += "  UWAGA: film się nie odtworzy; uruchom skrypt ponownie, wgra go jako nowy wpis"
             if pusty(s):
                 uwaga += "  UWAGA: brak rozdzielczości, film się nie odtworzy; sprawdź go w Bunny"
             print(f"  {p['id']:9} {STATUS.get(s.get('status'), s.get('status')):15} {s.get('length', 0):>5} s{uwaga}")
