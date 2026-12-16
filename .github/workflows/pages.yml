@@ -20,12 +20,12 @@ jobs:
       MA_TRESC: ${{ secrets.KURSY_TRESC_TOKEN != '' }}   # tylko informacja, czy sekret jest; sam token wyłącznie w kroku checkout
       TRESC: ${{ github.workspace }}/kursy-tresc   # testy i budowa
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Program kursów zamkniętych (prywatne repo kursy-tresc)
         if: env.MA_TRESC == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with: { repository: piotrspychalski/kursy-tresc, token: '${{ secrets.KURSY_TRESC_TOKEN }}', path: kursy-tresc, persist-credentials: false }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - name: Testy (treść, budowa, odtwarzacz, worker; każdy plik tests/*.js i worker/tests/*.js)
         run: shopt -s nullglob; for f in tests/*.js worker/tests/*.js; do echo "── $f"; node "$f" || exit 1; done
@@ -34,7 +34,7 @@ jobs:
       # Sports Academy (publiczne repo piotrspychalski/sports-academy) → /sports-academy/. Jego własne Pages podają już tylko
       # przekierowanie ze starego adresu piotrspychalski.pl/sports-academy/. STUDIO_PASSWORD: hasło studia online (puste = bez studia).
       - name: Sports Academy (pobranie)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with: { repository: piotrspychalski/sports-academy, path: sports-academy }
       - name: Sports Academy (testy, budowa, kopia do dist/sports-academy/)
         env:
@@ -65,7 +65,7 @@ jobs:
           node build.js
           grep -q '<title>SURGITOME' dist/surgitome.html
           mkdir -p ../dist/surgitome && cp dist/surgitome.html ../dist/surgitome/index.html
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with: { path: dist }
   deploy:
@@ -76,4 +76,4 @@ jobs:
     environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
     steps:
       - id: d
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
