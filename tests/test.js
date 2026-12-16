@@ -56,6 +56,11 @@ const KATALOG = JSON.parse(html.match(/const KATALOG = (.*);\n/)[1]);
   ok(/frame-src[^;]*iframe\.mediadelivery\.net/.test(c), 'CSP: brak Bunny w frame-src');
 }
 ok(!KATALOG.zapowiedzi.some(z => KATALOG.kursy.some(k => k.slug === z.slug)), '„Wkrótce”: kurs, który jest już w katalogu');
+{ // Martwa zapowiedź w site.json; nazwa bez terminu, bo pokazuje ją też angielska strona zapowiedzi
+  const z = JSON.parse(fs.readFileSync(path.join(R, 'content/site.json'), 'utf8')).zapowiedzi;
+  ok(!z.some(x => KATALOG.kursy.some(k => k.slug === x.slug)), 'site.json: zapowiedź kursu, który już jest');
+  ok(KATALOG.zapowiedzi.every(x => !/\d{4}|%/.test(x.title) && (!x.termin || (x.termin.pl && x.termin.en))), 'zapowiedź: termin w tytule albo bez wersji PL/EN');
+}
 for (const k of KATALOG.kursy) {
   const plik = path.join(D, 'kursy', 'k', k.slug + '.js');
   ok(fs.existsSync(plik), `dist/kursy/k/${k.slug}.js`);
@@ -83,7 +88,8 @@ for (const k of KATALOG.kursy) {
     execFileSync('node', ['build.js'], { cwd: R, stdio: 'pipe', env: { ...process.env, ONEDRIVE: '/nie-ma', TRESC: path.join(P, 'tresc'),
       DIST: path.join(P, nazwa), PRODUKTY: path.join(P, nazwa + '.json') } });
   };
-  const pada = (prod, nazwa) => { try { buduj(prod, nazwa); return false; } catch (e) { return true; } };
+  // Budowa ma się zatrzymać z czytelnym komunikatem „build: …”, a nie z przypadkowym wyjątkiem
+  const pada = (prod, nazwa) => { try { buduj(prod, nazwa); return false; } catch (e) { return /^build: /m.test(String(e.stderr)); } };
   buduj(produkty, 'ok');
   const s = fs.readFileSync(path.join(P, 'ok/kursy/k/test-platny.js'), 'utf8'), dane = JSON.parse(s.slice('KURSY.dodaj('.length, -3));
   const pl = dane.chapters.flatMap(ch => ch.lessons);
@@ -95,7 +101,7 @@ for (const k of KATALOG.kursy) {
   const img = path.join(P, 'ok/kursy/img/test-platny');
   ok((fs.existsSync(img) ? fs.readdirSync(img) : []).every(f => uzyte.has(f)), 'płatny: na stronie tylko obrazki lekcji z podglądu');
   const K = JSON.parse(fs.readFileSync(path.join(P, 'ok/kursy/index.html'), 'utf8').match(/const KATALOG = (.*);\n/)[1]);
-  ok(K.kursy.find(k => k.slug === 'test-platny').platny === true && K.produkty['test-platny'].cena === 9900, 'płatny: cena i oznaczenie w katalogu');
+  ok(K.produkty['test-platny'].cena === 9900, 'płatny: cena w katalogu');
   ok(!JSON.stringify(K).includes('price_test') && !JSON.stringify(K).includes('sekret'), 'płatny: do katalogu tylko nazwa, cena i waluta');
   ok(K.kursy.find(k => k.slug === 'test-platny').dostep === 'platny', 'płatny: dostep = platny');
   // Ten sam kurs jako darmowy po zalogowaniu: treść dalej tylko u workera, bez ceny
@@ -103,7 +109,7 @@ for (const k of KATALOG.kursy) {
   const KL = JSON.parse(fs.readFileSync(path.join(P, 'login/kursy/index.html'), 'utf8').match(/const KATALOG = (.*);\n/)[1]);
   const kl = KL.kursy.find(k => k.slug === 'test-platny'), sl = fs.readFileSync(path.join(P, 'login/kursy/k/test-platny.js'), 'utf8');
   const dl = JSON.parse(sl.slice('KURSY.dodaj('.length, -3)).chapters.flatMap(ch => ch.lessons);
-  ok(kl.dostep === 'logowanie' && !kl.platny, 'logowanie: dostep = logowanie, bez „platny”');
+  ok(kl.dostep === 'logowanie', 'logowanie: dostep = logowanie');
   ok(dl.filter(l => l.id !== wolna).every(l => l.platna && !l.html && !l.quiz), 'logowanie: lekcje spoza podglądu bez treści');
   ok(pada({ platne: ['test-platny'], logowanie: ['test-platny'] }, 'oba'), 'kurs naraz płatny i za logowaniem zatrzymuje budowę');
   // Bezpieczniki: kurs z prywatnego repo bez opłaty, płatny kurs z publicznego repo, literówka
@@ -111,7 +117,6 @@ for (const k of KATALOG.kursy) {
   ok(pada({ ...produkty, platne: ['test-platny', 'ebm-001'] }, 'publiczny-platny'), 'płatny: płatny kurs z publicznego content/ zatrzymuje budowę');
   ok(pada({ ...produkty, platne: ['test-platny', 'ebm-01'] }, 'literowka'), 'płatny: literówka w nazwie kursu zatrzymuje budowę');
 }
-ok(KATALOG.produkty && Object.keys(KATALOG.produkty).length === 0 && !KATALOG.kursy.some(k => k.platny) || fs.existsSync(path.join(R, 'worker/produkty.json')), 'bez produkty.json wszystko darmowe');
 
 // 3. Logika postępu i tras w przeglądarce bez przeglądarki (minimalny DOM)
 const ls = {};
@@ -131,5 +136,23 @@ ok(p.done.length === 1 && p.quiz['08-01'] === 4, 'postęp: bez duplikatów, najl
 ls['hoebm-kursy:y'] = '{zepsute';
 ok(Array.isArray(api.Postep.wczytaj('y').done), 'postęp: uszkodzony zapis nie psuje strony');
 
+// 4. Wczytywanie kursu: błąd sieci odrzuca wszystkich czekających i nie blokuje następnej próby; adres spoza katalogu to brak kursu
+(async () => {
+  const skrypty = [], slug = KATALOG.kursy[0].slug;
+  document.getElementById = id => skrypty.find(s => s.id === id) || null;
+  document.createElement = () => ({ remove() { skrypty.splice(skrypty.indexOf(this), 1); } });
+  document.head = { appendChild: s => skrypty.push(s) };
+  const wynik = p => Promise.race([p.then(k => k.slug, () => 'błąd'), new Promise(r => setTimeout(r, 50, 'wisi'))]);
+  const pierwsze = [api.KURSY.wez(slug), api.KURSY.wez(slug)].map(wynik);
+  ok(skrypty.length === 1, 'KURSY.wez: jeden skrypt na kurs');
+  skrypty[0].onerror();
+  ok((await Promise.all(pierwsze)).every(x => x === 'błąd'), 'KURSY.wez: błąd sieci odrzuca wszystkich czekających');
+  const druga = wynik(api.KURSY.wez(slug));
+  ok(skrypty.length === 1, 'KURSY.wez: po błędzie kolejna próba wczytuje plik od nowa');
+  api.KURSY.dodaj({ slug, chapters: [] });
+  ok(await druga === slug, 'KURSY.wez: druga próba oddaje kurs');
+  ok(await wynik(api.KURSY.wez('constructor')) === 'błąd', 'KURSY.wez: adres #/constructor to brak kursu');
+})().catch(e => ok(false, 'KURSY.wez: ' + e.message)).then(() => {
 if (bledy) { console.error(`\n${bledy} błędów`); process.exit(1); }
 console.log('✓ wszystkie testy przeszły');
+});

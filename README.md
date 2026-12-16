@@ -1,51 +1,51 @@
 # Kursy House of EBM
 
-Strona kursów House of EBM (EBM, metodologia badań, praca naukowa) przeniesionych z Thinkific. Statyczna strona w konwencji Sports Academy: `node build.js` bez zależności, publikacja przez GitHub Pages, wideo z Bunny Stream.
+Strona houseofebm.com: kursy EBM, metodologii badań i pracy naukowej. Statyczna, budowana przez `node build.js` bez zależności i publikowana przez GitHub Pages. Filmy są w Bunny Stream, a logowanie, płatności, postęp na koncie i certyfikaty obsługuje Cloudflare Worker ([worker/README.md](worker/README.md)).
 
-Pilot: **EBM 001 – Wprowadzenie** (PL). Ma 8 rozdziałów i 29 lekcji: 12 wideo, 16 tekstowych i quiz z 6 pytaniami.
-
-## Jak to działa
+## Gdzie co jest
 
 | Co | Gdzie |
 |---|---|
-| Program, teksty lekcji, quizy | `content/<kurs>/course.json` (generowane z eksportu Thinkific) |
-| Obrazki lekcji | `content/<kurs>/img/` |
-| Wideo | Bunny Stream: id filmów w `content/<kurs>/wideo.json`, biblioteka w `content/site.json` (841137 „Kursy House of EBM”, Frankfurt) |
-| Odtwarzacz | `src/shell.html` (układ, style) + `src/app/*.js` (logika) |
-| Postęp kursanta | localStorage przeglądarki, bez kont |
+| Kursy otwarte (EBM 001 PL i EN, AI 001) | `content/<kurs>/` |
+| Kursy zamknięte (płatne albo po zalogowaniu) | prywatne repo `kursy-tresc`, lokalnie obok tego katalogu albo pod `TRESC=…` |
+| Program, teksty lekcji, quizy | `course.json` kursu |
+| Identyfikatory filmów w Bunny | `wideo.json` kursu; biblioteka w `content/site.json` |
+| Ceny i lista kursów zamkniętych | `worker/produkty.json` |
+| Odtwarzacz i katalog | `src/shell.html` (układ, style) i `src/app/*.js` (logika) |
+| Postęp kursanta | `localStorage` przeglądarki, a po zalogowaniu także Worker |
 
-Adresy (houseofebm.com):
+Na publiczną stronę trafia z kursu zamkniętego tylko program i lekcje podglądu.
 
-| Adres | Co | Źródło |
-|---|---|---|
-| `/` | strona domowa House of EBM | `src/strony/dom.html` |
-| `/kursy/` | kursy po polsku: `#/` katalog, `#/ebm-001` strona kursu, `#/ebm-001/02-03` lekcja | `src/shell.html` + `src/app/` |
-| `/courses/` | kursy po angielsku (na razie zapowiedź) | `src/strony/courses.html` |
-| inne | 404 + przekierowania starych adresów Thinkific (`/courses/<kurs>`, `/courses/take/<kurs>/…`) | `src/strony/404.html` |
+## Adresy
 
-Na telefonie spis treści w lekcji otwiera się jako arkusz od dołu.
+| Adres | Źródło |
+|---|---|
+| `/` | `src/strony/dom.html` |
+| `/kursy/` (`#/` katalog, `#/ebm-001` kurs, `#/ebm-001/02-03` lekcja) | `src/shell.html` i `src/app/` |
+| `/courses/` | `src/strony/courses.html` |
+| `/<nazwa>/`, np. `/regulamin/`, `/terms/`, `/admin/`, `/certyfikat/` | `src/strony/<nazwa>.html` |
+| brak strony i stare adresy z Thinkific | `src/strony/404.html` |
+| `/sports-academy/`, `/surgitome/` | osobne repozytoria, dokłada je `.github/workflows/pages.yml` |
 
 ## Polecenia
 
 ```bash
-python3 -I tools/import_thinkific.py "<OneDrive>/40 House of EBM/Thinkific export 2026-12-13" ebm-001
-node build.js
-node tests/test.js
-python3 -I tools/bunny_upload.py ebm-001 --czekaj   # filmy z OneDrive do Bunny Stream
-node tools/serve.js 8748   # podgląd: / strona domowa, /kursy/ kursy PL
+npm test                     # wszystkie testy: strona, odtwarzacz, Worker
+node build.js                # budowa do dist/
+node tools/serve.js 8748     # podgląd dist/ pod http://localhost:8748/
+
+python3 -I tools/import_thinkific.py "<folder eksportu Thinkific>" ebm-001           # kurs otwarty
+python3 -I tools/import_thinkific.py "<folder eksportu Thinkific>" ebm-101 --tresc   # kurs zamknięty
+python3 -I tools/bunny_upload.py ebm-001 --proba     # plan wgrania filmów; bez --proba wgrywa do Bunny
 ```
 
-- **Import:** czyści HTML z edytora Froala, kopiuje obrazki, przenosi quizy i pomija ankiety oraz link do Zooma. Ręczne poprawki (tytuł, opis, poprawione mapowanie filmów) są w `tools/poprawki.json`.
-- **Build:** lokalnie kopiuje oryginały wideo z OneDrive do `media/pliki/` (w `.gitignore`), żeby podgląd je odtwarzał. Pomija pliki powyżej 200 MB, czyli nagrania live (`MEDIA_MAX_MB=600 node build.js`, żeby je dołączyć). W CI wideo jest wyłącznie z Bunny Stream.
-- **Podgląd:** serwer obsługuje Range, więc filmy można przewijać.
-- **Bunny Stream:** `tools/bunny_upload.py` wgrywa filmy z `media/zrodla-<kurs>.json` (kopia z `media/pliki/`, inaczej oryginał z OneDrive) do biblioteki z `content/site.json` i zapisuje id w `content/<kurs>/wideo.json`. Tytuł w Bunny: „EBM 001 · 01-02 · Intro”, kolekcja na kurs. Klucz API biblioteki czyta z pęku kluczy macOS (`security add-generic-password -s bunny-stream -a kursy -w`) albo ze zmiennej `BUNNY_STREAM_KEY`. Ponowne uruchomienie pomija wgrane filmy. Dozwolone domeny w Bunny: houseofebm.com, www.houseofebm.com, piotrspychalski.pl, localhost; podpisane linki są wyłączone do czasu Stripe.
+- **Import** nadpisuje `course.json`, `img/` i `pliki/` kursu. Każdą ręczną zmianę zapisuj w poprawkach: `tools/poprawki/<kurs>.json` (kurs otwarty) albo `kursy-tresc/poprawki/<kurs>.json` (zamknięty), a poprawione obrazki w `<kurs>/obrazki/` obok tego pliku. Format opisuje początek skryptu.
+- **Budowa** kopiuje lokalnie oryginały filmów z OneDrive do `media/pliki/`, bez plików powyżej 200 MB (limit zmienia `MEDIA_MAX_MB`).
+- **Klucz API Bunny** jest w pęku kluczy macOS, nigdy w repozytorium. Opis na początku `tools/bunny_upload.py`.
 
-## Dalej
+## Publikacja
 
-1. **Bunny Stream:** EBM 001 wgrany (13 filmów). Kolejne kursy: import, potem `tools/bunny_upload.py <kurs>`.
-2. **Domena:** houseofebm.com (DNS w OVH: A/AAAA na GitHub Pages, www jako CNAME).
-3. **Kolejne kursy:** 101, 201, 302 i 001 EN (import tym samym skryptem; brakujące filmy według `mapa-wideo.md` w eksporcie).
-4. **Stripe (później):** Checkout → webhook → Cloudflare Worker (uprawnienia), logowanie linkiem z e-maila, podpisane linki Bunny. Lekcje z podglądem zostają otwarte.
+Zmiany trafiają na main przez PR. Po scaleniu `pages.yml` testuje, buduje i publikuje stronę, a `worker.yml` wdraża Workera, gdy zmienił się katalog `worker/`. Zmiana w `kursy-tresc` uruchamia oba.
 
 ## Licencje
 

@@ -13,7 +13,7 @@
 // Certyfikat: kurs płatny — każdy z dostępem (zakup, pakiet, abonament); kurs publiczny lub „po zalogowaniu” — tylko
 // osoba z płatnym dostępem (kupiony kurs albo aktywny pakiet/abonament). Wydany zostaje ważny po wygaśnięciu pakietu.
 // KV (DOSTEP): p:<email>:<kurs> = {done:{id:kiedy}, quiz:{id:{dobrze,z,kiedy}}, proby:{id:n}, czas:{id:s}, akt:{id,t}, od}
-//              cert:<numer> = {nr, imie, kurs, tytul, wideoMin, kiedy, wazny}; w u:<email>: certyfikaty {kurs: numer}, imie
+//              cert:<numer> = {nr, imie, kurs, tytul, wideoMin, kiedy, wazny, lang}; w u:<email>: certyfikaty {kurs bazowy: numer}, imie
 import { PROGRAM } from './tresc.gen.js';
 
 export const PROG = 0.7;
@@ -22,6 +22,8 @@ export const SESJA_MAX = 4 * 3600; // najwięcej czasu z jednego wejścia do lek
 const ALFABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // bez 0/O, 1/I/L
 const NR = /^HOEBM-[A-Z0-9]{2,8}-\d{2}-[2-9A-HJKMNP-Z]{6}$/;
 const teraz = () => Math.floor(Date.now() / 1000);
+// Slug i id lekcji pochodzą z adresu: „constructor” itp. nie może trafić w Object.prototype
+const wpis = (o, k) => o && Object.hasOwn(o, k) ? o[k] : null;
 
 // Ocena quizu: pytanie zaliczone, gdy zaznaczono dokładnie poprawne odpowiedzi. ocenPytania → [true/false…] albo null (zły format)
 export function ocenPytania(klucz, odp) {
@@ -35,7 +37,6 @@ export function ocenPytania(klucz, odp) {
   }
   return w;
 }
-export function ocenQuiz(klucz, odp) { const w = ocenPytania(klucz, odp); return w && w.filter(Boolean).length; }
 export const zaliczony = q => !!q && q.z > 0 && q.dobrze / q.z >= PROG - 1e-9;
 
 export function stanKursu(prog, p) {
@@ -92,10 +93,9 @@ export function okImie(s) {
 }
 
 // Usunięcie konta (/api/konto/usun w index.js): kasuje postęp we wszystkich kursach. Wydane certyfikaty (cert:<numer>:
-// imię i nazwisko, kurs, data, bez e-maila) zostają ważne, chyba że usunCertyfikaty=true (wtedy znikają też z weryfikacji).
-export async function usunDaneKursanta(env, email, rek, usunCertyfikaty = false) {
+// imię i nazwisko, kurs, data, bez e-maila) zostają ważne.
+export async function usunDaneKursanta(env, email) {
   for (const slug of Object.keys(PROGRAM)) await env.DOSTEP.delete(`p:${email}:${slug}`);
-  if (usunCertyfikaty) for (const nr of Object.values((rek && rek.certyfikaty) || {})) await env.DOSTEP.delete('cert:' + nr);
 }
 
 // Quiz oceniany na serwerze: przeglądarka nie dostaje kluczy (/api/tresc i build.js je usuwają), wysyła zaznaczone odpowiedzi.
@@ -104,7 +104,7 @@ export async function usunDaneKursanta(env, email, rek, usunCertyfikaty = false)
 // Bez logowania (tylko kursy otwarte): sam wynik ogólny, bez wskazania pytań i kluczy, bez zapisu, limit zapytań na IP —
 // ćwiczenie anonimowo nie zdradza, które odpowiedzi są dobre, a wynik do certyfikatu powstaje tylko na koncie.
 async function obsluzQuiz(req, env, slug, id, M, h) {
-  const prog = PROGRAM[slug], klucz = prog && prog.quizy[id];
+  const prog = wpis(PROGRAM, slug), klucz = prog && wpis(prog.quizy, id);
   if (!klucz) throw new h.Blad(404, 'brak_quizu');
   const auth = req.headers.get('Authorization');
   const email = auth || M === 'GET' || !h.maDostep(null, slug) ? await h.zalogowany(env, req) : null;
@@ -143,10 +143,12 @@ export async function obsluzCertyfikaty(req, env, s, M, h) {
   if (mc && M === 'GET' && NR.test(mc[1])) {
     const c = await env.DOSTEP.get('cert:' + mc[1], 'json');
     if (!c) throw new h.Blad(404, 'brak_certyfikatu');
-    return h.json({ nr: c.nr, imie: c.imie, kurs: c.kurs, tytul: c.tytul, wideoMin: c.wideoMin, kiedy: c.kiedy, wazny: c.wazny !== false, lang: c.lang || 'pl' });
+    // Unieważniony: strona pokazuje tylko, że cofnięty, więc danych osoby nie wydajemy (Regulamin § 8 ust. 6)
+    if (c.wazny === false) return h.json({ nr: c.nr, wazny: false, lang: c.lang || 'pl' });
+    return h.json({ nr: c.nr, imie: c.imie, kurs: c.kurs, tytul: c.tytul, wideoMin: c.wideoMin, kiedy: c.kiedy, wazny: true, lang: c.lang || 'pl' });
   }
 
-  const slug = (mp || mc)[1], prog = PROGRAM[slug];
+  const slug = (mp || mc)[1], prog = wpis(PROGRAM, slug);
   if (!prog) throw new h.Blad(404, 'brak_kursu');
   const email = await h.zalogowany(env, req);
   const rek = await h.wczytaj(env, email);

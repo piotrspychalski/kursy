@@ -17,8 +17,7 @@ function quiz(k, l, el) {
     p.classList.remove('brakuje'); // czerwone wyróżnienie (styl .brakuje z shell.html)
     if (!zalogowany()) {
       // Kurs otwarty (EBM 001, AI 001): certyfikat tylko przy płatnym dostępie, więc bez obietnicy certyfikatu za samo konto
-      const otwarty = !(KATALOG.kursy.find(x => x.slug === k.slug) || {}).dostep;
-      p.innerHTML = otwarty
+      p.innerHTML = !dostepKursu(k.slug)
         ? t('Bez logowania wynik pokazuje tylko liczbę poprawnych odpowiedzi i zostaje w tej przeglądarce. <button type="button" class="link">Zaloguj się</button>, żeby zdawać na konto: zobaczysz, które odpowiedzi są błędne, a wynik zapisze się na każdym urządzeniu.',
           'Without signing in, the result only shows the number of correct answers and stays in this browser. <button type="button" class="link">Sign in</button> to take the quiz on your account: you will see which answers are wrong, and the result is saved on every device.')
         : t('Wynik bez logowania nie liczy się do certyfikatu i pokazuje tylko liczbę poprawnych odpowiedzi. <button type="button" class="link">Zaloguj się</button>, żeby zdawać na konto: zobaczysz, które odpowiedzi są błędne, a do zaliczenia masz 3 próby.',
@@ -82,7 +81,7 @@ function quiz(k, l, el) {
     });
     const przed = najlepszy();
     // Dane z kluczami (tylko podgląd lokalny bez Workera): wynik zostaje w przeglądarce, na konto nie idzie
-    Postep.quiz(k.slug, l.id, dobrze, odp);
+    Postep.quiz(k.slug, l.id, dobrze);
     koniec(dobrze, przed);
   };
   // Zaznacza odpowiedzi pytania wg klucza (poprawne[ci] = true/false); zwraca, czy pytanie jest dobrze
@@ -126,13 +125,14 @@ function quiz(k, l, el) {
       const why = (d.why && d.why[qi]) || q.why;
       if (d.poprawne && why) { const w = $('.dlaczego', f); w.innerHTML = why; w.hidden = false; }
     });
-    Postep.quiz(k.slug, l.id, d.dobrze, odp);
-    koniec(d.dobrze, przed, d.zaliczony ? '' : t(` · do zaliczenia: co najmniej ${Math.ceil(d.prog * d.z - 1e-9)} z ${d.z}`, ` · to pass: at least ${Math.ceil(d.prog * d.z - 1e-9)} of ${d.z}`));
-    if (d.zapisano) pokazProby(d);
+    Postep.quiz(k.slug, l.id, d.dobrze);
+    koniec(d.dobrze, przed, d.zaliczony || d.zaliczonyKiedys ? '' : t(` · do zaliczenia: co najmniej ${Math.ceil(d.prog * d.z - 1e-9)} z ${d.z}`, ` · to pass: at least ${Math.ceil(d.prog * d.z - 1e-9)} of ${d.z}`));
+    if (d.zapisano) pokazProby({ ...d, zaliczony: d.zaliczonyKiedys }); // raz zaliczony quiz zostaje zaliczony mimo gorszej próby
     else if (d.zaliczony) $('#wynik', el).textContent += t(' · zaloguj się, żeby zaliczyć quiz na koncie', ' · sign in to pass the quiz on your account');
   };
   const koniec = (dobrze, przed, dopisek = '') => {
     Postep.ukoncz(k.slug, l.id);
+    if (!document.body.contains(el)) return; // odpowiedź serwera przyszła po przejściu do innej lekcji
     odswiezZnaki(k, l);
     const wynik = $('#wynik', el);
     wynik.hidden = false;
@@ -141,7 +141,7 @@ function quiz(k, l, el) {
     s.textContent = t('Spróbuj jeszcze raz', 'Try again');
     s.classList.add('jasny');
     s.removeEventListener('click', sprawdz);
-    s.addEventListener('click', () => { rysuj(); el.scrollIntoView({ block: 'start' }); });
+    s.addEventListener('click', () => { rysuj(); el.scrollIntoView({ block: 'start' }); $('input', el).focus({ preventScroll: true }); });
     wynik.scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
   rysuj();

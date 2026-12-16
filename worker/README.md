@@ -10,7 +10,7 @@ Cloudflare Worker bez zależności. Strona kursów zostaje statyczna (GitHub Pag
 
 Treść kursów zamkniętych (po zalogowaniu i płatnych) jest w **prywatnym** repo `piotrspychalski/kursy-tresc` (`content/<slug>/…`), nie w tym publicznym. Kurs wolno dopisać do `platne` (albo `logowanie`) dopiero, gdy jego treść jest w kursy-tresc, a CI ma sekret `KURSY_TRESC_TOKEN` (inaczej budowa strony się zatrzyma).
 
-Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sandbox, KV `DOSTEP` 45aa480dab344273b7d091324359fed9).
+Produkcja: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe live od 14.12.2026, KV `DOSTEP` 45aa480dab344273b7d091324359fed9).
 
 | Plik | Co |
 |---|---|
@@ -18,7 +18,9 @@ Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sand
 | `produkty.json` | `platne`, `logowanie`, `podglad`, `produkty` (kursy), `pakiety` (`dni` = okres), opcjonalnie `abonamenty`; ceny w groszach |
 | `tools/tresc.cjs` | z `$TRESC/content` (domyślnie `../../kursy-tresc`) robi `src/tresc.gen.js` i listę plików `src/pliki.txt` |
 | `tools/wyslij_pliki.sh` | obrazki i załączniki zamkniętych lekcji → KV (`plik:<slug>/img|pliki/<nazwa>`, jedno `kv bulk put`); tylko nowe i zmienione pliki według skrótów w kluczu `pliki-manifest` (limit 1000 zapisów KV dziennie); `WSZYSTKIE=1` wgrywa wszystko |
-| `tools/sekrety_test.sh` | ustawia `SEKRET` (losowy) i testowy `STRIPE_KEY` z `.dev.vars` |
+| `tools/konsultacje.cjs` | konsultacje kursanta: ile zostało, odnotowanie odbytej |
+| `src/rabaty.js`, `src/najnizsza.js` | kody rabatowe i najniższa cena z 30 dni |
+| `src/admin.js`, `src/recenzje.js` | panel `/admin/`, recenzje kursów |
 | `src/certyfikaty.js` | zapis postępu i certyfikaty (próg quizu 70%, numer `HOEBM-<kurs>-<rr>-<6 znaków>`) |
 | `tests/certyfikaty.js` | testy postępu i certyfikatów |
 | `tests/worker.js` | testy (atrapy Stripe, KV, Google, Resend; przykładowy kurs w `tests/fixture/`) |
@@ -30,23 +32,23 @@ Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sand
 | | |
 |---|---|
 | `GET /api/produkty` | cennik, id klienta Google, wersja Regulaminu, `sprzedaz` (czy kasa otwarta) |
-| `POST /api/zaloguj` `{email, wroc, hash, zgody, regulamin}` | wysyła jednorazowy link `…/kursy/?zaloguj=<token>#/kurs` (20 min, max 5/h na adres, 30/h na IP) |
+| `POST /api/zaloguj` `{email, wroc, hash, zgody, regulamin, jezyk}` | wysyła jednorazowy link `…/kursy/?zaloguj=<token>#/kurs` (20 min, max 5/h na adres, 30/h na IP) |
 | `POST /api/zaloguj/link` `{t}` · `POST /api/zaloguj/google` `{credential, zgody, regulamin}` | sesja (60 dni, z wersją sesji); zapisuje zgody i akceptację Regulaminu |
 | `POST /api/wyloguj` | wylogowanie na wszystkich urządzeniach (podbija wersję sesji `sv:<email>`) |
 | `GET /api/ja` | e-mail i dostęp |
-| `POST /api/kup` `{produkt, wroc, hash, zgoda14, zgodaUsluga, regulamin}` | adres Stripe Checkout (`kurs:<slug>`, `pakiet:<klucz>`, `abonament:<klucz>`, `usluga:<klucz>`); produkt cyfrowy bez `zgoda14`: `brak_zgody_14`; kasa zamknięta: 503 `sprzedaz_wkrotce`; 30/h na IP |
+| `POST /api/kup` `{produkt, wroc, hash, zgoda14, zgodaUsluga, regulamin, kod, jezyk}` | adres Stripe Checkout (`kurs:<slug>`, `pakiet:<klucz>`, `abonament:<klucz>`, `usluga:<klucz>`); produkt cyfrowy bez `zgoda14`: `brak_zgody_14`; kasa zamknięta: 503 `sprzedaz_wkrotce`; 30/h na IP |
 | `POST /api/kupiono` `{s}` | powrót z Checkout (`?kupiono=cs_…`): przyznaje dostęp; sesja tylko dla zalogowanego kupującego (to samo konto w `metadata.konto`), w innym razie link logowania na adres z płatności |
 | `POST /api/konto/portal` | Stripe Customer Portal (faktury, płatności) |
 | `POST /api/konto/zgody` `{newsletter}` | zmiana zgody na newsletter |
 | `POST /api/konto/odstap` `{zakup, potwierdz: true}` | odstąpienie od umowy (konsultacje); e-mail do kupującego i na info@, zwrot ręcznie w Stripe |
-| `POST /api/konto/usun` `{potwierdz: true}` | usuwa konto; aktywny abonament anulowany od razu, sesje unieważnione |
+| `POST /api/konto/usun` `{potwierdz: true}` | usuwa konto; wszystkie trwające abonamenty anulowane od razu, sesje unieważnione |
 | `GET /api/tresc/<slug>` | zamknięte lekcje + podpisane filmy (tylko z dostępem); quizy bez kluczy (`ok`) i wyjaśnień (`why`) |
 | `GET /api/plik/<slug>/img|pliki/<nazwa>?x=&p=` | obrazek lub załącznik (podpisany link) |
 | `GET /api/postep/<kurs>` · `POST /api/postep/<kurs>` `{ukonczone, quizy}` | postęp na koncie (dopisywany, nigdy cofany); quizy ocenia serwer z odpowiedzi |
 | `POST /api/quiz/<kurs>/<lekcja>` `{odp}` | ocena quizu na serwerze: `{dobrze, z, wyniki, zaliczony, najlepszy}`; klucz (`poprawne`) i wyjaśnienia (`why`) dopiero po zaliczeniu (≥ 70%); zalogowany z dostępem: zapis wyniku; kurs publiczny bez logowania: sama ocena |
 | `POST /api/certyfikat/<kurs>` `{imie}` | wystawia certyfikat ukończenia (raz; imię i nazwisko na stałe) i wysyła link e-mailem |
 | `GET /api/certyfikat/<numer>` | publiczna weryfikacja (strona `houseofebm.com/certyfikat/?nr=…`) |
-| `POST /api/stripe/webhook` | `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.*` |
+| `POST /api/stripe/webhook` | `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded` |
 
 ## Oferta (z `produkty.json`, stan 14.12.2026)
 
@@ -59,7 +61,7 @@ Wdrożenie testowe: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe sand
 Ceny ustalają sesje PRICING i NADZÓR; ten plik tylko je opisuje. Wymogi z regulaminu, które spełnia kod: e-mail przy każdym pobraniu opłaty (`invoice.paid`) i przy nieudanej płatności (`invoice.payment_failed`); przy statusie `past_due` dostęp do 14 dni po terminie; usunięcie konta anuluje abonament od razu; po końcu abonamentu zostają kursy kupione osobno. Stripe nie wystawia faktur (sprzedawca zwolniony z VAT); e-mail mówi o fakturze na żądanie.
 
 W Stripe (Dashboard, raz, przy starcie):
-- **Webhook** na `https://<worker>/api/stripe/webhook`: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed` → sekret `STRIPE_WHSEC`.
+- **Webhook** na `https://<worker>/api/stripe/webhook`: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded` → sekret `STRIPE_WHSEC`.
 - **Billing → Revenue recovery → Retries**: ponawianie przez 14 dni, potem „Cancel the subscription”.
 - **Customer Portal**: włączone anulowanie (na koniec okresu), zmiana metody płatności, historia faktur.
 - **Zmiana ceny abonamentu**: tylko z 30-dniowym uprzedzeniem e-mailem (regulamin); nowa cena w `produkty.json` dotyczy nowych zakupów, istniejące abonamenty zmienia się w Stripe.
@@ -71,17 +73,17 @@ cp .dev.vars.wzor .dev.vars      # STRIPE_KEY=sk_test_…, SEKRET=dowolny długi
 npm run dev                      # Worker na http://localhost:8787; w trybie DEV localhost jest dozwolonym adresem i kasa testowa działa
                                  # (strona szuka Workera pod "api" z content/site.json; do testów lokalnych zbuduj ją bez "api")
 node ../tools/serve.js 8751      # strona: http://localhost:8751/kursy/
-node tests/worker.js
+npm test                         # worker, certyfikaty, recenzje
 ```
 
 Karta testowa: `4242 4242 4242 4242`, dowolna przyszła data i CVC.
 
 ## Pierwsze wdrożenie (raz)
 
-Kroki 1–3 są zrobione dla wersji testowej.
+Wszystkie kroki są zrobione (produkcja działa); lista zostaje na wypadek stawiania Workera od nowa.
 
 1. `npx wrangler@4 login`, a potem `npx wrangler@4 kv namespace create DOSTEP`. Zwrócone id wpisz do `wrangler.toml`.
-2. Sekrety (wersja testowa: `sh tools/sekrety_test.sh`): `npx wrangler@4 secret put SEKRET` (losowy, np. `openssl rand -hex 32`), `STRIPE_KEY` (najpierw `sk_test_…`, potem `sk_live_…` albo klucz ograniczony), `STRIPE_WHSEC`, `RESEND_KEY`, `BUNNY_TOKEN_KEY`.
+2. Sekrety: `npx wrangler@4 secret put SEKRET` (losowy, np. `openssl rand -hex 32`), `STRIPE_KEY` (najpierw `sk_test_…`, potem `sk_live_…` albo klucz ograniczony), `STRIPE_WHSEC`, `RESEND_KEY`, `BUNNY_TOKEN_KEY`.
 3. `npm run deploy` i `sh tools/wyslij_pliki.sh`. Adres `https://kursy-dostep.<konto>.workers.dev` wpisz jako `"api"` w `content/site.json`.
 4. Stripe → Developers → Webhooks: endpoint `https://…workers.dev/api/stripe/webhook` ze zdarzeniami jak wyżej. Jego `whsec_…` zapisz jako `STRIPE_WHSEC`. W Stripe zapisz też ustawienia Customer Portal (Settings → Billing → Customer portal).
 5. Resend: domena `houseofebm.com` (rekordy DKIM/SPF w OVH) i klucz API jako `RESEND_KEY`.
@@ -103,7 +105,7 @@ npx wrangler@4 kv key delete --binding DOSTEP --remote "cert:HOEBM-302-26-XXXXXX
 
 - Adresy powrotu i CORS tylko z `SITE` (houseofebm.com, www); localhost wyłącznie w trybie DEV. `DEV` jest tylko w `.dev.vars`; na produkcji `npx wrangler secret list` nie może go pokazać.
 - Sesja po zakupie tylko dla zalogowanego kupującego (`metadata.konto`); e-mail wpisany w Stripe niczego nie dowodzi.
-- Link logowania jednorazowy (`ul:<podpis>`), z losowym składnikiem. Wersja sesji `sv:<email>`: wylogowanie wszędzie i usunięcie konta unieważniają wydane sesje.
+- Link logowania jednorazowy (`ul:<podpis>`), z losowym składnikiem. Wersja sesji `sv:<email>`: wylogowanie wszędzie i usunięcie konta unieważniają wydane sesje; klucz wygasa po 61 dniach.
 - Limit zapytań na IP (`ip:<trasa>:<skrót>`, 1 h): `/api/zaloguj`, `/api/zaloguj/google`, `/api/kup` po 30. W KV tylko skrót adresu.
 - Logi bez adresów e-mail.
 - Nagłówki każdej odpowiedzi: HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`.

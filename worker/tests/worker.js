@@ -539,12 +539,12 @@ test('usunięcie konta: wymaga potwierdzenia, anuluje abonament w Stripe, kasuje
   const rek = await env.DOSTEP.get('u:us@example.com', 'json');
   await env.DOSTEP.put('u:us@example.com', JSON.stringify({ ...rek, abonament: { id: 'sub_u', status: 'active', do: teraz() + 9e5, produkt: 'abonament:sciezka' } }));
   await env.DOSTEP.put('sub:sub_u', 'us@example.com');
-  stripeOdp['subscriptions/sub_u'] = { id: 'sub_u', status: 'canceled' };
+  stripeOdp['subscriptions/sub_u'] = { id: 'sub_u', status: 'active' };
   assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', {}, bearer(s.sesja))).status, 400);
   assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true })).status, 401);
   zadania = [];
   assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(s.sesja))).status, 200);
-  const z = zadania.find(x => x.u.endsWith('subscriptions/sub_u'));
+  const z = zadania.find(x => x.u.endsWith('subscriptions/sub_u') && x.o.method === 'DELETE');
   assert.equal(z && z.o.method, 'DELETE', 'abonament anulowany od razu');
   assert.equal(await env.DOSTEP.get('u:us@example.com'), null);
   assert.equal(await env.DOSTEP.get('sub:sub_u'), null);
@@ -850,6 +850,73 @@ test('limit zapytań na IP: logowanie, Google i kasa (skrót adresu w KV, okno 1
   assert.equal((await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true }, ip)).status, 429);
 });
 
+test('wersja sesji: po usunięciu konta adres zostaje najwyżej 61 dni; wygaśnięcie nie wylogowuje nowego konta ani nie ożywia starych sesji', async () => {
+  const env = srodowisko(), e = 'sv@example.com', put = env.DOSTEP.put, ttl = {}, ja = async s => (await zapytanie(env, 'GET', '/api/ja', null, bearer(s.sesja))).status;
+  env.DOSTEP.put = async (k, v, op) => { ttl[k] = op && op.expirationTtl; return put(k, v, op); };
+  const stara = await zaloguj(env, e);
+  assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(stara.sesja))).status, 200);
+  assert.equal(ttl['sv:' + e], 61 * 86400); assert.equal(await ja(stara), 401);
+  assert.deepEqual([...env.DOSTEP.m.keys()].filter(k => k.includes(e) && !ttl[k]), [], 'bez terminu nie zostaje żaden klucz z adresem');
+  const zegar = Date.now, dni = d => { Date.now = () => zegar() + d * 864e5; };
+  try {
+    dni(30); const nowa = await zaloguj(env, e); assert.equal(await ja(nowa), 200);
+    dni(62); env.DOSTEP.m.delete('sv:' + e); // klucz wygasł
+    assert.equal(await ja(nowa), 200); assert.equal(await ja(stara), 401);
+    assert.equal((await zapytanie(env, 'POST', '/api/wyloguj', {}, bearer(nowa.sesja))).status, 200);
+    assert.equal(await ja(nowa), 401, 'wylogowanie wszędzie działa też po wygaśnięciu klucza');
+    assert.equal(await ja(await zaloguj(env, e)), 200);
+  } finally { Date.now = zegar; }
+});
+
+test('konto: nazwa abonamentu i zakupu do odstąpienia także po angielsku, gdy cennik ją ma', async () => {
+  const env = srodowisko(), e = 'nazwy@example.com', s = await zaloguj(env, e), ja = async () => (await zJson(await zapytanie(env, 'GET', '/api/ja', null, bearer(s.sesja)))).d;
+  stripeOdp['subscriptions/sub_n'] = { id: 'sub_n', status: 'active', current_period_end: teraz() + 9e5 };
+  for (const [id, produktId, subscription] of [['cs_live_n1', 'abonament:miesiac', 'sub_n'], ['cs_live_n2', 'usluga:konsultacja', null]])
+    await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id, subscription, metadata: { produkt: produktId }, customer_details: { email: e } }) } });
+  const d = await ja();
+  assert.equal(d.abonament.nazwa, PRODUKTY.abonamenty.miesiac.nazwa); assert.equal(d.abonament.nazwa_en, PRODUKTY.abonamenty.miesiac.nazwa_en);
+  assert.equal(d.odstapienie[0].nazwa, PRODUKTY.uslugi.konsultacja.nazwa); assert.equal(d.odstapienie[0].nazwa_en, PRODUKTY.uslugi.konsultacja.nazwa_en);
+});
+
+test('kody rabatowe: bez zaokrąglania liczb, 1 miesiąc = pierwsza opłata, edycja zachowuje oznaczenie i całą historię', async () => {
+  const env = srodowisko({ ADMINI: 'szef@example.com' }), szef = await zaloguj(env, 'szef@example.com');
+  stripeOdp['coupons'] = { id: 'kup_z' }; stripeOdp['coupons/kup_z'] = { id: 'kup_z', deleted: true };
+  const adm = (s, b) => zapytanie(env, 'POST', '/api/admin/rabaty' + s, b, bearer(szef.sesja)).then(zJson);
+  for (const [b, blad] of [[{ wartosc: 99.6 }, 'zla_wartosc'], [{ wartosc: 12.5 }, 'zla_wartosc'], [{ wartosc: 10, limit: 2.5 }, 'zly_limit'], [{ wartosc: 10, czas: 'repeating', miesiace: 1.5 }, 'zle_miesiace']])
+    assert.equal((await adm('', { kod: 'ULAMEK', typ: 'procent', ...b })).d.blad, blad);
+  assert.equal((await adm('', { kod: 'KWOTA', typ: 'kwota', wartosc: 12.5, produkty: ['kurs:test-platny'] })).d.kod.opis, '−12,50 zł');
+  const m = (await adm('', { kod: 'MIESIAC1', typ: 'procent', wartosc: 10, czas: 'repeating', miesiace: 1, publiczny: false })).d.kod;
+  assert.equal(m.czas, 'once'); assert.equal(m.miesiace, null);
+  for (let i = 1; i <= 22; i++) assert.equal((await adm('/edytuj', { kod: 'MIESIAC1', typ: 'procent', wartosc: 10 + i })).status, 200);
+  const r = await env.DOSTEP.get('r:MIESIAC1', 'json');
+  assert.equal(r.publiczny, false); assert.equal(r.historia.length, 22); assert.equal(r.historia[0].przed.wartosc, 10);
+});
+
+test('panel /admin/: kupiony kurs z wersją EN to jeden produkt (wiersz tylko przy kursie bazowym)', async () => {
+  const env = srodowisko({ ADMINI: 'szef@example.com' }), szef = await zaloguj(env, 'szef@example.com'), W2 = KURS + '-en';
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_live_en1', metadata: { produkt: 'kurs:' + KURS }, customer_details: { email: 'wersja@example.com' } }) } });
+  const { d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(szef.sesja)));
+  const u = d.uczestnicy.find(x => x.email === 'wersja@example.com');
+  assert.ok(u.dostep[KURS]); assert.ok(!(W2 in u.dostep));
+  assert.equal(d.kursy.find(k => k.slug === KURS).platny, true); assert.equal(d.kursy.find(k => k.slug === W2).platny, false);
+  assert.ok(maDostep(await env.DOSTEP.get('u:wersja@example.com', 'json'), W2), 'dostęp do wersji EN działa');
+});
+
+test('limit zapytań: odrzucony zapis licznika w KV nie przerywa sprawdzenia kodu, logowania ani kasy', async () => {
+  const env = srodowisko(), ip = { 'CF-Connecting-IP': '203.0.113.9' }, put = env.DOSTEP.put, err = console.error;
+  await put('r:TEST20', JSON.stringify({ kod: 'TEST20', typ: 'procent', wartosc: 20, produkty: [], uzyte: 0, aktywny: true, czas: 'once', kupon: 'k' }));
+  let odrzucone = 0; console.error = () => {};
+  env.DOSTEP.put = async (k, ...r) => { if (/^(ip|lim):/.test(k)) { odrzucone++; throw new Error('KV PUT failed: 429 Too Many Requests'); } return put(k, ...r); };
+  stripeOdp['checkout/sessions'] = { id: 'cs_x', url: 'https://checkout.stripe.com/c/pay/cs_x' };
+  const cel = { wroc: SITE + '/kursy/' };
+  try {
+    assert.equal((await zapytanie(env, 'POST', '/api/rabat', { kod: 'TEST20', produkt: 'kurs:test-platny' }, ip)).status, 200);
+    assert.equal((await zapytanie(env, 'POST', '/api/zaloguj', { ...cel, email: 'kv@example.com' }, ip)).status, 200);
+    assert.equal((await zapytanie(env, 'POST', '/api/kup', { ...cel, produkt: 'kurs:test-platny', zgoda14: true }, ip)).status, 200);
+  } finally { console.error = err; }
+  assert.equal(odrzucone, 4);
+});
+
 test('nagłówki bezpieczeństwa w każdej odpowiedzi (także błędach i OPTIONS)', async () => {
   const env = srodowisko();
   for (const r of [await zapytanie(env, 'GET', '/api/produkty'), await zapytanie(env, 'GET', '/api/ja'), await worker.fetch(new Request('https://kursy-dostep.test/api/kup', { method: 'OPTIONS', headers: { Origin: SITE } }), env)]) {
@@ -961,6 +1028,71 @@ test('zwrot: pełny zwrot zdejmuje kurs i konsultacje z tego zakupu, częściowy
   const { keys } = await env.DOSTEP.list({ prefix: 'u:z@example.com' });
   assert.equal(keys[0].metadata.z, 0, 'skrót dla panelu: zwrócone zakupy nie liczą się do sprzedaży');
   assert.equal(keys[0].metadata.s, 0);
+});
+
+test('zwrot: kurs kupiony też w Ścieżce zostaje; pakiet czasowy traci tylko swój okres; zakup na inny adres niż konto', async () => {
+  const env = srodowisko(), D = 86400, rek = async e => env.DOSTEP.get('u:' + e, 'json');
+  const kup = (id, produktId, email, konto) => webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id, metadata: { produkt: produktId, ...(konto ? { konto } : {}) }, customer_details: { email } }) } });
+  const zwroc = async (id, email, konto) => {
+    stripeOdp['checkout/sessions'] = { data: [{ id, metadata: konto ? { konto } : {}, customer_details: { email } }] };
+    await webhook(env, { type: 'charge.refunded', data: { object: { id: 'ch_' + id, invoice: null, payment_intent: 'pi_' + id, amount: 100, amount_refunded: 100, refunded: true } } });
+  };
+  await kup('cs_live_k', 'kurs:test-platny', 'a@example.com'); await kup('cs_live_s', 'pakiet:sciezka', 'a@example.com');
+  await zwroc('cs_live_k', 'a@example.com');
+  assert.equal((await rek('a@example.com')).kursy[KURS].zrodlo, 'cs_live_s', 'kurs zostaje ze Ścieżki');
+  await zwroc('cs_live_s', 'a@example.com');
+  assert.equal((await rek('a@example.com')).kursy[KURS], undefined, 'oba zwrócone: bez dostępu');
+  // Dwa pakiety po 365 dni: zwrot w dowolnej kolejności odejmuje po jednym okresie
+  for (const [e, kolejnosc] of [['b@example.com', ['r1', 'r2']], ['c@example.com', ['r2', 'r1']]]) {
+    await kup('cs_live_r1', 'pakiet:rok', e); await kup('cs_live_r2', 'pakiet:rok', e);
+    await zwroc('cs_live_' + kolejnosc[0], e);
+    assert.ok(Math.abs((await rek(e)).wszystkie.do - (teraz() + 365 * D)) < 10, `${e}: zostaje jeden rok`);
+    await zwroc('cs_live_' + kolejnosc[1], e);
+    assert.equal((await rek(e)).wszystkie, null, `${e}: po obu zwrotach bez dostępu`);
+  }
+  await kup('cs_live_i', 'kurs:test-platny', 'stripe@example.com', 'konto@example.com');
+  await zwroc('cs_live_i', 'stripe@example.com', 'konto@example.com');
+  assert.equal((await rek('stripe@example.com')).kursy[KURS], undefined, 'zwrot znajduje zakup pod adresem z płatności');
+});
+
+test('dwa abonamenty: koniec starego nie odbiera nowego; usunięcie konta anuluje oba', async () => {
+  const env = srodowisko(), e = 'dwa@example.com', s = await zaloguj(env, e);
+  const sub = (id, status) => ({ id, object: 'subscription', status, current_period_end: teraz() + 9e5, metadata: { produkt: 'abonament:miesiac' } });
+  for (const n of ['s1', 's2']) {
+    stripeOdp['subscriptions/sub_' + n] = sub('sub_' + n, 'active');
+    await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_live_' + n, subscription: 'sub_' + n, metadata: { produkt: 'abonament:miesiac' }, customer_details: { email: e } }) } });
+  }
+  await webhook(env, { type: 'customer.subscription.deleted', data: { object: sub('sub_s1', 'canceled') } });
+  const rek = await env.DOSTEP.get('u:' + e, 'json');
+  assert.equal(rek.abonament.id, 'sub_s2'); assert.ok(maDostep(rek, KURS), 'dostęp z nowego abonamentu zostaje');
+  zadania = [];
+  assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(s.sesja))).status, 200);
+  assert.deepEqual(zadania.filter(z => z.o.method === 'DELETE').map(z => z.u.split('/').pop()).sort(), ['sub_s1', 'sub_s2']);
+  assert.equal(await env.DOSTEP.get('sub:sub_s1'), null);
+  // Już zakończonego drugi raz nie anulujemy (Stripe zwróciłby błąd i konto by zostało)
+  const env2 = srodowisko(), s2 = await zaloguj(env2, e);
+  await env2.DOSTEP.put('u:' + e, JSON.stringify({ ...rek, abonament: rek.abonament })); stripeOdp['subscriptions/sub_s1'] = sub('sub_s1', 'canceled');
+  zadania = [];
+  assert.equal((await zapytanie(env2, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(s2.sesja))).status, 200);
+  assert.deepEqual(zadania.filter(z => z.o.method === 'DELETE').map(z => z.u.split('/').pop()), ['sub_s2']);
+});
+
+test('po angielsku: e-mail z linkiem logowania (także po zakupie) i Portal Stripe; puste ciało żądania to 400, nie 500', async () => {
+  const env = srodowisko({ RESEND_KEY: 're_x' }), cel = { email: 'en@example.com', wroc: SITE + '/kursy/' };
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/zaloguj', { ...cel, jezyk: 'en' }); await zapytanie(env, 'POST', '/api/zaloguj', cel);
+  stripeOdp['checkout/sessions/cs_live_en'] = sesjaCheckout({ id: 'cs_live_en', success_url: SITE + '/kursy/?kupiono=x', metadata: { produkt: 'kurs:test-platny', jezyk: 'en' }, customer_details: { email: 'en@example.com' } });
+  await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_live_en' });
+  const linki = maileDo().filter(m => /zaloguj=/.test(m.text));
+  assert.deepEqual(linki.map(m => m.subject), ['Sign in to House of EBM courses', 'Logowanie do kursów House of EBM', 'Sign in to House of EBM courses']);
+  assert.ok(!/[ąćęłńóśźż]/i.test(linki[0].text + linki[0].html) && /zaloguj się/i.test(linki[1].html));
+  const sesja = await podpisz(env, { t: 'sesja', e: 'en@example.com', x: teraz() + 999, v: 0 });
+  stripeOdp['billing_portal/sessions'] = { url: 'https://billing.stripe.com/x' };
+  for (const [c, jez] of [[{ jezyk: 'en' }, 'en'], [{}, 'pl']]) {
+    zadania = []; await zapytanie(env, 'POST', '/api/konto/portal', { wroc: SITE + '/kursy/', ...c }, bearer(sesja));
+    assert.equal(new URLSearchParams(zadania[0].o.body).get('locale'), jez);
+  }
+  for (const c of ['null', '"x"', '{']) assert.equal((await zapytanie(env, 'POST', '/api/zaloguj', c)).status, 400, c);
 });
 
 test('najniższa cena z 30 dni: okres, historia cen regularnych i kodów ogłoszonych, start sprzedaży, kod indywidualny', async () => {
@@ -1188,39 +1320,60 @@ test('kody rabatowe: edycja w panelu — zakres produktów bez nowego kuponu, in
 test('kody rabatowe: −100% na kurs albo pakiet daje dostęp bez kasy Stripe (zalogowany, raz na konto i produkt, limit); abonament przez kasę', async () => {
   const env = srodowisko({ ADMINI: 'szef@example.com', RESEND_KEY: 're_test' });
   const szef = await zaloguj(env, 'szef@example.com'), anna = await zaloguj(env, 'anna@example.com'), jan = await zaloguj(env, 'jan@example.com');
-  stripeOdp['coupons'] = { id: 'kup_stn' };
+  stripeOdp['coupons'] = { id: 'kup_darmo' };
   stripeOdp['checkout/sessions'] = { id: 'cs_x', url: 'https://checkout.stripe.com/c/pay/cs_x' };
-  await zapytanie(env, 'POST', '/api/admin/rabaty', { kod: 'STN_UM_ZARZAD', typ: 'procent', wartosc: 100, limit: 2 }, bearer(szef.sesja));
-  await zapytanie(env, 'POST', '/api/admin/rabaty', { kod: 'STN_UM', typ: 'procent', wartosc: 100, produkty: ['abonament:miesiac'] }, bearer(szef.sesja));
+  await zapytanie(env, 'POST', '/api/admin/rabaty', { kod: 'TEST_DARMO', typ: 'procent', wartosc: 100, limit: 2 }, bearer(szef.sesja));
+  await zapytanie(env, 'POST', '/api/admin/rabaty', { kod: 'TEST_ABO', typ: 'procent', wartosc: 100, produkty: ['abonament:miesiac'] }, bearer(szef.sesja));
   // Podgląd: 0 zł; kodów nie stosujemy do konsultacji
-  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'STN_UM_ZARZAD', produkt: 'kurs:test-platny' }))).d.cena, 0);
-  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'STN_UM_ZARZAD', produkt: 'usluga:konsultacja' }))).d.blad, 'kod_nie_dotyczy');
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'TEST_DARMO', produkt: 'kurs:test-platny' }))).d.cena, 0);
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod: 'TEST_DARMO', produkt: 'usluga:konsultacja' }))).d.blad, 'kod_nie_dotyczy');
   // Bez logowania — nie
-  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'STN_UM_ZARZAD' }))).d.blad, 'kod_wymaga_logowania');
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'TEST_DARMO' }))).d.blad, 'kod_wymaga_logowania');
   // Zalogowana: dostęp od razu, bez Checkout; zakup 0 zł z kodem; e-mail bez „zapłacono” i bez zdania o fakturze
   zadania = [];
-  let k = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'stn_um_zarzad' }, bearer(anna.sesja)));
+  let k = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'test_darmo' }, bearer(anna.sesja)));
   assert.equal(k.status, 200, JSON.stringify(k.d)); assert.equal(k.d.przyznano, true); assert.ok(k.d.kursy.includes(KURS));
   assert.equal(zadania.filter(x => x.u.includes('checkout/sessions')).length, 0, 'bez kasy Stripe');
   const u = await env.DOSTEP.get('u:anna@example.com', 'json'), z = Object.values(u.zakupy)[0];
-  assert.equal(z.kwota, 0); assert.equal(z.rabat, 'STN_UM_ZARZAD'); assert.ok(z.zgoda14);
+  assert.equal(z.kwota, 0); assert.equal(z.rabat, 'TEST_DARMO'); assert.ok(z.zgoda14);
   const mail = JSON.parse(zadania.find(x => x.u === 'https://api.resend.com/emails').o.body).text;
-  assert.match(mail, new RegExp('0,00 zł \\(cena regularna ' + (PRODUKTY.produkty[KURS].cena / 100).toFixed(2).replace('.', ',') + ' zł, kod rabatowy STN_UM_ZARZAD, bez płatności\\)')); assert.doesNotMatch(mail, /zapłacono|Fakturę/);
+  assert.match(mail, new RegExp('0,00 zł \\(cena regularna ' + (PRODUKTY.produkty[KURS].cena / 100).toFixed(2).replace('.', ',') + ' zł, kod rabatowy TEST_DARMO, bez płatności\\)')); assert.doesNotMatch(mail, /zapłacono|Fakturę/);
   assert.equal((await zJson(await zapytanie(env, 'GET', '/api/tresc/test-platny', null, bearer(anna.sesja)))).status, 200);
   // Drugi raz ten sam produkt na tym samym koncie — nie; inny produkt — tak (pakiet)
-  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'STN_UM_ZARZAD' }, bearer(anna.sesja)))).d.blad, 'kod_uzyty');
-  k = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'pakiet:wszystkie', wroc: SITE + '/kursy/', zgoda14: true, kod: 'STN_UM_ZARZAD' }, bearer(anna.sesja)));
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'TEST_DARMO' }, bearer(anna.sesja)))).d.blad, 'kod_uzyty');
+  k = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'pakiet:wszystkie', wroc: SITE + '/kursy/', zgoda14: true, kod: 'TEST_DARMO' }, bearer(anna.sesja)));
   assert.equal(k.d.przyznano, true);
-  assert.equal((await env.DOSTEP.get('r:STN_UM_ZARZAD', 'json')).uzyte, 2);
+  assert.equal((await env.DOSTEP.get('r:TEST_DARMO', 'json')).uzyte, 2);
   // Limit 2 wyczerpany — kolejna osoba już nie
-  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'STN_UM_ZARZAD' }, bearer(jan.sesja)))).d.blad, 'kod_wyczerpany');
+  assert.equal((await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, kod: 'TEST_DARMO' }, bearer(jan.sesja)))).d.blad, 'kod_wyczerpany');
   // Bez pola 14 dni i Regulaminu też nie (te same wymogi co przy zakupie)
-  assert.equal((await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', kod: 'STN_UM' }, bearer(jan.sesja))).status, 400);
+  assert.equal((await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', kod: 'TEST_ABO' }, bearer(jan.sesja))).status, 400);
   // Abonament −100% (pierwsza opłata): zwykła kasa Stripe z kuponem
   zadania = [];
-  k = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'abonament:miesiac', wroc: SITE + '/kursy/', zgoda14: true, kod: 'STN_UM' }, bearer(jan.sesja)));
+  k = await zJson(await zapytanie(env, 'POST', '/api/kup', { produkt: 'abonament:miesiac', wroc: SITE + '/kursy/', zgoda14: true, kod: 'TEST_ABO' }, bearer(jan.sesja)));
   assert.equal(k.d.url, 'https://checkout.stripe.com/c/pay/cs_x');
-  assert.equal(new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body).get('discounts[0][coupon]'), 'kup_stn');
+  assert.equal(new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body).get('discounts[0][coupon]'), 'kup_darmo');
+});
+
+test('recenzja RABATY: zwrot wcześniejszego Pakietu nie skraca późniejszego; usuwanie konta da się ponowić i nie blokuje go stary zakup testowy', async () => {
+  const E1 = 'rec@example.com', U = env => env.DOSTEP.get('u:' + E1, 'json');
+  const kupno = (env, id, produkt, subscription = null) => webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id, customer: null, customer_details: { email: E1 }, metadata: { produkt }, subscription }) } });
+  let env = srodowisko();
+  await kupno(env, 'cs_live_p1', 'pakiet:rok');
+  const r = await U(env); for (const x of [r.zakupy.cs_live_p1, r.wszystkie]) x.do -= 300 * 86400; r.zakupy.cs_live_p1.kiedy -= 300 * 86400; await env.DOSTEP.put('u:' + E1, JSON.stringify(r));
+  await kupno(env, 'cs_live_p2', 'pakiet:rok');
+  stripeOdp['checkout/sessions'] = { data: [{ id: 'cs_live_p1', customer_details: { email: E1 } }] };
+  await webhook(env, { type: 'charge.refunded', data: { object: { id: 'ch_p1', payment_intent: 'pi_p1', invoice: null, amount: 1, amount_refunded: 1, refunded: true } } });
+  assert.equal(Math.round(((await U(env)).wszystkie.do - teraz()) / 86400), 365, 'pełny rok od drugiego zakupu');
+  // sub_t: zakup testowy, klucz live go nie zna (404); sub_a pada za pierwszym razem; DELETE anulowanej subskrypcji to w Stripe błąd
+  env = srodowisko(); const s = await zaloguj(env, E1), stan = { sub_a: 'active', sub_b: 'active' }; let awaria = false;
+  for (const id of ['sub_a', 'sub_b']) stripeOdp['subscriptions/' + id] = o => { if (awaria && id === 'sub_a') throw new Error('sieć'); if (o.method === 'DELETE') { if (stan[id] === 'canceled') return null; stan[id] = 'canceled'; } return { id, status: stan[id], current_period_end: teraz() + 9e5 }; };
+  stripeOdp['subscriptions/sub_t'] = { id: 'sub_t', status: 'active', current_period_end: teraz() + 9e5 };
+  await kupno(env, 'cs_test_t', 'abonament:miesiac', 'sub_t'); await kupno(env, 'cs_live_a', 'abonament:miesiac', 'sub_a'); await kupno(env, 'cs_live_b', 'abonament:miesiac', 'sub_b');
+  stripeOdp['subscriptions/sub_t'] = null; awaria = true;
+  const usun = () => zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(s.sesja)).then(x => x.status);
+  const err = console.error; console.error = () => {}; assert.ok(await usun() >= 500); console.error = err; assert.ok(await U(env), 'dane zostają, dopóki abonamenty nie są anulowane');
+  awaria = false; assert.equal(await usun(), 200); assert.deepEqual(stan, { sub_a: 'canceled', sub_b: 'canceled' }); assert.equal(await U(env), null);
 });
 
 for (const [nazwa, f] of testy) {

@@ -27,7 +27,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
 <style>
 :root {
-  --paper: #F2F0F1; --sheet: #FAF9F9; --ink: #1B5996; --ink-2: #38305F; --muted: #6E6787; --hair: #D9C0CF; --marker: #D9C0CF; --blood: #C2185B;
+  --paper: #F2F0F1; --sheet: #FAF9F9; --ink: #1B5996; --ink-2: #38305F; --muted: #6E6787; --hair: #D9C0CF; --blood: #C2185B;
   --display: "Montserrat", "Helvetica Neue", Arial, sans-serif;
   --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
@@ -77,7 +77,8 @@ ul.cele li { margin: 4px 0; }
 .katalog a:hover h3 { text-decoration: underline; }
 .katalog h3 { grid-area: t; font: 700 20px/1.25 var(--display); color: var(--ink); margin: 0; }
 .katalog p { grid-area: o; margin: 0; }
-.katalog .dostep { grid-area: c; font: 600 15px var(--mono); white-space: nowrap; text-align: right; }
+.katalog .dostep { grid-area: c; font: 600 15px var(--mono); color: var(--ink); white-space: nowrap; text-align: right; }
+.katalog .dostep.zamkniety { color: var(--ink-2); }
 .katalog .meta { grid-area: m; margin: 2px 0 0; color: var(--muted); }
 .zapowiedzi { color: var(--muted); padding-left: 20px; }
 
@@ -95,8 +96,6 @@ ul.cele li { margin: 4px 0; }
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M3 5.6V3.7a2 2 0 0 1 4 0v1.9' fill='none' stroke='black' stroke-width='1.5'/%3E%3Crect x='1' y='5.4' width='8' height='6.6' rx='1'/%3E%3C/svg%3E") center / contain no-repeat;
           mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M3 5.6V3.7a2 2 0 0 1 4 0v1.9' fill='none' stroke='black' stroke-width='1.5'/%3E%3Crect x='1' y='5.4' width='8' height='6.6' rx='1'/%3E%3C/svg%3E") center / contain no-repeat; }
 a.zamk .t { color: var(--muted); }
-.katalog .dostep { font-weight: 600; color: var(--ink); }
-.katalog .dostep.zamkniety { color: var(--ink-2); }
 .znak { width: 14px; height: 14px; margin-top: 5px; border: 1.5px solid var(--hair); border-radius: 50%; display: inline-block; position: relative; }
 .znak.ok { border-color: var(--ink); background: var(--ink); }
 .znak.ok::after { content: ""; position: absolute; left: 3.5px; top: 1px; width: 3px; height: 7px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
@@ -257,12 +256,12 @@ h1[tabindex="-1"]:focus { outline: none; }
   .wideo { margin: 0 auto 14px; width: min(100%, calc((100vh - var(--top) - 104px) * 16 / 9)); width: min(100%, calc((100dvh - var(--top) - 104px) * 16 / 9)); }
 }
 
-/* Druk lekcji tekstowej: sama treść, adresy linków w nawiasach */
 /* Nagłówek w jednym rzędzie ze wspólnym paskiem (pasek.js, data-naglowek) */
 [data-pasek] .top { gap: 12px; }
 [data-pasek] .top .dzial { border: 0; margin: 0 auto 0 0; padding: 0; }
 [data-pasek] .top .kurs { text-align: left; }
 
+/* Druk lekcji tekstowej: sama treść, adresy linków w nawiasach */
 @media print {
   .top, .spis, .zaslona, .dol, .koniec, .dalej, .wideo, .wznow, #sprawdz, footer.stopka { display: none !important; }
   body { background: #fff; }
@@ -297,7 +296,6 @@ dialog.autor .dol-okna { margin-top: 14px; }
 @media (max-width: 560px) { dialog.autor { padding: 18px 18px 14px; font-size: 14.5px; } }
 /* Znacznik ukończenia pod lekcją: pojawia się sam po zaliczeniu, z linkiem „cofnij” */
 .ukonczona { display: inline-flex; align-items: center; gap: 10px; margin: 0; min-height: 44px; font: 600 15px var(--sans); color: var(--ink); }
-.ukonczona[hidden] { display: none; }
 .ukonczona .znak { width: 18px; height: 18px; margin: 0; position: relative; }
 .ukonczona .znak::after { content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .ukonczona .link { font: 400 13px var(--sans); color: var(--muted); }
@@ -313,15 +311,15 @@ dialog.autor .dol-okna { margin-top: 14px; }
 </header>
 <main id="app"></main>
 <noscript><div class="strona"><h1>Kursy</h1><p class="lead">Ta strona potrzebuje JavaScriptu. Włącz go w przeglądarce, żeby zobaczyć kursy.</p></div></noscript>
-<footer class="stopka">© 2026 House of EBM · <button type="button" class="link autor-btn" id="autorBtn" aria-haspopup="dialog" aria-controls="autor" data-en="About the author: Piotr Spychalski, MD, PhD">O autorze: Piotr Spychalski, MD, PhD</button>. <span data-en="Course content: all rights reserved. Educational material, not medical advice.">Treści kursów: wszelkie prawa zastrzeżone. Materiały edukacyjne, nie porada medyczna.</span> · <a href="../prywatnosc/" data-en-href="../privacy/" data-en="Privacy Policy">Polityka prywatności</a> · <a href="../regulamin/" data-en-href="../terms/" data-en="Terms of Service">Regulamin</a> <span class="typ">v%VERSION%</span></footer>
+<footer class="stopka">© 2020–2026 House of EBM · <button type="button" class="link autor-btn" id="autorBtn" aria-haspopup="dialog" aria-controls="autor" data-en="About the author: Piotr Spychalski, MD, PhD">O autorze: Piotr Spychalski, MD, PhD</button>. <span data-en="Course content: all rights reserved. Educational material, not medical advice.">Treści kursów: wszelkie prawa zastrzeżone. Materiały edukacyjne, nie porada medyczna.</span> · <a href="../prywatnosc/" data-en-href="../privacy/" data-en="Privacy Policy">Polityka prywatności</a> · <a href="../regulamin/" data-en-href="../terms/" data-en="Terms of Service">Regulamin</a> <span class="typ">v%VERSION%</span></footer>
 <dialog class="autor" id="autor" aria-labelledby="autorTytul">
   <form method="dialog"><button class="zamknij" aria-label="Zamknij" data-en-aria-label="Close">✕</button></form>
   <p class="kicker" data-en="About the author">O autorze</p>
   <h2 id="autorTytul">Piotr Spychalski, MD, PhD</h2>
-  <p data-en="Physician and specialist in general surgery at the Department of Oncological, Transplant and General Surgery, University Clinical Centre in Gdańsk, and assistant professor at the Medical University of Gdańsk (PhD in medical sciences since 2021). Author of 53 papers indexed in PubMed, including in &lt;i&gt;JAMA&lt;/i&gt; and &lt;i&gt;Gut&lt;/i&gt; (Scopus h-index 15). He leads the CORAL project funded by the Polish Medical Research Agency and is the principal investigator at the Medical University of Gdańsk site in the ECOPOP project (Horizon Europe).">Lekarz, specjalista chirurgii ogólnej w Klinice Chirurgii Onkologicznej, Transplantacyjnej i Ogólnej UCK w Gdańsku i adiunkt Gdańskiego Uniwersytetu Medycznego (doktor nauk medycznych od 2021 r.). Autor 53 artykułów indeksowanych w PubMed, m.in. w <i>JAMA</i> i <i>Gut</i> (h-index 15 według Scopus). Kieruje projektem CORAL finansowanym przez Agencję Badań Medycznych i jest głównym badaczem ośrodka GUMed w projekcie ECOPOP (Horyzont Europa).</p>
+  <p data-en="Physician and specialist in general surgery at the Department of Surgical Oncology, Transplant Surgery and General Surgery, University Clinical Centre in Gdańsk, and assistant professor at the Medical University of Gdańsk (PhD in medical sciences since 2021). Author of 53 papers indexed in PubMed, including in &lt;i&gt;JAMA&lt;/i&gt; and &lt;i&gt;Gut&lt;/i&gt; (Scopus h-index 15). He leads the CORAL project funded by the Polish Medical Research Agency and is the principal investigator at the Medical University of Gdańsk site in the ECOPOP project (Horizon Europe).">Lekarz, specjalista chirurgii ogólnej w Klinice Chirurgii Onkologicznej, Transplantacyjnej i Ogólnej UCK w Gdańsku i adiunkt Gdańskiego Uniwersytetu Medycznego (doktor nauk medycznych od 2021 r.). Autor 53 artykułów indeksowanych w PubMed, m.in. w <i>JAMA</i> i <i>Gut</i> (h-index 15 według Scopus). Kieruje projektem CORAL finansowanym przez Agencję Badań Medycznych i jest głównym badaczem ośrodka GUMed w projekcie ECOPOP (Horyzont Europa).</p>
   <p class="linki"><a href="https://piotrspychalski.pl/" target="_blank" rel="noopener">piotrspychalski.pl</a> · <a href="https://orcid.org/0000-0001-7111-4660" target="_blank" rel="noopener">ORCID 0000-0001-7111-4660</a></p>
   <h3 data-en="How the courses were made">Jak powstały kursy</h3>
-  <p data-en="The courses were prepared with the help of LLM tools (large language models). All content was checked by the author. Some videos or parts of them have synthetic narration in the author’s voice made with ElevenLabs; such videos are marked on the slides.">Kursy przygotowano z wykorzystaniem narzędzi LLM (dużych modeli językowych). Wszystkie treści sprawdził autor. Część filmów lub ich fragmentów ma narrację syntetyczną głosem autora z wykorzystaniem narzędzia ElevenLabs; takie filmy są oznaczone na slajdach.</p>
+  <p data-en="The courses were prepared with the help of LLM tools (large language models). All content was checked by the author. Some videos or parts of them have synthetic narration in the author’s voice made with ElevenLabs; such videos are marked on the slides or in the lesson description.">Kursy przygotowano z wykorzystaniem narzędzi LLM (dużych modeli językowych). Wszystkie treści sprawdził autor. Część filmów lub ich fragmentów ma narrację syntetyczną głosem autora z wykorzystaniem narzędzia ElevenLabs; takie filmy są oznaczone na slajdach albo w opisie lekcji.</p>
   <form method="dialog" class="dol-okna"><button class="btn jasny" data-en="Close">Zamknij</button></form>
 </dialog>
 <script>

@@ -5,17 +5,20 @@
 //   POST /api/admin/rabaty {kod, typ, wartosc, produkty, do?, limit?, czas, miesiace?} → nowy kod (+ kupon w Stripe)
 //   POST /api/admin/rabaty/edytuj {kod, …jak wyżej} → zmiana warunków; licznik użyć zostaje (wyłączony kod włącza się ponownie)
 //   POST /api/admin/rabaty/wylacz {kod}          → kod przestaje działać (kupon w Stripe usunięty)
-// KV: r:<KOD> = {kod, typ: "procent"|"kwota", wartosc (procent 1–100 albo grosze), produkty: [id] ([] = wszystkie),
-//     do (unix, koniec dnia) | null, limit | null, uzyte, aktywny, czas: "once"|"repeating"|"forever", miesiace, kupon, utworzono, przez}
+// KV: r:<KOD> = {kod, typ: "procent"|"kwota", wartosc (procent 1–100 albo grosze), produkty: [id] ([] = wszystkie oprócz konsultacji),
+//     do (unix, koniec dnia) | null, limit | null, uzyte, aktywny, czas: "once"|"repeating"|"forever", miesiace, publiczny, kupon,
+//     utworzono, przez, historia: [{kiedy, kto, przed: poprzednie warunki}], wylaczono?, wyczerpano?}
 // Rabat liczy Stripe z kuponu (discounts w Checkout). Worker sprawdza kod, zanim otworzy kasę: produkt, termin, limit.
 // „czas” ma znaczenie tylko przy abonamencie: raz (pierwsza opłata), przez N miesięcy albo na zawsze.
 // Użycie liczy przyznaj() w index.js (jeden raz na sesję Checkout, po zapłacie).
 import { najnizszaCena, polnocPL } from './najnizsza.js';
 
 const teraz = () => Math.floor(Date.now() / 1000);
-export const normKod = k => String(k || '').trim().toUpperCase();
+const normKod = k => String(k || '').trim().toUpperCase();
 const okKod = k => /^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(k);
 const MIN_PLATNOSC = 200; // Stripe: najmniejsza płatność kartą w PLN to 2 zł
+const kwotaPL = g => `${(g / 100).toLocaleString('pl-PL', { minimumFractionDigits: g % 100 ? 2 : 0 })} zł`;
+const kwotaEN = g => `PLN ${(g / 100).toFixed(g % 100 ? 2 : 0)}`;
 
 export function cenaPoRabacie(r, cena) {
   const zjazd = r.typ === 'procent' ? Math.round(cena * r.wartosc / 100) : r.wartosc;
@@ -26,13 +29,13 @@ const obejmuje = (r, p) => p.rodzaj !== 'usluga' && (!r.produkty.length || r.pro
 
 // Opis dla panelu (p = null) albo dla klienta przy konkretnym produkcie: przy abonamencie zawsze mówi, ile opłat obejmuje rabat
 // najnizsza (grosze) niższa od ceny regularnej: bez „−20%”, bo wielkość obniżki trzeba odnosić do najniższej ceny z 30 dni (UOKiK, VI.1)
-export function opisRabatu(r, p = null, najnizsza = null) {
+function opisRabatu(r, p = null, najnizsza = null) {
   const bezWartosci = !!p && najnizsza !== null && najnizsza < p.cena;
-  if (bezWartosci && p.rodzaj !== 'abonament') return `cena regularna ${(p.cena / 100).toLocaleString('pl-PL', { minimumFractionDigits: p.cena % 100 ? 2 : 0 })} zł`;
-  const ile = bezWartosci ? 'cena z kodem' : r.typ === 'procent' ? `−${r.wartosc}%` : `−${(r.wartosc / 100).toLocaleString('pl-PL', { maximumFractionDigits: 2 })} zł`;
+  if (bezWartosci && p.rodzaj !== 'abonament') return `cena regularna ${kwotaPL(p.cena)}`;
+  const ile = bezWartosci ? 'cena z kodem' : r.typ === 'procent' ? `−${r.wartosc}%` : `−${kwotaPL(r.wartosc)}`;
   if (p && p.rodzaj !== 'abonament') return ile;
   const czas = r.czas === 'forever' ? 'przy każdej opłacie abonamentu' : r.czas === 'repeating' ? `przez pierwsze ${r.miesiace} mies. abonamentu` : 'tylko przy pierwszej opłacie abonamentu';
-  if (p) return `${ile} ${czas}${r.czas === 'forever' ? '' : `, potem pełna cena ${(p.cena / 100).toLocaleString('pl-PL', { minimumFractionDigits: p.cena % 100 ? 2 : 0 })} zł`}`;
+  if (p) return `${ile} ${czas}${r.czas === 'forever' ? '' : `, potem pełna cena ${kwotaPL(p.cena)}`}`;
   return `${ile}${r.produkty.length && !r.produkty.some(id => id.startsWith('abonament:')) ? '' : ` (${czas})`}`;
 }
 
@@ -52,8 +55,6 @@ export async function sprawdzKod(env, kod, p, Blad) {
 }
 
 // Abonament z kodem: cena z kodem, cena po nim i odnawianie. To samo widzi klient przy polu kodu, w kasie i w e-mailu (PRAWNE, 15.12)
-const kwotaPL = g => `${(g / 100).toLocaleString('pl-PL', { minimumFractionDigits: g % 100 ? 2 : 0 })} zł`;
-const kwotaEN = g => `PLN ${(g / 100).toFixed(g % 100 ? 2 : 0)}`;
 export function warunkiAbonamentu(r, p, cena) {
   const rok = p.interwal === 'year', n = r.miesiace;
   const pl = r.czas === 'forever' ? `${kwotaPL(cena)} ${rok ? 'rocznie' : 'miesięcznie'}`
@@ -77,17 +78,27 @@ export async function rabatWKasie(env, kod, p, dane, Blad) {
     const j = dane.locale === 'en' ? 'en' : 'pl', warunki = warunkiAbonamentu(r, p, cena)[j];
     dane.custom_text.submit.message += ` ${j === 'en' ? 'With code' : 'Z kodem'} ${r.kod}: ${warunki} ${ZASADY_KODU_ABONAMENTU[j]}`;
     dane.metadata.rabat_warunki = warunki; // e-mail powtarza to, co było w kasie, nawet gdy kod się potem zmieni
+    dane.subscription_data = { ...dane.subscription_data, metadata: { ...((dane.subscription_data || {}).metadata || {}), rabat: r.kod } };
   }
-  if (p.rodzaj === 'abonament') dane.subscription_data = { ...dane.subscription_data, metadata: { ...((dane.subscription_data || {}).metadata || {}), rabat: r.kod } };
 }
 
 // Po zapłacie (przyznaj): +1 użycie. Wywoływane raz na sesję, bo przyznaj() kończy wcześniej przy powtórce.
+// KV odrzuca drugi zapis tego samego klucza w ciągu sekundy (dwa zakupy tym samym kodem naraz): ponawiamy raz, a potem
+// tylko zapisujemy w logach, bo licznik nie może zablokować opłaconego dostępu.
 export async function odnotujRabat(env, kod) {
-  const k = 'r:' + normKod(kod), r = await env.DOSTEP.get(k, 'json');
-  if (!r) return;
-  r.uzyte = (r.uzyte || 0) + 1;
-  if (r.limit && r.uzyte >= r.limit && !r.wyczerpano) r.wyczerpano = teraz(); // koniec oferty w historii cen (najnizsza.js)
-  await env.DOSTEP.put(k, JSON.stringify(r));
+  const k = 'r:' + normKod(kod);
+  for (let proba = 1; proba <= 2; proba++) {
+    try {
+      const r = await env.DOSTEP.get(k, 'json');
+      if (!r) return;
+      r.uzyte = (r.uzyte || 0) + 1;
+      if (r.limit && r.uzyte >= r.limit && !r.wyczerpano) r.wyczerpano = teraz(); // koniec oferty w historii cen (najnizsza.js)
+      return await env.DOSTEP.put(k, JSON.stringify(r));
+    } catch (e) {
+      console.error('licznik kodu', k, proba, e && e.message);
+      if (proba === 1) await new Promise(ok => setTimeout(ok, 1100));
+    }
+  }
 }
 
 function nowyKod(b, produktyOk, Blad) {
@@ -95,8 +106,9 @@ function nowyKod(b, produktyOk, Blad) {
   if (!okKod(kod)) throw new Blad(400, 'zly_kod');
   const typ = b.typ === 'kwota' ? 'kwota' : b.typ === 'procent' ? 'procent' : null;
   if (!typ) throw new Blad(400, 'zly_typ');
-  const wartosc = typ === 'procent' ? Math.round(+b.wartosc) : Math.round(+b.wartosc * 100); // kwota w złotych → grosze
-  if (!(wartosc > 0) || (typ === 'procent' && wartosc > 100)) throw new Blad(400, 'zla_wartosc');
+  const wartosc = typ === 'procent' ? +b.wartosc : Math.round(+b.wartosc * 100); // kwota w złotych → grosze
+  // Liczby całkowite bez zaokrąglania: 99,6% nie może zamienić się w 100%, czyli w darmowy dostęp
+  if (!Number.isInteger(wartosc) || wartosc < 1 || (typ === 'procent' && wartosc > 100)) throw new Blad(400, 'zla_wartosc');
   const produkty = [...new Set(Array.isArray(b.produkty) ? b.produkty.map(String) : [])];
   if (produkty.some(id => !produktyOk(id))) throw new Blad(400, 'zly_produkt');
   let doKiedy = null;
@@ -106,11 +118,11 @@ function nowyKod(b, produktyOk, Blad) {
     doKiedy = polnocPL(d / 1000, 1) - 1; // 23:59:59 czasu polskiego, latem i zimą
     if (doKiedy <= teraz()) throw new Blad(400, 'zla_data');
   }
-  const limit = b.limit ? Math.round(+b.limit) : null;
-  if (limit !== null && !(limit > 0)) throw new Blad(400, 'zly_limit');
-  const czas = ['once', 'repeating', 'forever'].includes(b.czas) ? b.czas : 'once';
-  const miesiace = czas === 'repeating' ? Math.round(+b.miesiace) : null;
-  if (czas === 'repeating' && !(miesiace >= 1 && miesiace <= 36)) throw new Blad(400, 'zle_miesiace');
+  const limit = b.limit ? +b.limit : null;
+  if (limit !== null && !(Number.isInteger(limit) && limit > 0)) throw new Blad(400, 'zly_limit');
+  let czas = ['once', 'repeating', 'forever'].includes(b.czas) ? b.czas : 'once', miesiace = czas === 'repeating' ? +b.miesiace : null;
+  if (czas === 'repeating' && !(Number.isInteger(miesiace) && miesiace >= 1 && miesiace <= 36)) throw new Blad(400, 'zle_miesiace');
+  if (miesiace === 1) { czas = 'once'; miesiace = null; } // to samo co pierwsza opłata, a opis brzmi „za pierwszy miesiąc”
   // publiczny: kod ogłoszony klientom, jego cena liczy się do najniższej ceny z 30 dni przy kolejnych obniżkach; false = kod indywidualny
   return { kod, typ, wartosc, produkty, do: doKiedy, limit, uzyte: 0, aktywny: true, czas, miesiace, publiczny: b.publiczny !== false };
 }
@@ -176,15 +188,16 @@ export async function obsluzRabaty(req, env, s, M, h) {
   if (s === '/api/admin/rabaty/edytuj' && M === 'POST') {
     const b = await h.cialo(req), k = 'r:' + normKod(b.kod), stary = await env.DOSTEP.get(k, 'json');
     if (!stary) throw new h.Blad(404, 'kod_nieznany');
-    const n = nowyKod({ ...b, kod: stary.kod }, doKodu(h), h.Blad);
+    const n = nowyKod({ publiczny: stary.publiczny, ...b, kod: stary.kod }, doKodu(h), h.Blad);
     if (n.limit !== null && n.limit <= (stary.uzyte || 0)) throw new h.Blad(400, 'limit_ponizej_uzyc');
     const zapis = { ...stary, ...n, uzyte: stary.uzyte || 0, aktywny: true, zmieniono: teraz(), zmienil: ja };
     delete zapis.wylaczono; delete zapis.wylaczyl; delete zapis.wyczerpano;
     // Sam zakres produktów sprawdza Worker, więc kupon zostaje; inne warunki (albo ponowne włączenie) = nowy kupon
     const nowyKupon = !stary.aktywny || WARUNKI.some(p => (stary[p] ?? null) !== (n[p] ?? null));
     if (nowyKupon) zapis.kupon = (await kuponStripe(h, env, zapis)).id;
+    // Cała historia, bez ucinania: z niej liczy się najniższa cena z 30 dni (najnizsza.js)
     zapis.historia = [...(stary.historia || []), { kiedy: zapis.zmieniono, kto: ja,
-      przed: Object.fromEntries([...WARUNKI, 'produkty', 'aktywny', 'kupon', 'publiczny', 'wylaczono', 'wyczerpano'].map(p => [p, stary[p] ?? null])) }].slice(-20);
+      przed: Object.fromEntries([...WARUNKI, 'produkty', 'aktywny', 'kupon', 'publiczny', 'wylaczono', 'wyczerpano'].map(p => [p, stary[p] ?? null])) }];
     await env.DOSTEP.put(k, JSON.stringify(zapis));
     // Stary kupon usuwamy dopiero po zapisie nowego: nowe zakupy idą na nowy, abonamenty ze starym rabatem go zachowują
     if (nowyKupon && stary.aktywny && stary.kupon) { try { await h.stripe(env, 'DELETE', 'coupons/' + encodeURIComponent(stary.kupon)); } catch (e) { /* już usunięty */ } }

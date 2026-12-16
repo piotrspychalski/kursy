@@ -4,7 +4,7 @@ function wierszLekcji(k, l, done, biezaca) {
   const zamk = zamknieta(k, l), gdzie = dostepKursu(k.slug) === 'logowanie' ? t('po zalogowaniu', 'after signing in') : t('w pełnej wersji', 'in the full course');
   return `<li><a href="#/${k.slug}/${l.id}" data-id="${esc(l.id)}"${biezaca ? ' aria-current="page"' : ''}${zamk ? ` class="zamk" title="${t('Lekcja', 'Lesson')} ${gdzie}"` : ''}>
     <span class="znak${done ? ' ok' : ''}" aria-hidden="true"></span>
-    <span class="t">${esc(l.title)}<span class="sr">${done ? t(' (ukończona)', ' (completed)') : ''}${zamk ? ` (${gdzie})` : ''}</span></span><span class="typ">${zamk ? '<i class="klodka" aria-hidden="true"></i>' : ''}${esc(typ)}</span></a></li>`;
+    <span class="t">${esc(l.title)}<span class="sr">${done ? t(' (ukończona)', ' (completed)') : ''}</span>${zamk ? `<span class="sr"> (${gdzie})</span>` : ''}</span><span class="typ">${zamk ? '<i class="klodka" aria-hidden="true"></i>' : ''}${esc(typ)}</span></a></li>`;
 }
 
 // Rozdział z licznikiem ukończonych lekcji (spis w odtwarzaczu i program na stronie kursu)

@@ -7,10 +7,12 @@
 const POSTEP_SERWER = (() => {
   const API = KATALOG.api || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : null);
   const konto = () => typeof KONTO !== 'undefined' && KONTO.stan() && KONTO.stan().sesja ? KONTO : null;
+  // Konto z dostępem do kursu. Bez dostępu serwer odrzuca postęp (403), więc lekcje z podglądu zostają w przeglądarce do czasu zakupu
+  const kontoKursu = slug => { const k = konto(); return k && k.maDostep(slug) ? k : null; };
   // Kurs otwarty (EBM 001, AI 001): certyfikat tylko przy płatnym dostępie (Regulamin § 8 ust. 2, worker platnyDostep)
-  const otwarty = slug => !(KATALOG.kursy.find(x => x.slug === slug) || {}).dostep;
+  const otwarty = slug => !dostepKursu(slug);
   const certOtwarty = () => t('Certyfikat za ten kurs jest w każdym płatnym dostępie: w kursie płatnym, Ścieżce EBM, Abonamencie i Pakiecie rocznym.',
-    'A certificate for this course comes with any paid access: a paid course, the EBM Path, the Subscription or the Annual Pass.');
+    'A certificate for this course comes with any paid access: a paid course, the EBM Path, the Subscription or the Annual Package.');
   const BLEDY = () => ({ kurs_nieukonczony: t('Serwer nie ma jeszcze wszystkich ukończonych lekcji. Odśwież stronę za chwilę.', 'The server does not have all your completed lessons yet. Refresh the page in a moment.'),
     zle_imie: t('Wpisz imię i nazwisko (litery, spacje, łącznik).', 'Enter your first and last name (letters, spaces, hyphen).'), certyfikat_platny: t('Certyfikat jest dostępny przy płatnym dostępie.', 'The certificate is available with paid access.') });
 
@@ -18,7 +20,7 @@ const POSTEP_SERWER = (() => {
   const kolejka = {};
   let zegar = null;
   function dodaj(slug, f) {
-    if (!API || !konto()) return;
+    if (!API || !kontoKursu(slug)) return;
     f(kolejka[slug] = kolejka[slug] || { ukonczone: [] });
     clearTimeout(zegar); zegar = setTimeout(wyslij, 800);
   }
@@ -43,8 +45,8 @@ const POSTEP_SERWER = (() => {
   // Wejście do lekcji: najpierw zaległe zgłoszenia (zamykają czas poprzedniej lekcji), potem start tej. Lekcja ukończona
   // w przeglądarce, a nie na koncie (np. przed zalogowaniem): zgłoszenie wraca po brakującym czasie w lekcji.
   async function wejscie(k, l) {
-    const kt = konto();
-    if (!API || !kt) return;
+    const kt = kontoKursu(k.slug);
+    if (!API || !kt) { biezaca = null; return; }
     biezaca = { slug: k.slug, id: l.id, hash: location.hash };
     clearTimeout(zegarPonow);
     if (Object.keys(kolejka).length) { clearTimeout(zegar); await wyslij(); }
@@ -71,7 +73,7 @@ const POSTEP_SERWER = (() => {
     return { p, zmiana, naSerwer };
   }
   async function scal(k) {
-    const kt = konto();
+    const kt = kontoKursu(k.slug);
     if (!API || !kt) return null;
     let { status, d } = await kt.api('GET', `/api/postep/${k.slug}`);
     if (status !== 200) return null;
@@ -167,7 +169,6 @@ const POSTEP_SERWER = (() => {
     biezaca = null;
     stronaKursuBez(k);
     if (wylogowany()) return baner(k);
-    if (!API || !konto()) return;
     const tu = location.hash;
     scal(k).then(w => {
       if (!w || location.hash !== tu) return;
@@ -180,8 +181,7 @@ const POSTEP_SERWER = (() => {
   lekcja = function (k, l) {
     lekcjaBez(k, l);
     if (wylogowany() && !zamknieta(k, l)) uwagaWLekcji(k);
-    if (!API || !konto() || zamknieta(k, l)) { biezaca = null; return; }
-    wejscie(k, l);
+    if (zamknieta(k, l)) biezaca = null; else wejscie(k, l);
   };
   const css = document.createElement('style');
   css.textContent = `.c-cert{border:1px solid var(--hair);background:var(--sheet,#FAF9F9);padding:16px 20px;margin:22px 0}

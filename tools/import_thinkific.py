@@ -30,6 +30,11 @@ Ankiety i lekcje live (Zoom) są pomijane. Poprawki ręczne, osobny plik na kurs
   "lekcje": {"NN-NN": {"duration": 127}}                         sama poprawka długości filmu w sekundach (np. po nagraniu
                                     go od nowa); tylko dla lekcji wideo
   "dodaj": {"NN-NN": {"title": …, "type": "text", "html": …}}     nowa lekcja; rozdział = NN w numeracji Thinkific
+                                    (także pusty rozdział, który wtedy zostaje, albo nowy za ostatnim), kolejność wg klucza
+     "html": plik .html obok pliku poprawek (np. "ebm-302/05-02.html" → kursy-tresc/poprawki/ebm-302/05-02.html)
+             albo sam HTML; przechodzi przez to samo czyszczenie co eksport (p, h2–h4, listy, tabele, strong, em, a);
+             obrazki w takim HTML: <img src="ebm-201/claude-panel.png"> = plik względem katalogu poprawek;
+             nowy film w tekście: <video class="wplecione" data-media="NN-NN-wN"></video> + źródło w "video"
   "dodaj": {"NN-NN": {"title": …, "type": "quiz", "quiz": [{"prompt", "multi", "choices": [{"text", "ok"}], "why"}]}}
                                     nowy quiz (format jak w course.json; tylko w "dodaj"); lekcja z "dodaj" może zająć
                                     numer pominiętej ankiety z Thinkific
@@ -37,13 +42,9 @@ Ankiety i lekcje live (Zoom) są pomijane. Poprawki ręczne, osobny plik na kurs
                                     np. zamienione AND/NOT): źródło = plik obok pliku poprawek (np. "ebm-101/AND.png"),
                                     ścieżka względem OneDrive albo nazwa innego załącznika z zalaczniki/ (zamiana dwóch:
                                     {"AND.png": "NOT.png", "NOT.png": "AND.png"}); nazwa i podpis zostają z Thinkific
-  "alt": {"plik.png": "opis"}        tekst alternatywny obrazka z img/, gdy w Thinkific go nie ma
-                                    (także pusty rozdział, który wtedy zostaje, albo nowy za ostatnim), kolejność wg klucza
-     "html": plik .html obok pliku poprawek (np. "ebm-302/05-02.html" → kursy-tresc/poprawki/ebm-302/05-02.html)
-     obrazki w takim html: <img src="ebm-201/claude-panel.png"> = plik względem katalogu poprawek
-             albo sam HTML; przechodzi przez to samo czyszczenie co eksport (p, h2–h4, listy, tabele, strong, em, a);
-             nowy film w tekście: <video class="wplecione" data-media="NN-NN-wN"></video> + źródło w "video"
   "rozdzialy": {"NN": "tytuł"}       tytuł rozdziału (wymagany dla nowego rozdziału za ostatnim z Thinkific)
+  "alt": {"plik.png": "opis"}        tekst alternatywny obrazka z img/, gdy w Thinkific go nie ma
+Poprawiony obrazek: plik <slug>/obrazki/<nazwa jak w img/> obok pliku poprawek zastępuje obrazek z eksportu.
 Linki w treści do plików na serwerze Thinkific (files.cdn.thinkific.com, zginą po jego wyłączeniu) import przepina na
 kopię w materiałach lekcji, jeśli plik o tej nazwie jest w "pliki" lekcji albo w zalaczniki/; inaczej ostrzeżenie.
 Wpis bez trafienia (para, lekcja, pytanie) daje ostrzeżenie. Ręcznych zmian w course.json import nie zachowuje,
@@ -62,6 +63,8 @@ from html.parser import HTMLParser
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[1:]
+if len(args) < 2 or args[0].startswith("-"):
+    sys.exit(__doc__)
 EXP, ZRODLO = args[0], args[1]          # ZRODLO: slug w eksporcie Thinkific; SLUG: slug na nowej stronie
 SLUG = args[args.index("--jako") + 1] if "--jako" in args else ZRODLO
 if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", SLUG):
@@ -106,6 +109,7 @@ for f in glob.glob(os.path.join(cdir, "obrazy", "*")):
     if m:
         img_files.setdefault(m.group(1), {})[m.group(2)] = f
 used_names = set()
+OBRAZKI = os.path.join(os.path.dirname(POPRAWKI), SLUG, "obrazki")   # obrazki poprawione ręcznie, pod nazwą z img/
 
 
 def local_image(key, url):
@@ -125,7 +129,8 @@ def local_image(key, url):
         name = f"{key}-{slugify(stem, 40)}-{i}{ext.lower()}"
         i += 1
     used_names.add(name)
-    shutil.copyfile(src, os.path.join(IMG, name))
+    poprawiony = os.path.join(OBRAZKI, name)
+    shutil.copyfile(poprawiony if os.path.isfile(poprawiony) else src, os.path.join(IMG, name))
     return name
 
 
@@ -632,6 +637,10 @@ for key, wpisy in sorted(PODMIEN.items()):
     for nazwa in sorted(wpisy):
         if (key, nazwa) not in UZYTE_PODMIANY:
             report["dropped"].append(f"zalaczniki: {key} nie ma załącznika {nazwa} z eksportu")
+
+for nazwa in sorted(set(os.listdir(OBRAZKI)) - used_names if os.path.isdir(OBRAZKI) else []):
+    if not nazwa.startswith("."):
+        report["dropped"].append(f"obrazki: kurs nie używa {nazwa}")
 
 for old, new in fixes.get("tekst", []):
     n = [0]

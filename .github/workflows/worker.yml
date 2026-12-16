@@ -26,7 +26,7 @@ jobs:
       - name: Treść płatna (prywatne repo kursy-tresc)
         if: github.event_name != 'pull_request' && env.CF_TOKEN != '' && env.MA_TRESC == 'true'
         uses: actions/checkout@v4
-        with: { repository: piotrspychalski/kursy-tresc, token: '${{ secrets.KURSY_TRESC_TOKEN }}', path: kursy-tresc }
+        with: { repository: piotrspychalski/kursy-tresc, token: '${{ secrets.KURSY_TRESC_TOKEN }}', path: kursy-tresc, persist-credentials: false }
       - name: Wdrożenie i pliki płatnych lekcji (KV)
         if: github.event_name != 'pull_request' && env.CF_TOKEN != '' && env.MA_TRESC == 'true'
         working-directory: worker

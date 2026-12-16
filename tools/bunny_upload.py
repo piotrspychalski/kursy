@@ -22,7 +22,7 @@ Ponowne uruchomienie pomija filmy już wgrane, a przerwane wgrywa od nowa do teg
                 NOWE filmy, a wideo.json dostaje ich guid; stary film zostaje w Bunny (skrypt wypisuje jego guid do
                 ręcznego skasowania). Film w wideo.json utworzony po dacie zmiany pliku uznaje za już podmieniony,
                 więc ponowne uruchomienie niczego nie dubluje. media/zrodla-<kurs>.json nie jest wtedy potrzebny.
---czekaj: po wgraniu czeka, aż Bunny skończy kodowanie, i porównuje długość z course.json. --proba: tylko plan, bez API.
+--czekaj: po wgraniu czeka, aż Bunny skończy kodowanie, porównuje długość z course.json i ostrzega, gdy film nie ma rozdzielczości. --proba: tylko plan, bez API.
 """
 import http.client
 import json
@@ -176,6 +176,11 @@ def utworzony(v):
     return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
 
 
+def pusty(v):
+    """Status „gotowy”, ale Bunny nie ma żadnej rozdzielczości do odtworzenia."""
+    return v.get("status") == 4 and not v.get("availableResolutions")
+
+
 def katalog_kursu(kurs, wymus_tresc):
     """content/<kurs> albo kursy-tresc/content/<kurs> — tam, gdzie jest course.json (jak w build.js: nie w obu)."""
     publiczny = os.path.join(ROOT, "content", kurs)
@@ -232,7 +237,7 @@ def main():
         kopia = os.path.join(ROOT, "media", "pliki", kurs, id_ + os.path.splitext(oryginal)[1].lower())
         plik = oryginal if nowe else (kopia if os.path.exists(kopia) and os.path.getsize(kopia) == rozmiar else oryginal)
         plan.append({"nowy": bool(nowe), "mtime": os.stat(oryginal).st_mtime, "id": id_, "tytul": f"{kod} · {id_} · {lekcja['title']}", "plik": plik, "rozmiar": rozmiar,
-                     "chmura": bool(getattr(os.stat(plik), "st_flags", 0) & SF_DATALESS), "dlugosc": lekcja.get("duration")})
+                     "chmura": bool(getattr(os.stat(plik), "st_flags", 0) & SF_DATALESS), "dlugosc": lekcja.get("duration") if id_ in lekcje else None})   # wpleciony (NN-NN-wN) nie ma długości w course.json
     if tylko and tylko - {p["id"] for p in plan}:
         blad("nieznane id w --tylko: " + ", ".join(sorted(tylko - {p["id"] for p in plan})))
 
@@ -299,6 +304,7 @@ def main():
 
     if czekaj:
         print("\nCzekam na kodowanie w Bunny…")
+        bez_plikow = 0      # ile razy z rzędu wszystko „gotowe”, ale któryś film nie ma żadnej rozdzielczości
         while True:
             try:
                 stany = {p["id"]: api.wideo(wideo[p["id"]]["bunny"]) or {} for p in plan}
@@ -307,13 +313,18 @@ def main():
                 time.sleep(30)
                 continue
             if all(s.get("status") in (4, 5) for s in stany.values()):
-                break
-            print("   " + ", ".join(f"{i}: {s.get('encodeProgress', 0)}%" for i, s in stany.items() if s.get("status") not in (4, 5)), flush=True)
+                if bez_plikow >= 10 or not any(pusty(s) for s in stany.values()):
+                    break
+                bez_plikow += 1
+            print("   " + ", ".join(f"{i}: {s.get('encodeProgress', 0)}%" + (", brak rozdzielczości" if pusty(s) else "")
+                                    for i, s in stany.items() if pusty(s) or s.get("status") not in (4, 5)), flush=True)
             time.sleep(30)
         for p in plan:
             s = stany[p["id"]]
             roznica = abs((s.get("length") or 0) - (p["dlugosc"] or 0)) if p["dlugosc"] else 0
             uwaga = f"  ≠ {p['dlugosc']} s w course.json" if roznica > 2 else ""
+            if pusty(s):
+                uwaga += "  UWAGA: brak rozdzielczości, film się nie odtworzy; sprawdź go w Bunny"
             print(f"  {p['id']:9} {STATUS.get(s.get('status'), s.get('status')):15} {s.get('length', 0):>5} s{uwaga}")
     print(f"\nZapisane: {os.path.relpath(plik_wideo, ROOT)}")
 

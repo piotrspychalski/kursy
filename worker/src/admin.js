@@ -51,12 +51,13 @@ function zrodloDostepu(rek, slug, h) {
   return h.abonamentDaje(rek.abonament, slug) ? 'abonament' : null;
 }
 
-// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, maDostep, platne, zLogowaniem, pakietAktywny, abonamentDaje, skrot}
+// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, maDostep, kursBazowy, platne, zLogowaniem, pakietAktywny, abonamentDaje, skrot}
 export async function obsluzAdmin(req, env, s, M, h) {
   if (!s.startsWith('/api/admin/')) return null;
   const ja = await h.zalogowany(env, req);
   if (!admini(env).includes(ja)) throw new h.Blad(403, 'nie_admin');
-  const kursy = [...h.platne(), ...h.zLogowaniem()];
+  // Wersja językowa (ebm-101-en) to ten sam produkt co kurs bazowy: dostęp pokazujemy i nadajemy raz, na kursie bazowym
+  const kursy = [...h.platne(), ...h.zLogowaniem()].filter(sl => h.kursBazowy(sl) === sl);
 
   if (s === '/api/admin/uczestnicy' && M === 'GET') {
     const [K, U, G, P] = await Promise.all(['k:', 'u:', 'g:', 'p:'].map(p => klucze(env, p)));
@@ -69,6 +70,7 @@ export async function obsluzAdmin(req, env, s, M, h) {
     await Promise.all(P.keys.map(async k => {
       const [, e, sl] = /^p:(.+):([a-z0-9-]+)$/.exec(k.name) || [], prog = PROGRAM[sl];
       if (!e || !prog) return;
+      ja2(e);
       let m = k.metadata && k.metadata.v === 1 ? k.metadata : null;
       if (!m && bezSkrotu++ < LIMIT_POSTEPU) m = skrotPostepu(prog, (await env.DOSTEP.get(k.name, 'json')) || {});
       const lekcji = prog.lekcje.length, quizow = Object.keys(prog.quizy).length;
@@ -93,11 +95,11 @@ export async function obsluzAdmin(req, env, s, M, h) {
       const rek = u.rek || { ...zeSkrotu({ w: -1 }, reczne[u.email] || {}) }, dostep = {};
       const postepy = (zPostepem[u.email] || []).sort((a, b) => (b.ostatnio || 0) - (a.ostatnio || 0));
       for (const sl of kursy) { const z = zrodloDostepu(rek, sl, h); if (z && z !== 'bezpłatny') dostep[sl] = z; }
-      return { email: u.email, utworzone: u.utworzone || null, ostatnio: u.ostatnio || null, dostep, postep: postepy.map(x => x.kurs), postepy,
+      return { email: u.email, utworzone: u.utworzone || null, ostatnio: u.ostatnio || null, dostep, postepy,
         zakupow: u.zakupow || 0, wydano: u.wydano || 0, testowych: u.testowych || 0, kody: u.kody || [] };
     });
     const wszystkie = [...new Set([...kursy, ...Object.keys(PROGRAM)])];
-    return h.json({ kursy: wszystkie.map(sl => ({ slug: sl, tytul: (PROGRAM[sl] && PROGRAM[sl].tytul) || sl, platny: h.platne().includes(sl) })),
+    return h.json({ kursy: wszystkie.map(sl => ({ slug: sl, tytul: (PROGRAM[sl] && PROGRAM[sl].tytul) || sl, platny: kursy.includes(sl) && h.platne().includes(sl) })),
       uczestnicy: lista, obcieto: K.obcieto || U.obcieto || G.obcieto || P.obcieto || bezDanych > 0 });
   }
 
@@ -113,7 +115,7 @@ export async function obsluzAdmin(req, env, s, M, h) {
         zablokowane: zablokowane(PROGRAM[sl], { done: {}, quiz: {}, ...p }),
         // Ile razy admin odblokował każdy quiz (pierwsze odblokowanie przysługuje zawsze, Regulamin § 8)
         odblokowania: ((g && g.zmiany) || []).filter(z => z.akcja === 'odblokuj_quiz' && z.kurs === sl).reduce((a, z) => ({ ...a, [z.quiz]: (a[z.quiz] || 0) + 1 }), {}),
-        ostatnio: skrotPostepu(PROGRAM[sl], p).o, tytul: PROGRAM[sl].tytul, quizow: Object.keys(PROGRAM[sl].quizy).length,
+        ostatnio: skrotPostepu(PROGRAM[sl], p).o, tytul: PROGRAM[sl].tytul, certyfikat: (rek.certyfikaty || {})[PROGRAM[sl].baza || sl] || null, quizow: Object.keys(PROGRAM[sl].quizy).length,
         lista: PROGRAM[sl].lekcje.map(id => ({ id, tytul: (PROGRAM[sl].tytuly || {})[id] || id, kiedy: (p.done || {})[id] || null, czas: czasWLekcji(p, id, teraz()),
           quiz: PROGRAM[sl].quizy[id] ? { z: PROGRAM[sl].quizy[id].length, dobrze: p.quiz && p.quiz[id] ? p.quiz[id].dobrze : null, proby: (p.proby || {})[id] || 0 } : null })) };
     }

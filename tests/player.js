@@ -1,5 +1,5 @@
 // Testy logiki odtwarzacza bez przeglądarki: node tests/player.js (bez zależności, nie buduje dist/)
-// Postęp (ukończenie, cofnięcie, miejsce w filmie, czyszczenie), „Kontynuuj” i formatowanie czasu.
+// Postęp (ukończenie, cofnięcie, miejsce w filmie), „Kontynuuj”, formatowanie czasu i cen, adresy.
 const fs = require('fs'), path = require('path');
 const R = path.join(__dirname, '..');
 let bledy = 0;
@@ -7,19 +7,30 @@ const ok = (warunek, opis) => { if (!warunek) { bledy++; console.error('✗ ' + 
 
 const ls = {};
 global.localStorage = { getItem: k => ls[k] ?? null, setItem: (k, v) => { ls[k] = String(v); }, removeItem: k => { delete ls[k]; } };
-global.document = { querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, body: { classList: { add() {}, remove() {}, toggle() {}, contains: () => false } } };
+global.document = { querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, documentElement: {}, body: { classList: { add() {}, remove() {}, toggle() {}, contains: () => false } } };
 global.window = { addEventListener() {}, scrollTo() {} };
 global.location = { hash: '' };
 const kod = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js') && f !== '10-start.js').sort()
   .map(f => fs.readFileSync(path.join(R, 'src/app', f), 'utf8')).join('\n');
 const KATALOG = { kursy: [], zapowiedzi: [], bunnyLibrary: null };
-const api = new Function('KATALOG', kod + '\nreturn { Postep, Ustawienia, kolejna, czas, rozdzialowSlownie, KURSY, bunnyUrl, POSTEP_SERWER };')(KATALOG);
+const api = new Function('KATALOG', kod + '\nreturn { Postep, Ustawienia, kolejna, czas, rozdzialowSlownie, KURSY, powiekszanieObrazkow, bunnyUrl, POSTEP_SERWER, kwota, rozmiar, ustawJezyk, czesciAdresu };')(KATALOG);
 const { Postep, kolejna, czas } = api;
 
 // Czas
 ok(czas(61.9) === '1:01', 'czas() ucina ułamki sekund');
 ok(czas(0) === '' && czas(null) === '', 'czas() pusty dla 0');
 ok(api.rozdzialowSlownie(1) === '1 rozdział' && api.rozdzialowSlownie(3) === '3 rozdziały' && api.rozdzialowSlownie(8) === '8 rozdziałów', 'odmiana „rozdział”');
+
+// Ceny i rozmiary w języku kursu
+ok(api.kwota(9900, 'pln') === '99 zł' && api.kwota(9950) === '99,50 zł' && api.rozmiar(1572864) === '1,5 MB', 'kwota(), rozmiar(): po polsku');
+api.ustawJezyk('en');
+ok(api.kwota(9900, 'pln') === 'PLN 99' && api.kwota(9950) === 'PLN 99.50' && api.rozmiar(1572864) === '1.5 MB', 'kwota(), rozmiar(): po angielsku');
+api.ustawJezyk('pl');
+
+// Adres: uszkodzone kodowanie nie przerywa skryptu
+location.hash = '#/ebm-001/%zz';
+ok(JSON.stringify(api.czesciAdresu()) === '["ebm-001","%zz"]', 'czesciAdresu(): urwany „%” bez wyjątku');
+location.hash = '';
 
 // Postęp
 Postep.ukoncz('t', 'a'); Postep.ukoncz('t', 'b'); Postep.cofnij('t', 'a');
@@ -32,8 +43,6 @@ ls['hoebm-kursy:stary'] = JSON.stringify({ done: ['x'], last: 'x' }); // zapis s
 ok(Postep.wczytaj('stary').pos && Postep.wczytaj('stary').quiz, 'stary zapis bez pos/quiz się wczytuje');
 Postep.quiz('stary', 'q', 3);
 ok(Postep.wczytaj('stary').quiz.q === 3 && Postep.wczytaj('stary').done[0] === 'x', 'stary zapis: quiz dopisany, postęp zachowany');
-Postep.wyczysc('t');
-ok(Postep.wczytaj('t').done.length === 0 && !ls['hoebm-kursy:t'], 'wyczysc() usuwa zapis kursu');
 
 // „Kontynuuj”
 const k = { slug: 'k', chapters: [{ lessons: [{ id: '1' }, { id: '2' }] }, { lessons: [{ id: '3' }, { id: '4' }] }] };
@@ -63,9 +72,29 @@ ok(sc.zmiana && JSON.stringify(sc.naSerwer) === '["a"]', 'polacz(): zmiana lokal
 ok(!PS.polacz({ done: ['a'], quiz: { q: 2 } }, { done: ['a'], quiz: { q: 1 } }).zmiana, 'polacz(): bez zmiany, gdy serwer nie wie więcej');
 // Wyniki quizów liczy tylko POST /api/quiz (limit prób): scalenie nie dosyła odpowiedzi, haki nie kolejkują quizów
 ok(!('quizyNaSerwer' in PS.polacz({ done: ['q1'], quiz: { q1: 3 }, odp: { q1: [[0]] }, pos: {} }, { done: [], quiz: {} })), 'polacz(): bez dosyłania odpowiedzi quizów');
-Postep.quiz('z', 'q', 2, [[0], [1]]); Postep.ukoncz('z', 'q');
-Postep.quiz('z', 'q', 1, [[1], [1]]);
+Postep.quiz('z', 'q', 2); Postep.ukoncz('z', 'q');
+Postep.quiz('z', 'q', 1);
 ok(Postep.wczytaj('z').quiz.q === 2 && !Postep.wczytaj('z').odp && Postep.wczytaj('z').done[0] === 'q' && !Object.keys(PS.kolejka).length, 'haki: zapis lokalny działa, bez konta nic nie czeka na wysłanie');
+
+// Powiększanie obrazków z klawiatury: przyciskiem jest tylko obrazek pomniejszony w tekście i bez linku
+const obrazek = (naturalWidth, wLinku = false) => {
+  const a = {}, h = {}, kl = new Set();
+  return { a, h, klik: 0, alt: 'Schemat', complete: true, naturalWidth, clientWidth: 500, click() { this.klik++; },
+    classList: { toggle: (n, w) => { w ? kl.add(n) : kl.delete(n); return w; }, contains: n => kl.has(n) }, closest: () => wLinku ? {} : null,
+    setAttribute: (n, v) => { a[n] = v; }, getAttribute: n => a[n] ?? null, addEventListener: (n, f) => { h[n] = f; } };
+};
+const klawisz = (img, key, repeat = false) => { const e = { key, repeat, stop: false, preventDefault() { this.stop = true; } }; img.h.keydown(e); return e.stop; };
+const [duzy, maly, zLinkiem] = [obrazek(1000), obrazek(500), obrazek(1000, true)];
+const lekcjaZObrazkami = { querySelectorAll: () => [duzy, maly, zLinkiem] };
+api.powiekszanieObrazkow(lekcjaZObrazkami);
+ok(duzy.tabIndex === 0 && duzy.a.role === 'button' && duzy.a['aria-label'] === 'Powiększ obrazek: Schemat', 'powiększanie: duży obrazek dostępny z Tab');
+ok(klawisz(duzy, 'Enter') && klawisz(duzy, ' ') && duzy.klik === 2, 'powiększanie: Enter i spacja otwierają');
+ok(!klawisz(duzy, 'Tab') && !klawisz(duzy, 'Enter', true) && duzy.klik === 2, 'powiększanie: inne klawisze i przytrzymanie bez skutku');
+ok([maly, zLinkiem].every(o => o.tabIndex === undefined && !o.a.role && !klawisz(o, 'Enter') && !o.klik), 'powiększanie: mały obrazek i obrazek w linku bez zmian');
+api.ustawJezyk('en');
+api.powiekszanieObrazkow(lekcjaZObrazkami);
+ok(duzy.a['aria-label'] === 'Enlarge image: Schemat', 'powiększanie: opis po angielsku');
+api.ustawJezyk('pl');
 
 if (bledy) { console.error(`\nplayer: ${bledy} błędów`); process.exit(1); }
 console.log('✓ player: wszystkie testy przeszły');

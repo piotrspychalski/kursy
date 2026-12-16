@@ -11,4 +11,4 @@ zrob() { # plik etykieta tytuł opis
 }
 zrob og-dom.png "houseofebm.com" "Kursy EBM, doradztwo naukowe i granty" "Kursy on-line z pracy naukowej, pomoc w badaniach i wnioski do Horizon Europe i ABM."
 zrob og-kursy.png "Kursy on-line" "Medycyna oparta na faktach i praca naukowa" "EBM 001, 101, 201, 302 i kursy o AI: krótkie lekcje wideo, teksty i quizy."
-zrob og-courses.png "Online courses" "Evidence-based medicine and research methods" "English editions of EBM 001, 101 and 201 are in preparation."
+zrob og-courses.png "Online courses" "Evidence-based medicine and research methods" "EBM 001, 101 and 201 in English: lessons, figures and quizzes."

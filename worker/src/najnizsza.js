@@ -26,7 +26,7 @@ function regularne(historia) {
 }
 
 // Ceny produktu z kodem r w czasie: odcinki [{od, do, cena, publiczny}], także z poprzednich warunków kodu
-export function cenyZKodem(r, idProduktu, reg, cenaPoRabacie, minimum) {
+function cenyZKodem(r, idProduktu, reg, cenaPoRabacie, minimum) {
   const h = r.historia || [], odcinki = [];
   for (let i = 0; i <= h.length; i++) {
     const w = i < h.length ? h[i].przed : r;
