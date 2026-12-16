@@ -19,12 +19,12 @@
   }
   // Skąd pochodzą opinie i jak je sprawdzamy (art. 6 ust. 4 pkt 7 ustawy o przeciwdziałaniu nieuczciwym praktykom rynkowym).
   // Widoczne, gdy kurs ma choć jedną opinię, a w katalogu pod listą. Tekst ustala PRAWNE; ma się zgadzać z Regulaminem § 14 i z Workerem.
-  const notaOpinii = () => t('Opinię może dodać tylko osoba zalogowana, która ma dostęp do kursu. Dostęp do kursów płatnych sprawdzamy automatycznie. Kursy bezpłatne może ocenić każda zalogowana osoba; nie sprawdzamy, czy je ukończyła. Każdą opinię czytamy przed publikacją.',
-    'Only logged-in users with access to the course can add a review. For paid courses we check this access automatically. Free courses can be reviewed by any logged-in user; we do not check whether they have completed the course. We read every review before publishing it.');
+  const notaOpinii = () => t('Opinię może dodać tylko osoba zalogowana, która ma dostęp do kursu. Dostęp do kursów płatnych sprawdzamy automatycznie. Kursy bezpłatne może ocenić każda zalogowana osoba. Każdą opinię czytamy przed publikacją.',
+    'Only logged-in users with access to the course can add a review. For paid courses we check this access automatically. Free courses can be reviewed by any logged-in user. We read every review before publishing it.');
   // Recenzje przeniesione z Thinkific: dopisek i objaśnienie w języku kursu (course.json → lang)
   const ZRODLO = {
-    pl: { dopisek: 'opinia z Thinkific', nota: 'Recenzje oznaczone „opinia z Thinkific” wystawili użytkownicy platformy Thinkific, na której kurs był wcześniej dostępny. Przenieśliśmy je bez zmian w treści i ocenie; podpis skróciliśmy do imienia i inicjału. Nie sprawdzaliśmy, czy ich autorzy korzystali z kursu.' },
-    en: { dopisek: 'review from Thinkific', nota: 'Reviews marked “review from Thinkific” were written by users of Thinkific, where this course was previously available. We moved them here without changing their text or rating; names are shortened to first name and initial. We did not check whether their authors had used the course.' } };
+    pl: { dopisek: 'opinia z Thinkific', nota: 'Recenzje oznaczone „opinia z Thinkific” wystawili użytkownicy platformy Thinkific, na której kurs był wcześniej dostępny. Przenieśliśmy je bez zmian w treści i ocenie; podpis skróciliśmy do imienia i inicjału.' },
+    en: { dopisek: 'review from Thinkific', nota: 'Reviews marked “review from Thinkific” were written by users of Thinkific, where this course was previously available. We moved them here without changing their text or rating; names are shortened to first name and initial.' } };
   const zrodloTeksty = k => ZRODLO[((KATALOG.kursy.find(x => x.slug === k.slug) || {}).lang) === 'en' ? 'en' : 'pl'];
   const ocenSlownie = n => JEZYK === 'en' ? `${n} ${n === 1 ? 'rating' : 'ratings'}` : `${n} ${n === 1 ? 'ocena' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'oceny' : 'ocen'}`;
   const data = sek => new Date(sek * 1000).toLocaleDateString(t('pl-PL', 'en-GB'), { month: 'long', year: 'numeric' });
