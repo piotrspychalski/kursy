@@ -2,7 +2,6 @@
  "bunnyLibrary": "841137",
  "api": "https://kursy-dostep.kursy-dostep.workers.dev",
  "goatcounter": "houseofebm",
- "uwagiKlucz": "0d5925b3-5866-4265-a170-9536d2274130",
  "zewnetrzne": [
   {"title": "SURGITOME – anatomia pooperacyjna 3D", "url": "../surgitome/?ref=houseofebm", "summary": "Interaktywny atlas 3D anatomii po operacjach: resekcje, zespolenia i rekonstrukcje po zabiegach na przewodzie pokarmowym, przepuklinach, gruczołach dokrewnych, piersi oraz po przeszczepieniach.", "meta": "atlas 3D"},
   {"title": "Sports Academy – fizjologia sportów wytrzymałościowych", "url": "../sports-academy/", "summary": "Interaktywna rycina: paliwo, glikogen, progi, wysokość i upał. Każda liczba na ekranie ma podane źródło.", "meta": "rycina interaktywna · po polsku i angielsku"}

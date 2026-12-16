@@ -176,7 +176,7 @@ const PASEK = '<script src="/pasek.js" data-strona="ebm" data-naglowek="header.t
 // CSP odtwarzacza (GitHub Pages nie ustawia nagłówków, więc <meta>). Skrypty wpisane w stronę dopuszczone skrótem sha256
 // liczonym tu, po wstawieniu katalogu; żadnego 'unsafe-inline' dla skryptów, więc HTML lekcji z Workera nie uruchomi
 // onclick= ani <script>. Dozwolone: Worker (api), Bunny (iframe), logowanie Google (skrypt ładowany po kliknięciu),
-// licznik GoatCountera (wysyłka do <kod>.goatcounter.com), Web3Forms („Zgłoś uwagę”), Google Fonts.
+// licznik GoatCountera (wysyłka do <kod>.goatcounter.com), Google Fonts.
 // Obrazki z każdego https: (podpisane adresy płatnych treści). frame-ancestors nie działa w <meta>.
 const csp = h => {
   const hasze = [...h.matchAll(/<script>([\s\S]*?)<\/script>/g)]
@@ -189,7 +189,7 @@ const csp = h => {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
-    `connect-src 'self' ${api} https://api.web3forms.com https://accounts.google.com${gc}`,
+    `connect-src 'self' ${api} https://accounts.google.com${gc}`,
     'frame-src https://iframe.mediadelivery.net https://accounts.google.com',
     "object-src 'none'", "base-uri 'self'", "form-action 'self'",
   ].join('; ');
@@ -201,7 +201,7 @@ const app = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js'
   .map(f => `// ── src/app/${f}\n` + read(`src/app/${f}`)).join('\n');
 let html = read('src/shell.html');
 html = must(html, '/*APP*/', () => app, '/*APP*/');
-html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, wersje, zewnetrzne: site.zewnetrzne || [], zapowiedzi: (site.zapowiedzi || []).filter(z => !catalog.some(k => k.slug === z.slug)).map(zapowiedz), bunnyLibrary: site.bunnyLibrary || null, api: site.api || null, uwagi: site.uwagiKlucz || null, produkty }), '%KATALOG%');
+html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, wersje, zewnetrzne: site.zewnetrzne || [], zapowiedzi: (site.zapowiedzi || []).filter(z => !catalog.some(k => k.slug === z.slug)).map(zapowiedz), bunnyLibrary: site.bunnyLibrary || null, api: site.api || null, produkty }), '%KATALOG%');
 html = must(html, '%PASEK%', () => PASEK.replace('%TELEFON%', ' data-telefon="znak"'), '%PASEK%');
 html = must(html, '%LOGO%', LOGO, '%LOGO%');
 html = must(html, '%FAVICON%', FAVICON, '%FAVICON%');

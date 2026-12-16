@@ -17,10 +17,14 @@
     return `<span class="r-odz"><span class="r-pas" aria-hidden="true"><span style="width:${(sr / 5 * 100).toFixed(1)}%"></span></span>` +
       `<b>${esc(liczba(sr))}</b><span class="sr"> ${t('na 5', 'out of 5')}</span> <span class="r-ile">(${esc(ocenSlownie(ile))})</span></span>`;
   }
+  // Skąd pochodzą opinie i jak je sprawdzamy (art. 6 ust. 4 pkt 7 ustawy o przeciwdziałaniu nieuczciwym praktykom rynkowym).
+  // Widoczne, gdy kurs ma choć jedną opinię, a w katalogu pod listą. Tekst ustala PRAWNE; ma się zgadzać z Regulaminem § 14 i z Workerem.
+  const notaOpinii = () => t('Opinię może dodać tylko osoba zalogowana, która ma dostęp do kursu. Dostęp do kursów płatnych sprawdzamy automatycznie. Kursy bezpłatne może ocenić każda zalogowana osoba; nie sprawdzamy, czy je ukończyła. Każdą opinię czytamy przed publikacją.',
+    'Only logged-in users with access to the course can add a review. For paid courses we check this access automatically. Free courses can be reviewed by any logged-in user; we do not check whether they have completed the course. We read every review before publishing it.');
   // Recenzje przeniesione z Thinkific: dopisek i objaśnienie w języku kursu (course.json → lang)
   const ZRODLO = {
-    pl: { dopisek: 'opinia z Thinkific', nota: 'Recenzje oznaczone „opinia z Thinkific” wystawili kursanci na platformie Thinkific, na której kurs był dostępny do grudnia 2026. Przenieśliśmy je bez zmian w treści i ocenie; podpis skróciliśmy do imienia i inicjału.' },
-    en: { dopisek: 'review from Thinkific', nota: 'Reviews marked “review from Thinkific” were written by learners on Thinkific, where this course was available until December 2026. We moved them here without changing their text or rating; names are shortened to first name and initial.' } };
+    pl: { dopisek: 'opinia z Thinkific', nota: 'Recenzje oznaczone „opinia z Thinkific” wystawili użytkownicy platformy Thinkific, na której kurs był wcześniej dostępny. Przenieśliśmy je bez zmian w treści i ocenie; podpis skróciliśmy do imienia i inicjału. Nie sprawdzaliśmy, czy ich autorzy korzystali z kursu.' },
+    en: { dopisek: 'review from Thinkific', nota: 'Reviews marked “review from Thinkific” were written by users of Thinkific, where this course was previously available. We moved them here without changing their text or rating; names are shortened to first name and initial. We did not check whether their authors had used the course.' } };
   const zrodloTeksty = k => ZRODLO[((KATALOG.kursy.find(x => x.slug === k.slug) || {}).lang) === 'en' ? 'en' : 'pl'];
   const ocenSlownie = n => JEZYK === 'en' ? `${n} ${n === 1 ? 'rating' : 'ratings'}` : `${n} ${n === 1 ? 'ocena' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'oceny' : 'ocen'}`;
   const data = sek => new Date(sek * 1000).toLocaleDateString(t('pl-PL', 'en-GB'), { month: 'long', year: 'numeric' });
@@ -55,7 +59,7 @@
     } else if (d.mozna === undefined) { // bez sesji (także po jej wygaśnięciu) Worker nie podaje „mozna”
       forma = `<p class="r-zaloguj">${t('Uczysz się w tym kursie? <button type="button" class="link" data-r="zaloguj">Zaloguj się</button>, żeby ocenić jego przydatność.', 'Taking this course? <button type="button" class="link" data-r="zaloguj">Sign in</button> to rate how useful it is.')}</p>`;
     }
-    sek.innerHTML = `<h2 id="recenzjeTytul" tabindex="-1">${t('Recenzje', 'Reviews')}</h2>${naglowek}${forma}${ile ? `<ol class="r-lista">${d.lista.map(r => recenzja(r, zt)).join('')}</ol>` : ''}${(d.lista || []).some(r => r.zrodlo === 'thinkific') ? `<p class="r-zrodlo"${zt === ZRODLO.en ? ' lang="en"' : ''}>${esc(zt.nota)}</p>` : ''}`;
+    sek.innerHTML = `<h2 id="recenzjeTytul" tabindex="-1">${t('Recenzje', 'Reviews')}</h2>${naglowek}${forma}${ile ? `<ol class="r-lista">${d.lista.map(r => recenzja(r, zt)).join('')}</ol><p class="r-zrodlo">${esc(notaOpinii())}</p>` : ''}${(d.lista || []).some(r => r.zrodlo === 'thinkific') ? `<p class="r-zrodlo"${zt === ZRODLO.en ? ' lang="en"' : ''}>${esc(zt.nota)}</p>` : ''}`;
     const f = $('form', sek);
     if (f) f.addEventListener('submit', e => wyslij(e, sek, k, d));
     $$('[data-r]', sek).forEach(b => b.addEventListener('click', async () => {
@@ -148,6 +152,9 @@
         if (!m || $('.r-odz', a)) return;
         m.insertAdjacentHTML('afterbegin', o[slug] && o[slug].ile ? odznaka(o[slug]) + ' · ' : '<span class="r-odz r-bez">Jeszcze bez ocen</span> · ');
       });
+      // Karta kursu jest linkiem, więc objaśnienie ocen stoi raz, pod listą
+      const lista = $('.katalog', app);
+      if (lista && !$('.r-skad', app) && Object.values(o).some(x => x.ile)) lista.insertAdjacentHTML('afterend', `<details class="r-skad"><summary>${t('Skąd pochodzą oceny?', 'Where do the ratings come from?')}</summary><p>${esc(notaOpinii())}</p><p>${esc(ZRODLO[JEZYK].nota)}</p></details>`);
     });
   };
 
@@ -161,7 +168,7 @@
   .r-tytul{margin:-4px 0 10px}.r-do{background:none;border:0;padding:0;font:400 15px var(--sans);color:inherit;cursor:pointer}.r-do:hover b{text-decoration:underline}
   .r-brak,.r-zaloguj{color:var(--muted);font-size:15px}
   .r-lista{list-style:none;padding:0;margin:18px 0 0}.r-item{border-top:1px solid var(--hair);padding:14px 0}.r-item p{margin:0}
-  .r-gora{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}.r-data{color:var(--muted);font-size:13px}.r-tekst{margin-top:6px!important;white-space:pre-line}.r-tyt{margin-top:6px!important;font-weight:600;color:var(--ink)}.r-zrodlo{color:var(--muted);font-size:13px;margin:10px 0 0}
+  .r-gora{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}.r-data{color:var(--muted);font-size:13px}.r-tekst{margin-top:6px!important;white-space:pre-line}.r-tyt{margin-top:6px!important;font-weight:600;color:var(--ink)}.r-zrodlo{color:var(--muted);font-size:13px;margin:10px 0 0}.r-skad{color:var(--muted);font-size:13px;margin:14px 0 0}.r-skad summary{cursor:pointer}.r-skad p{margin:8px 0 0}
   .r-form,.r-moja{border:1px solid var(--hair);background:var(--sheet);padding:16px 20px;margin:8px 0 4px}.r-form h3{margin:0 0 8px}.r-moja p{margin:0 0 6px}.r-moja p:last-child{margin:0}
   .r-form label{display:block;font:600 14px var(--sans);margin:12px 0 4px}.r-form .wsk{font-weight:400;color:var(--muted);font-size:13px}
   .r-form textarea,.r-form input[type=text]{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--hair);background:#fff;color:var(--ink-2)}

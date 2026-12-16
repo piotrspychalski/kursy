@@ -1,6 +1,6 @@
 // Testy zapisu postępu i certyfikatów (worker/src/certyfikaty.js) w Node, bez sieci: KV i Resend to atrapy.
 // Użycie: node worker/tests/certyfikaty.js   (generuje tresc.gen.js z tests/fixture do katalogu tymczasowego)
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -13,7 +13,7 @@ for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js', 'najnizs
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore',
   env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), PUBLICZNE: path.join(FX, 'publiczne'), TRESC_WYJSCIE: TMP } });
 const { default: worker } = await import(path.join(TMP, 'index.js'));
-const { ocenPytania, numer, okImie, stanKursu, PROG, czasWLekcji } = await import(path.join(TMP, 'certyfikaty.js'));
+const { ocenPytania, numer, okImie, stanKursu, PROG, czasWLekcji, REGULAMIN_Z_BLOKADA } = await import(path.join(TMP, 'certyfikaty.js'));
 const { PROGRAM } = await import(path.join(TMP, 'tresc.gen.js'));
 
 const log = console.log; console.log = (...a) => { if (!/^(link logowania|potwierdzenie zakupu|certyfikat)/.test(String(a[0]))) log(...a); };
@@ -301,6 +301,49 @@ test('certyfikat kursu płatnego: tylko po ukończeniu, imię raz, publiczna wer
   assert.deepEqual((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + d.nr))).d, { nr: d.nr, wazny: false, lang: 'pl' }, 'bez imienia i nazwiska');
 });
 
+// Narzędzie właściciela z podstawionym npx: „wrangler kv key get/put” czyta i zapisuje plik zamiast prawdziwego KV
+function uniewaznij(env, ...arg) {
+  const kat = fs.mkdtempSync(path.join(os.tmpdir(), 'uniewaznij-')), baza = path.join(kat, 'kv.json');
+  fs.writeFileSync(baza, JSON.stringify(Object.fromEntries(env.DOSTEP.m)));
+  fs.writeFileSync(path.join(kat, 'npx'), `#!${process.execPath}
+const fs = require('fs'), a = process.argv.slice(2), i = a.indexOf('key'), m = JSON.parse(fs.readFileSync(${JSON.stringify(baza)}));
+if (a[i + 1] === 'get') { if (!(a[i + 2] in m)) process.exit(1); process.stdout.write(m[a[i + 2]]); }
+else if (a[i + 1] === 'put') { m[a[i + 2]] = a[i + 3]; fs.writeFileSync(${JSON.stringify(baza)}, JSON.stringify(m)); } else process.exit(1);
+`, { mode: 0o755 });
+  const r = spawnSync(process.execPath, [path.join(W, 'tools', 'uniewaznij-certyfikat.cjs'), ...arg], { encoding: 'utf8', env: { ...process.env, PATH: kat } });
+  for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(baza)))) env.DOSTEP.m.set(k, v);
+  fs.rmSync(kat, { recursive: true, force: true });
+  return r;
+}
+test('unieważnienie narzędziem: w KV zostaje tylko numer, strona pokazuje „unieważniony”, konto nie pokazuje numeru i może wystawić nowy', async () => {
+  const env = srodowisko({ ADMINI: 'szef@example.com' }), h = await zaloguj(env, 'u@example.com'), C = '/api/certyfikat/test-platny';
+  const szef = await zaloguj(env, 'szef@example.com');
+  const panel = async () => { const { d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnik?email=u@example.com', null, szef)); return [d.postep['test-platny'].certyfikat, d.certyfikaty]; };
+  await kup(env, 'u@example.com', 'test-platny');
+  await przejdz(env, h, 'test-platny', ['01-01', '01-02', '02-01'], DOBRZE_P);
+  const { nr } = (await zJson(await zapytanie(env, 'POST', C, { imie: 'Jan Kowalski' }, h))).d, K = 'cert:' + nr, przed = env.DOSTEP.m.get(K);
+  assert.equal((await zJson(await zapytanie(env, 'GET', P, null, h))).d.certyfikat, nr);
+  assert.deepEqual(await panel(), [nr, { 'test-platny': nr }]);
+  // Podgląd, zły numer, nieznany numer i literówka w opcji niczego nie zmieniają
+  assert.match(uniewaznij(env, nr).stdout, /ważny; Jan Kowalski; Kurs testowy/);
+  assert.deepEqual([uniewaznij(env, 'zly').status, uniewaznij(env, 'HOEBM-302-26-222222', '--uniewaznij').status, uniewaznij(env, nr, '--uniewaznic').status], [2, 1, 2]);
+  assert.equal(env.DOSTEP.m.get(K), przed);
+  assert.equal(uniewaznij(env, nr, '--uniewaznij').status, 0);
+  assert.deepEqual(JSON.parse(env.DOSTEP.m.get(K)), { nr, wazny: false, lang: 'pl' }, 'bez imienia, kursu i daty');
+  assert.match(uniewaznij(env, nr, '--uniewaznij').stdout, /już unieważniony/);
+  assert.deepEqual(await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + nr)), { status: 200, d: { nr, wazny: false, lang: 'pl' } });
+  const st = (await zJson(await zapytanie(env, 'GET', P, null, h))).d;
+  assert.deepEqual([st.certyfikat, st.ukonczony, st.uprawniony], [null, true, true]);
+  assert.deepEqual(await panel(), [null, {}], 'karta w /admin/ nie pokazuje unieważnionego');
+  const nowy = (await zJson(await zapytanie(env, 'POST', C, { imie: 'Jan Nowak' }, h))).d;
+  assert.notEqual(nowy.nr, nr);
+  assert.equal((await zJson(await zapytanie(env, 'GET', P, null, h))).d.certyfikat, nowy.nr);
+  // Stary zapis (samo wazny: false, z danymi): narzędzie go czyści
+  env.DOSTEP.m.set(K, JSON.stringify({ ...JSON.parse(przed), wazny: false }));
+  assert.match(uniewaznij(env, nr, '--uniewaznij').stdout, /unieważniony, ale z danymi osoby/);
+  assert.ok(!env.DOSTEP.m.get(K).includes('Kowalski'));
+});
+
 test('wersje językowe: kurs bazowy i język w programie (płatne z „wersje”, otwarte po przyrostku -en)', () => {
   assert.deepEqual([PROGRAM['test-platny-en'].baza, PROGRAM['test-platny-en'].lang], ['test-platny', 'en']);
   assert.deepEqual([PROGRAM['test-darmowy-en'].baza, PROGRAM['test-darmowy-en'].lang], ['test-darmowy', 'en']);
@@ -374,6 +417,90 @@ test('certyfikat kursu bezpłatnego: tylko z płatnym dostępem (zakup albo paki
   const rek2 = JSON.parse(env.DOSTEP.m.get('u:' + email)); rek2.wszystkie.do = teraz() - 10; env.DOSTEP.m.set('u:' + email, JSON.stringify(rek2));
   assert.equal((await zJson(await zapytanie(env, 'GET', '/api/certyfikat/' + r.d.nr))).d.wazny, true);
   assert.equal((await zJson(await zapytanie(env, 'POST', C, {}, h))).d.nr, r.d.nr);
+});
+
+// Abonament z kodem (Regulamin § 7 ust. 3 lit. g). Zakup i opłaty jak po przyznaj() i invoice.paid: u:<email> i op:<subskrypcja>
+const DZ = 86400, CP = '/api/certyfikat/test-platny', CD = '/api/certyfikat/test-darmowy';
+let nrAb = 0;
+async function zAbonamentem({ kod = 'PARTNER_A', regulamin = REGULAMIN_Z_BLOKADA, abon = {}, zakup = {} } = {}) {
+  const env = srodowisko(), email = `ab${++nrAb}@example.com`, h = await zaloguj(env, email), sub = 'sub_' + nrAb, od = teraz(), U = 'u:' + email;
+  const czytaj = async () => (await env.DOSTEP.get(U, 'json')) || {}, zmien = async f => { const r = await czytaj(); f(r); await env.DOSTEP.put(U, JSON.stringify(r)); };
+  await zmien(r => { r.abonament = { id: sub, status: 'active', do: od + 400 * DZ, produkt: 'abonament:miesiac', kursy: null, ...abon };
+    r.zakupy = { cs_1: { produkt: 'abonament:miesiac', kwota: 1225, kiedy: od, abonament: 'month', rabat: kod, regulamin, subskrypcja: sub, ...zakup } }; });
+  const oplaty = o => env.DOSTEP.put('op:' + sub, JSON.stringify(o)), O1 = { in_1: { kiedy: od, kwota: 1225 } };
+  await oplaty(O1);
+  await przejdz(env, h, 'test-platny', ['01-01', '01-02', '02-01'], DOBRZE_P);
+  await przejdz(env, h, 'test-darmowy', ['01-01'], DOBRZE_D);
+  return { env, h, od, sub, zmien, oplaty, O1, O2: { ...O1, in_2: { kiedy: od + 30 * DZ, kwota: 4900 } },
+    naDzien: d => czekaj(od + d * DZ - teraz()), odbierz: async (c = CP) => zJson(await zapytanie(env, 'POST', c, { imie: 'Jan Kowalski' }, h)),
+    stan: async (p = P) => (await zJson(await zapytanie(env, 'GET', p, null, h))).d };
+}
+const wydany = r => { assert.equal(r.status, 200, JSON.stringify(r.d)); assert.ok(r.d.nr); };
+
+test('blokada przy Abonamencie z kodem: dzień 55 i 56, jedna i dwie opłaty; kurs płatny i otwarty', async () => {
+  for (const [c, p] of [[CP, P], [CD, D]]) {
+    const a = await zAbonamentem(), od = a.od + 56 * DZ;
+    assert.deepEqual(await a.odbierz(c), { status: 409, d: { blad: 'certyfikat_za_wczesnie', od, czekaNaOplate: true } });
+    const st = await a.stan(p);
+    assert.deepEqual([st.blokada, st.ukonczony, st.uprawniony, st.certyfikat], [{ od, czekaNaOplate: true }, true, true, null]);
+    a.naDzien(55); await a.oplaty(a.O2);
+    assert.deepEqual((await a.odbierz(c)).d, { blad: 'certyfikat_za_wczesnie', od, czekaNaOplate: false }, 'dwie opłaty, dzień 55');
+    czekaj(DZ - 1); assert.equal((await a.odbierz(c)).status, 409, 'sekunda przed końcem 56 dni');
+    czekaj(1); await a.oplaty(a.O1);
+    assert.deepEqual((await a.odbierz(c)).d, { blad: 'certyfikat_za_wczesnie', od, czekaNaOplate: true }, 'dzień 56, jedna opłata');
+    assert.ok(![...a.env.DOSTEP.m.keys()].some(k => k.startsWith('cert:')), 'odmowa nie zostawia certyfikatu');
+    await a.oplaty(a.O2);
+    assert.equal((await a.stan(p)).blokada, undefined);
+    wydany(await a.odbierz(c));
+  }
+});
+
+test('blokada: druga opłata zwrócona w całości nie liczy się, w części liczy się; opłata 0 zł nie liczy się; trzecia wystarcza', async () => {
+  const a = await zAbonamentem(), druga = x => a.oplaty({ ...a.O1, in_2: { ...a.O2.in_2, ...x } });
+  a.naDzien(59);
+  await druga({ zwrot: 4900, zwrocona: true }); assert.equal((await a.odbierz()).d.czekaNaOplate, true);
+  await druga({ kwota: 0 }); assert.equal((await a.odbierz()).d.czekaNaOplate, true);
+  await a.oplaty({ in_1: { kiedy: a.od, kwota: 0 }, in_2: { ...a.O2.in_2, zwrot: 4900, zwrocona: true }, in_3: { kiedy: a.od + 58 * DZ, kwota: 4900 } });
+  assert.equal((await a.stan()).blokada, undefined);
+  await druga({ zwrot: 1000 }); wydany(await a.odbierz());
+});
+
+test('blokada nie dotyczy: kursu kupionego, Pakietu rocznego, Ścieżki, dostępu ręcznego, abonamentu bez kodu, zakupu sprzed nowej wersji', async () => {
+  const poza = [a => a.zmien(r => { r.kursy = { 'test-platny': { od: a.od, zrodlo: 'cs_2' } }; }),
+    a => a.zmien(r => { r.wszystkie = { od: a.od, do: a.od + 365 * DZ, zrodlo: 'cs_2' }; }),
+    a => a.env.DOSTEP.put('g:' + [...a.env.DOSTEP.m.keys()].find(k => k.startsWith('u:')).slice(2), JSON.stringify({ kursy: { 'test-platny': { od: a.od, do: null } } }))];
+  for (const f of poza) for (const c of [CP, CD]) { const a = await zAbonamentem(); assert.equal((await a.odbierz(c)).status, 409); await f(a); wydany(await a.odbierz(c)); }
+  // Pakiet roczny wygasł: znów liczy się tylko abonament
+  const b = await zAbonamentem(); await b.zmien(r => { r.wszystkie = { od: b.od - 400 * DZ, do: b.od - DZ, zrodlo: 'cs_0' }; });
+  assert.equal((await b.odbierz()).status, 409);
+  for (const o of [{ kod: null }, { regulamin: '2026-12-16' }, { regulamin: null, zakup: { kiedy: 1765900000 } }]) { const a = await zAbonamentem(o); wydany(await a.odbierz()); wydany(await a.odbierz(CD)); }
+  // Stary zakup bez numeru subskrypcji i wersji
+  const s = await zAbonamentem({ regulamin: null, zakup: { kiedy: 1765900000, subskrypcja: undefined } }); wydany(await s.odbierz());
+});
+
+test('blokada: wznowienie bez kodu wydaje od razu; Certyfikat wydany wcześniej wraca bez warunków', async () => {
+  const a = await zAbonamentem(); a.naDzien(40);
+  await a.zmien(r => { r.abonament = { ...r.abonament, id: 'sub_nowy' }; r.zakupy.cs_2 = { ...r.zakupy.cs_1, rabat: null, kiedy: teraz(), subskrypcja: 'sub_nowy' }; });
+  const { d } = await a.odbierz(); assert.ok(d.nr);
+  // Ten sam numer, gdy dostęp daje już tylko abonament z kodem
+  await a.zmien(r => { r.abonament = { ...r.abonament, id: a.sub }; });
+  assert.equal((await a.odbierz()).d.nr, d.nr);
+  const st = await a.stan(); assert.deepEqual([st.certyfikat, st.blokada], [d.nr, undefined]);
+});
+
+test('blokada: brak danych albo błąd odczytu: 503 „spróbuj później”, postęp zostaje; anulowany na koniec okresu podaje koniec', async () => {
+  const pozniej = async a => { const p = JSON.stringify((await a.stan()).done);
+    assert.deepEqual(await a.odbierz(), { status: 503, d: { blad: 'certyfikat_sprobuj_pozniej' } });
+    const st = await a.stan(); assert.deepEqual([st.blokada, JSON.stringify(st.done)], [{ nieznana: true }, p]); };
+  const a = await zAbonamentem(); a.naDzien(59);
+  await a.env.DOSTEP.delete('op:' + a.sub); await pozniej(a);
+  await a.oplaty(a.O2);
+  const get = a.env.DOSTEP.get, cicho = console.error; console.error = () => {};
+  a.env.DOSTEP.get = async (k, t) => { if (k.startsWith('op:')) throw new Error('KV'); return get(k, t); };
+  await pozniej(a); a.env.DOSTEP.get = get; console.error = cicho; wydany(await a.odbierz());
+  const b = await zAbonamentem(); await b.zmien(r => { r.zakupy = {}; }); await pozniej(b);
+  const c = await zAbonamentem(); await c.zmien(r => { r.abonament.koniec = true; r.abonament.do = c.od + 30 * DZ; });
+  assert.deepEqual((await c.stan()).blokada, { od: c.od + 56 * DZ, czekaNaOplate: true, koniec: c.od + 30 * DZ });
 });
 
 test('usunięcie konta: postęp znika, certyfikat zostaje', async () => {

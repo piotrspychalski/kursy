@@ -19,6 +19,7 @@ Produkcja: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe live od 14.12
 | `tools/tresc.cjs` | z `$TRESC/content` (domyślnie `../../kursy-tresc`) robi `src/tresc.gen.js` i listę plików `src/pliki.txt` |
 | `tools/wyslij_pliki.sh` | obrazki i załączniki zamkniętych lekcji → KV (`plik:<slug>/img|pliki/<nazwa>`, jedno `kv bulk put`); tylko nowe i zmienione pliki według skrótów w kluczu `pliki-manifest` (limit 1000 zapisów KV dziennie); `WSZYSTKIE=1` wgrywa wszystko |
 | `tools/konsultacje.cjs` | konsultacje kursanta: ile zostało, odnotowanie odbytej |
+| `tools/archiwum.cjs` | skrócony zapis zakupów i zgód usuniętego konta (`arch:`), tylko odczyt: na wniosek tej osoby albo przy roszczeniu |
 | `src/rabaty.js`, `src/najnizsza.js` | kody rabatowe i najniższa cena z 30 dni |
 | `src/admin.js`, `src/recenzje.js` | panel `/admin/`, recenzje kursów |
 | `src/certyfikaty.js` | zapis postępu i certyfikaty (próg quizu 70%, numer `HOEBM-<kurs>-<rr>-<6 znaków>`) |
@@ -41,7 +42,8 @@ Produkcja: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe live od 14.12
 | `POST /api/konto/portal` | Stripe Customer Portal (faktury, płatności) |
 | `POST /api/konto/zgody` `{newsletter}` | zmiana zgody na newsletter |
 | `POST /api/konto/odstap` `{zakup, potwierdz: true}` | odstąpienie od umowy (konsultacje); e-mail do kupującego i na info@, zwrot ręcznie w Stripe |
-| `POST /api/konto/usun` `{potwierdz: true}` | usuwa konto; wszystkie trwające abonamenty anulowane od razu, sesje unieważnione |
+| `POST /api/konto/usun` `{potwierdz: true}` | usuwa konto; wszystkie trwające abonamenty anulowane od razu, sesje unieważnione; zostaje skrócony zapis `arch:<email>:<znacznik>`, który nie daje dostępu i wygasa 31 grudnia po `ARCH_LAT` latach (`index.js`) |
+| `POST /api/uwagi` `{zrodlo, tresc, email, gdzie, url, urzadzenie, jezyk, czas, pulapka}` | formularz „Zgłoś uwagę” (`zrodlo`: `kursy` albo `surgitome`): e-mail na info@, bez zapisu w KV i w logach; 10/h na IP |
 | `GET /api/tresc/<slug>` | zamknięte lekcje + podpisane filmy (tylko z dostępem); quizy bez kluczy (`ok`) i wyjaśnień (`why`) |
 | `GET /api/plik/<slug>/img|pliki/<nazwa>?x=&p=` | obrazek lub załącznik (podpisany link) |
 | `GET /api/postep/<kurs>` · `POST /api/postep/<kurs>` `{ukonczone, quizy}` | postęp na koncie (dopisywany, nigdy cofany); quizy ocenia serwer z odpowiedzi |
@@ -95,18 +97,22 @@ Wszystkie kroki są zrobione (produkcja działa); lista zostaje na wypadek stawi
 
 Rekord `cert:<numer>` w KV nie ma e-maila ani powiązania z kontem (Polityka prywatności 3.4, Regulamin § 8). Usunięcie konta kasuje postęp (`usunDaneKursanta`), certyfikat zostaje.
 
+Unieważnienie na prośbę osoby usuwa też jej dane: w rekordzie zostaje tylko `{nr, wazny: false, lang}`. Nie zmieniaj ręcznie samego pola `wazny`, bo imię i nazwisko zostałyby w bazie.
+
 ```bash
-npx wrangler@4 kv key get --binding DOSTEP --remote "cert:HOEBM-302-26-XXXXXX"   # podgląd
-npx wrangler@4 kv key put --binding DOSTEP --remote "cert:HOEBM-302-26-XXXXXX" '{…,"wazny":false}'   # unieważnienie: strona pokazuje „Certyfikat unieważniony”
+node tools/uniewaznij-certyfikat.cjs HOEBM-302-26-XXXXXX                # podgląd, nic nie zmienia
+node tools/uniewaznij-certyfikat.cjs HOEBM-302-26-XXXXXX --uniewaznij   # nie da się cofnąć; strona pokazuje „Certyfikat unieważniony”
 npx wrangler@4 kv key delete --binding DOSTEP --remote "cert:HOEBM-302-26-XXXXXX"   # usunięcie (sprzeciw): strona pokazuje „Nie ma takiego certyfikatu”
 ```
+
+Po unieważnieniu i po usunięciu konto nie pokazuje tego certyfikatu. Kursant, który ma dostęp i ukończony kurs, może wystawić nowy, z nowym numerem.
 
 ## Bezpieczeństwo (audyt 14.12.2026)
 
 - Adresy powrotu i CORS tylko z `SITE` (houseofebm.com, www); localhost wyłącznie w trybie DEV. `DEV` jest tylko w `.dev.vars`; na produkcji `npx wrangler secret list` nie może go pokazać.
 - Sesja po zakupie tylko dla zalogowanego kupującego (`metadata.konto`); e-mail wpisany w Stripe niczego nie dowodzi.
 - Link logowania jednorazowy (`ul:<podpis>`), z losowym składnikiem. Wersja sesji `sv:<email>`: wylogowanie wszędzie i usunięcie konta unieważniają wydane sesje; klucz wygasa po 61 dniach.
-- Limit zapytań na IP (`ip:<trasa>:<skrót>`, 1 h): `/api/zaloguj`, `/api/zaloguj/google`, `/api/kup` po 30. W KV tylko skrót adresu.
+- Limit zapytań na IP (`ip:<trasa>:<skrót>`, 1 h): `/api/zaloguj`, `/api/zaloguj/google`, `/api/kup` po 30, `/api/uwagi` 10. W KV tylko skrót adresu.
 - Logi bez adresów e-mail.
 - Nagłówki każdej odpowiedzi: HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`.
 - CI: `KURSY_TRESC_TOKEN` tylko w kroku checkout kursy-tresc; job widzi jedynie `MA_TRESC` (true/false).

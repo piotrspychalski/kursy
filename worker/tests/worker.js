@@ -1205,7 +1205,7 @@ test('kod na abonament: tylko po zalogowaniu i raz na konto, także innym kodem;
   assert.equal((await kup('PARTNER_A', ala)).status, 200);
   // Kasa: cena z kodem, cena później, odnawianie i trzy warunki (limit Stripe: 1200 znaków)
   const kasa = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body), tekst = kasa.get('custom_text[submit][message]');
-  assert.ok(tekst.includes(`Z kodem PARTNER_A: ${WAR} ${pod.zasady.pl}`)); assert.ok(tekst.length <= 1200, tekst.length); assert.equal(kasa.get('metadata[rabat_warunki]'), WAR);
+  assert.ok(tekst.includes(`Z kodem PARTNER_A: ${WAR} ${pod.zasady.pl}`)); assert.ok(tekst.length <= 1200, tekst.length); assert.match(tekst, /Certyfikaty przy Abonamencie z tym kodem: po 8 tygodniach od zakupu i po opłacie za drugi miesiąc\.$/); assert.equal(kasa.get('metadata[rabat_warunki]'), WAR);
   stripeOdp['checkout/sessions/cs_test_k1'] = { id: 'cs_test_k1', status: 'open' }; stripeOdp['checkout/sessions/cs_test_k1/expire'] = { id: 'cs_test_k1', status: 'expired' };
   stripeOdp['checkout/sessions'] = { id: 'cs_test_k2', url: 'https://checkout.stripe.com/c/pay/k2' };
   zadania = [];
@@ -1218,7 +1218,7 @@ test('kod na abonament: tylko po zalogowaniu i raz na konto, także innym kodem;
   { const ida = await zaloguj(env, 'ida@example.com'); zadania = [];
     await zapytanie(env, 'POST', '/api/kup', { produkt: 'abonament:miesiac', wroc: SITE + '/kursy/', zgoda14: true, kod: 'PARTNER_A', jezyk: 'en' }, bearer(ida.sesja));
     const f = new URLSearchParams(zadania.find(x => x.u.endsWith('checkout/sessions')).o.body);
-    assert.ok(f.get('custom_text[submit][message]').includes(`With code PARTNER_A: ${pod.warunki.en} ${pod.zasady.en}`)); assert.equal(f.get('metadata[rabat_warunki]'), pod.warunki.en);
+    assert.ok(f.get('custom_text[submit][message]').includes(`With code PARTNER_A: ${pod.warunki.en} ${pod.zasady.en}`)); assert.equal(f.get('metadata[rabat_warunki]'), pod.warunki.en); assert.match(f.get('custom_text[submit][message]'), /Certificates for a Subscription bought with this code: 8 weeks after purchase and after the payment for the second month\.$/); assert.ok(f.get('custom_text[submit][message]').length <= 1200);
     assert.ok(trescPotwierdzenia(env, { produkt: 'abonament:miesiac', nazwa: 'x', kwota: 1225, waluta: 'pln', kiedy: teraz(), abonament: 'month', jezyk: 'en', rabat: 'PARTNER_A', rabatWarunki: pod.warunki.en }).text.includes(`- Discount code PARTNER_A: ${pod.warunki.en}\n- Code terms: ${pod.zasady.en}`)); }
   // Po opłaceniu: żaden kod na abonament, w podglądzie i w kasie, także po zakończeniu abonamentu; pełna cena i inne konto — tak
   await oplac('cs_test_k2', 'ala@example.com', 'ala@example.com', 'PARTNER_B', 'sub_ala');
@@ -1240,6 +1240,20 @@ test('kod na abonament: tylko po zalogowaniu i raz na konto, także innym kodem;
   assert.equal((await kup('PARTNER_A', ewa)).d.blad, 'abonament_trwa');
   await koniec('sub_ewa');
   assert.equal((await podglad('PARTNER_A', ewa)).status, 200);
+});
+
+test('abonament anulowany na koniec okresu: znacznik koniec, znika po cofnięciu anulowania; zakup z kodem podaje wersję Regulaminu', async () => {
+  const { abonamentyZKodem } = await import(path.join(TMP, 'index.js'));
+  const env = srodowisko(), czytaj = () => env.DOSTEP.get('u:kon@example.com', 'json'), doKiedy = teraz() + 30 * 86400;
+  stripeOdp['subscriptions/sub_kon'] = { id: 'sub_kon', object: 'subscription', status: 'active', current_period_end: doKiedy };
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_kon', amount_total: 1225, customer_details: { email: 'kon@example.com' }, subscription: 'sub_kon', invoice: 'in_kon', metadata: { produkt: 'abonament:miesiac', rabat: 'PARTNER_A', regulamin: '2026-12-16-2' } }) } });
+  assert.equal('koniec' in (await czytaj()).abonament, false);
+  assert.equal((await abonamentyZKodem(env, await czytaj()))[0].regulamin, '2026-12-16-2');
+  const zmiana = o => webhook(env, { type: 'customer.subscription.updated', data: { object: { id: 'sub_kon', object: 'subscription', status: 'active', current_period_end: doKiedy, ...o } } });
+  for (const [o, jest] of [[{ cancel_at_period_end: true }, true], [{ cancel_at_period_end: false, cancel_at: null }, false], [{ cancel_at: doKiedy }, true]]) {
+    await zmiana(o); const a = (await czytaj()).abonament;
+    assert.deepEqual([a.koniec === true, a.do, a.produkt], [jest, doKiedy, 'abonament:miesiac']);
+  }
 });
 
 test('opłaty abonamentu z kodem: pierwsza i odnowienia liczone raz, oba formaty zdarzeń Stripe, zostają po anulowaniu, znikają z kontem', async () => {
@@ -1374,6 +1388,155 @@ test('recenzja RABATY: zwrot wcześniejszego Pakietu nie skraca późniejszego; 
   const usun = () => zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(s.sesja)).then(x => x.status);
   const err = console.error; console.error = () => {}; assert.ok(await usun() >= 500); console.error = err; assert.ok(await U(env), 'dane zostają, dopóki abonamenty nie są anulowane');
   awaria = false; assert.equal(await usun(), 200); assert.deepEqual(stan, { sub_a: 'canceled', sub_b: 'canceled' }); assert.equal(await U(env), null);
+});
+
+// ── po publikacji 16.12: skrócony zapis po usunięciu konta, historia zgody, formularz uwag (PRAWNE-specyfikacja-kodu, S1–S3)
+const zArch = env => [...env.DOSTEP.m.keys()].filter(k => k.startsWith('arch:'));
+const usunKonto = (env, s) => zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(s.sesja));
+async function kontoZZakupami(env, e) {
+  const s = await zaloguj(env, e);
+  stripeOdp['subscriptions/sub_ar'] = { id: 'sub_ar', status: 'active', current_period_end: teraz() + 9e5 };
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_live_kurs', payment_intent: 'pi_ar', amount_total: 9900, customer_details: { email: e, name: 'Jan Tajny' }, metadata: { produkt: 'kurs:test-platny', regulamin: '2026-12-13', zgoda_14dni: '2026-12-16T10:00:00.000Z' } }) } });
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_live_abo', subscription: 'sub_ar', invoice: 'in_ar1', amount_total: 100, customer_details: { email: e }, metadata: { produkt: 'abonament:miesiac', regulamin: '2026-12-13', rabat: 'TEST_ABO', rabat_warunki: 'warunki' } }) } });
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_proba', customer_details: { email: e } }) } });
+  await zapytanie(env, 'POST', '/api/konto/zgody', { newsletter: true }, bearer(s.sesja));
+  return s;
+}
+
+test('usunięcie konta: zostaje tylko skrócony zapis zakupów i zgód (do 31 grudnia za 6 lat); nie daje dostępu; nowe konto ma własny', async () => {
+  const env = srodowisko(), e = 'arch@example.com', put = env.DOSTEP.put, op = {};
+  env.DOSTEP.put = async (k, v, o) => { op[k] = o || {}; return put(k, v, o); };
+  const s = await kontoZZakupami(env, e);
+  assert.ok(maDostep(await env.DOSTEP.get('u:' + e, 'json'), KURS));
+  assert.equal((await usunKonto(env, s)).status, 200);
+  for (const k of [...env.DOSTEP.m.keys()].filter(x => x.includes(e) || (env.DOSTEP.m.get(x) || '').includes(e))) assert.ok(op[k].expiration || op[k].expirationTtl, `${k} bez terminu`);
+  assert.equal(await env.DOSTEP.get('op:sub_ar'), null);
+  assert.equal(zArch(env).length, 1);
+  const k1 = zArch(env)[0], a = await env.DOSTEP.get(k1, 'json');
+  const koniec = new Date(op[k1].expiration * 1000).toLocaleString('sv-SE', { timeZone: 'Europe/Warsaw' });
+  assert.equal(koniec, `${+new Date(a.usunieto * 1000).toLocaleString('sv-SE', { timeZone: 'Europe/Warsaw' }).slice(0, 4) + 6}-12-31 23:59:59`);
+  assert.deepEqual(Object.keys(a).sort(), ['email', 'newsletter', 'regulamin', 'usunieto', 'zakupy']);
+  assert.deepEqual(Object.keys(a.zakupy).sort(), ['cs_live_abo', 'cs_live_kurs'], 'bez zakupu testowego');
+  assert.equal(a.zakupy.cs_live_kurs.zgoda14, '2026-12-16T10:00:00.000Z'); assert.equal(a.zakupy.cs_live_kurs.kwota, 9900);
+  assert.equal(a.zakupy.cs_live_abo.rabat, 'TEST_ABO'); assert.equal(a.zakupy.cs_live_abo.rabatWarunki, 'warunki');
+  assert.equal(a.zakupy.cs_live_abo.oplaty.in_ar1.kwota, 100);
+  assert.equal(a.newsletter.length, 1); assert.equal(a.newsletter[0].tak, true); assert.equal(a.regulamin.wersja, '2026-12-13');
+  assert.ok(!/Jan|cus_|cus1|gratis|certyfikaty/.test(JSON.stringify(a)), 'bez imienia i klienta Stripe');
+  // Nowe konto na ten adres: bez dostępu, także gdy Stripe ponowi stare zdarzenie albo ktoś otworzy stary adres ?kupiono=
+  const s2 = await zaloguj(env, e);
+  assert.deepEqual([s2.kursy.includes(KURS), s2.abonament, s2.zgody.newsletter], [false, null, false]);
+  const stary = sesjaCheckout({ id: 'cs_live_kurs', customer_details: { email: e } });
+  assert.equal((await webhook(env, { type: 'checkout.session.completed', data: { object: stary } })).status, 200);
+  stripeOdp['checkout/sessions/cs_live_kurs'] = stary;
+  const p = await zJson(await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_live_kurs' }));
+  assert.deepEqual([p.status, p.d.blad], [410, 'konto_usuniete']);
+  assert.ok(!maDostep(await env.DOSTEP.get('u:' + e, 'json'), KURS));
+  // Nowy zakup działa, a usunięcie drugiego konta nie nadpisuje pierwszego zapisu
+  const przed = await env.DOSTEP.get(k1), zegar = Date.now;
+  try {
+    Date.now = () => zegar() + 60e3;
+    await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_live_nowy', customer_details: { email: e } }) } });
+    assert.ok(maDostep(await env.DOSTEP.get('u:' + e, 'json'), KURS));
+    assert.equal((await usunKonto(env, s2)).status, 200);
+  } finally { Date.now = zegar; }
+  assert.equal(zArch(env).length, 2); assert.equal(await env.DOSTEP.get(k1), przed);
+  // Konto bez zakupów i bez zgody nie zostawia zapisu
+  const s3 = await zaloguj(env, 'pusto@example.com');
+  assert.equal((await usunKonto(env, s3)).status, 200);
+  assert.equal(zArch(env).length, 2);
+});
+
+test('usunięcie konta: termin liczony z roku w Polsce, także w noc sylwestrową', async () => {
+  const { koniecArchiwum } = await import(path.join(TMP, 'index.js'));
+  const t = x => Date.parse(x) / 1000;
+  assert.equal(koniecArchiwum(t('2026-12-31T22:30:00Z')), t('2032-12-31T22:59:59Z'));
+  assert.equal(koniecArchiwum(t('2026-12-31T23:30:00Z')), t('2033-12-31T22:59:59Z'), 'w Polsce już 2027');
+});
+
+test('usunięcie konta: awaria zapisu skróconego niczego nie kasuje ani nie anuluje; awaria Stripe wycofuje zapis; ponowienie daje jeden zapis z opłatami', async () => {
+  const env = srodowisko(), e = 'awaria@example.com', { put, delete: del } = env.DOSTEP, s = await kontoZZakupami(env, e);
+  const stan = () => JSON.stringify([...env.DOSTEP.m].sort()), przed = stan();
+  env.DOSTEP.put = async (k, ...x) => { if (k.startsWith('arch:')) throw new Error('KV 429'); return put(k, ...x); };
+  zadania = [];
+  assert.equal((await usunKonto(env, s)).status, 500);
+  assert.equal(stan(), przed, 'nic nie zniknęło'); assert.ok(!zadania.some(z => z.o.method === 'DELETE'), 'abonament nietknięty');
+  env.DOSTEP.put = put;
+  const dobry = stripeOdp['subscriptions/sub_ar']; stripeOdp['subscriptions/sub_ar'] = o => o.method === 'DELETE' ? undefined : dobry;
+  assert.equal((await usunKonto(env, s)).status, 502);
+  assert.equal(stan(), przed, 'Stripe nie odpowiedział: konto zostaje, zapis wycofany');
+  stripeOdp['subscriptions/sub_ar'] = dobry;
+  // Przerwane w połowie: op: już skasowane, rekord konta jeszcze nie. Ponowienie: jeden zapis, opłaty zachowane
+  env.DOSTEP.delete = async k => { if (k === 'u:' + e) throw new Error('KV'); return del(k); };
+  assert.equal((await usunKonto(env, s)).status, 500);
+  assert.equal(await env.DOSTEP.get('op:sub_ar'), null); assert.ok(await env.DOSTEP.get('u:' + e));
+  env.DOSTEP.delete = del;
+  assert.equal((await usunKonto(env, s)).status, 200);
+  assert.equal(zArch(env).length, 1); assert.equal(await env.DOSTEP.get('u:' + e), null);
+  assert.equal((await env.DOSTEP.get(zArch(env)[0], 'json')).zakupy.cs_live_abo.oplaty.in_ar1.kwota, 100);
+});
+
+test('zwrot po usunięciu konta: dopisany do skróconego zapisu (zakup i opłata abonamentu), konto nie wraca', async () => {
+  const env = srodowisko(), e = 'zwrot-arch@example.com', s = await kontoZZakupami(env, e);
+  assert.equal((await usunKonto(env, s)).status, 200);
+  const k = zArch(env)[0], put = env.DOSTEP.put; let termin;
+  env.DOSTEP.put = async (x, v, o) => { if (x === k) termin = o && o.expiration; return put(x, v, o); };
+  stripeOdp['checkout/sessions'] = o => ({ data: zadania.at(-1).u.includes('pi_ar') ? [sesjaCheckout({ id: 'cs_live_kurs', customer_details: { email: e } })] : [] });
+  stripeOdp['invoices/in_ar1'] = { id: 'in_ar1', subscription: 'sub_ar', customer_email: e };
+  await webhook(env, { type: 'charge.refunded', data: { object: { id: 'ch_1', payment_intent: 'pi_ar', invoice: null, amount: 9900, amount_refunded: 9900, refunded: true } } });
+  await webhook(env, { type: 'charge.refunded', data: { object: { id: 'ch_2', payment_intent: 'pi_inny', invoice: 'in_ar1', amount: 100, amount_refunded: 40 } } });
+  delete stripeOdp['checkout/sessions'];
+  const a = await env.DOSTEP.get(k, 'json');
+  assert.ok(a.zakupy.cs_live_kurs.zwrot > 0);
+  assert.equal(a.zakupy.cs_live_abo.oplaty.in_ar1.zwrot, 40); assert.equal(a.zakupy.cs_live_abo.oplaty.in_ar1.zwrocona, undefined);
+  assert.ok(termin > teraz() + 6 * 365 * 86400, 'termin zostaje'); assert.equal(await env.DOSTEP.get('u:' + e), null);
+});
+
+test('zgoda na newsletter: udzielenie, wycofanie i ponowne udzielenie zachowują wszystkie daty; stary wpis bez historii działa', async () => {
+  const env = srodowisko(), e = 'hist@example.com', s = await zaloguj(env, e);
+  const zgoda = v => zapytanie(env, 'POST', '/api/konto/zgody', { newsletter: v }, bearer(s.sesja));
+  await env.DOSTEP.put('u:' + e, JSON.stringify({ ...await env.DOSTEP.get('u:' + e, 'json'), zgody: { newsletter: { tak: true, kiedy: '2026-12-14T08:00:00.000Z', skad: 'link', wersja: '2026-12-13' } } }));
+  await zgoda(true); // bez zmiany: bez wpisu
+  let d;
+  for (const v of [false, true]) { await new Promise(r => setTimeout(r, 5)); d = (await zJson(await zgoda(v))).d; } // różne milisekundy
+  assert.deepEqual(d.zgody, { newsletter: true }, 'na zewnątrz tylko stan bieżący');
+  const n = (await env.DOSTEP.get('u:' + e, 'json')).zgody.newsletter;
+  assert.deepEqual([n.tak, n.historia.map(x => x.tak)], [true, [true, false]]);
+  assert.deepEqual(n.historia[0], { tak: true, kiedy: '2026-12-14T08:00:00.000Z', skad: 'link', wersja: '2026-12-13' });
+  assert.equal((await usunKonto(env, s)).status, 200);
+  const a = await env.DOSTEP.get(zArch(env)[0], 'json');
+  assert.deepEqual(a.newsletter.map(x => x.tak), [true, false, true]); assert.equal(new Set(a.newsletter.map(x => x.kiedy)).size, 3);
+  assert.deepEqual(a.zakupy, {});
+});
+
+test('uwagi: e-mail na info@ z adresem do odpowiedzi; limity pól, pułapka, 10 na godzinę; bez śladu treści w KV i logach; awaria zgłoszona', async () => {
+  const env = srodowisko({ RESEND_KEY: 're_test' }), ip = { 'CF-Connecting-IP': '203.0.113.50' };
+  const uwaga = (o, nagl = ip) => zapytanie(env, 'POST', '/api/uwagi', { zrodlo: 'kursy', tresc: 'SEKRETNA treść\r\ndruga linia', email: 'kto@example.com', gdzie: 'EBM 101 · 01-02 Wstęp', url: SITE + '/kursy/#/ebm-101/01-02', urzadzenie: 'telefon, 375×812', jezyk: 'pl', czas: '2026-12-16T10:00:00Z', pulapka: '', ...o }, nagl);
+  const logi = [], { error, log: l0 } = console; console.error = console.log = (...a) => logi.push(a.join(' '));
+  const fetch0 = globalThis.fetch;
+  try {
+    zadania = [];
+    assert.equal((await uwaga()).status, 200);
+    let m = maileDo()[0];
+    assert.deepEqual([m.to, m.reply_to, m.subject], [['info@houseofebm.com'], 'kto@example.com', 'Kursy HoEBM — uwaga: EBM 101 · 01-02 Wstęp']);
+    assert.match(m.text, /^SEKRETNA treść\ndruga linia\n/); assert.match(m.text, /Kurs \/ lekcja: EBM 101/); assert.equal(m.html, undefined);
+    zadania = [];
+    assert.equal((await uwaga({ zrodlo: 'surgitome', tresc: 'x'.repeat(5000) + 'KONIEC', email: 'nie-adres', gdzie: 'Lobektomia\r\nBcc: zly@example.com\u0000', url: 'u'.repeat(900) })).status, 200);
+    m = maileDo()[0];
+    assert.equal(m.subject, 'SURGITOME — uwaga: Lobektomia Bcc: zly@example.com'); assert.equal(m.reply_to, 'info@houseofebm.com');
+    assert.equal(m.text.match(/^x+/)[0].length, 4000); assert.ok(!m.text.includes('KONIEC')); assert.ok(!m.text.includes('u'.repeat(501))); assert.match(m.text, /E-mail: nie-adres/);
+    zadania = [];
+    assert.equal((await uwaga({ pulapka: 'bot' })).status, 200); assert.equal(maileDo().length, 0, 'pułapka: bez wysyłki');
+    assert.equal((await zJson(await uwaga({ tresc: ' \n\u0007 ' }))).d.blad, 'brak_tresci');
+    for (const z of ['inne', '__proto__', undefined]) assert.equal((await zJson(await uwaga({ zrodlo: z }))).d.blad, 'zle_zrodlo');
+    for (let i = 7; i < 10; i++) assert.equal((await uwaga()).status, 200);
+    assert.equal((await uwaga()).status, 429, '11. w godzinie');
+    globalThis.fetch = async () => new Response('{"message":"SEKRETNA kto@example.com"}', { status: 422 });
+    assert.equal((await uwaga({}, {})).status, 502, 'awaria Resend');
+    const bezKlucza = srodowisko();
+    assert.equal((await zapytanie(bezKlucza, 'POST', '/api/uwagi', { zrodlo: 'kursy', tresc: 'SEKRETNA' })).status, 502, 'bez wysyłki nie mówimy „wysłana”');
+  } finally { console.error = error; console.log = l0; globalThis.fetch = fetch0; }
+  assert.deepEqual([...env.DOSTEP.m.keys()].map(k => k.slice(0, 9)), ['ip:uwagi:'], 'w KV tylko licznik IP');
+  assert.ok(logi.length && !/SEKRETNA|kto@|EBM 101/.test([...logi, ...env.DOSTEP.m.values()].join('\n')));
 });
 
 for (const [nazwa, f] of testy) {

@@ -1,8 +1,8 @@
-// Zgłaszanie uwag (jak w SURGITOME): przycisk z dymkiem w górnym pasku → formularz → Web3Forms → e-mail do autora.
-// Klucz Web3Forms (content/site.json: "uwagiKlucz") jest publiczny z założenia: pozwala tylko wysłać wiadomość
-// na adres przypisany do klucza; adresu nie ma na stronie. Bez klucza albo przy błędzie: zapasowo program pocztowy.
+// Zgłaszanie uwag (jak w SURGITOME): przycisk z dymkiem w górnym pasku → formularz → Worker (/api/uwagi) → e-mail do autora.
+// Serwer uwagi nie zapisuje (Polityka 3.8). Bez adresu Workera albo przy błędzie: zapasowo program pocztowy.
 const UWAGI = (() => {
-  const URL_W3F = 'https://api.web3forms.com/submit', MAIL = 'info@houseofebm.com';
+  const API = KATALOG.api || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : null);
+  const MAIL = 'info@houseofebm.com';
   const okMail = s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 
   // Gdzie jest kursant: kurs, lekcja, urządzenie, adres i czas (dołączane do każdej uwagi)
@@ -62,25 +62,23 @@ const UWAGI = (() => {
     const c = kontekst();
     if (!msg) { stan(t('Wpisz treść uwagi.', 'Enter your feedback.'), 'zle'); $('#uwTresc', d).focus(); return; }
     if ($('#uwPulapka', d).value) { stan(t('Dziękuję, uwaga wysłana.', 'Thank you, your feedback has been sent.'), 'ok'); return; } // pułapka na boty
-    // W polu e-mail coś, co nie jest adresem: dopisz na końcu uwagi (Web3Forms odrzuciłby zły adres jako spam)
+    // W polu e-mail coś, co nie jest adresem: dopisz na końcu uwagi
     if (mail && !okMail(mail)) { msg += ' ' + mail; mail = ''; }
-    if (!KATALOG.uwagi) { stan(t('Wysyłka z formularza nie jest jeszcze włączona.', 'Sending from this form is not enabled yet.'), 'zle', mailto(msg, c)); return; }
-    const dane = { access_key: KATALOG.uwagi, subject: temat(c), from_name: 'Kursy House of EBM', botcheck: false,
-      'Uwaga': msg, 'Kurs / lekcja': c.gdzie, 'Urządzenie': c.urzadzenie, 'Adres strony': c.url, 'Czas (UTC)': c.czas };
-    if (mail) { dane.email = mail; dane.replyto = mail; }
+    if (!API) { stan(t('Wysyłka z formularza nie jest jeszcze włączona.', 'Sending from this form is not enabled yet.'), 'zle', mailto(msg, c)); return; }
+    const dane = { zrodlo: 'kursy', tresc: msg, email: mail, gdzie: c.gdzie, url: c.url, urzadzenie: c.urzadzenie, jezyk: JEZYK, czas: c.czas, pulapka: '' };
     const b = $('#uwWyslij', d); b.disabled = true; stan(t('Wysyłanie…', 'Sending…'));
     try {
-      const r = await fetch(URL_W3F, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(dane) });
+      const r = await fetch(API + '/api/uwagi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dane) });
       const j = await r.json().catch(() => ({}));
-      if (r.ok && j.success === true) {
+      if (r.ok && j.ok === true) {
         stan(t('Dziękuję, uwaga wysłana.', 'Thank you, your feedback has been sent.'), 'ok'); $('#uwTresc', d).value = '';
         zamykanie = setTimeout(() => { if (d.open) d.close(); }, 1800);
         return;
       }
-      throw new Error(j.message || '');
+      throw new Error(r.status === 429 ? 'limit' : '');
     } catch (err) {
       b.disabled = false;
-      stan(t('Nie udało się wysłać.', 'Could not send.') + (err.message && !(err instanceof TypeError) ? ` (${String(err.message).slice(0, 120)})` : ''), 'zle', mailto(msg, c));
+      stan(err.message === 'limit' ? t('Za dużo uwag z tej sieci. Spróbuj ponownie za godzinę.', 'Too much feedback from this network. Please try again in an hour.') : t('Nie udało się wysłać.', 'Could not send.'), 'zle', mailto(msg, c));
     }
   }
 

@@ -76,6 +76,18 @@ Postep.quiz('z', 'q', 2); Postep.ukoncz('z', 'q');
 Postep.quiz('z', 'q', 1);
 ok(Postep.wczytaj('z').quiz.q === 2 && !Postep.wczytaj('z').odp && Postep.wczytaj('z').done[0] === 'q' && !Object.keys(PS.kolejka).length, 'haki: zapis lokalny działa, bez konta nic nie czeka na wysłanie');
 
+// Blokada certyfikatu przy Abonamencie z kodem (Regulamin § 7 ust. 3 lit. g): teksty ramki
+const DZ = 86400, T0 = Date.UTC(2027, 1, 1, 11) / 1000, bl = (o, teraz = T0) => PS.tekstBlokady({ od: T0 + 56 * DZ, czekaNaOplate: true, ...o }, teraz);
+ok(/^Certyfikat odbierzesz od 29 marca 2027.*, po opłacie za drugi miesiąc Abonamentu\. Twój postęp jest zapisany\.$/.test(bl({})), 'blokada: data i opłata');
+ok(/^Certyfikat odbierzesz od 29 marca 2027 o \d\d:\d\d\. Twój/.test(bl({ czekaNaOplate: false })), 'blokada: po opłacie sama data');
+ok(bl({}, T0 + 57 * DZ) === 'Certyfikat odbierzesz po opłacie za drugi miesiąc Abonamentu. Twój postęp jest zapisany.', 'blokada: po terminie sama opłata');
+ok(bl({ czekaNaOplate: false, koniec: T0 + 60 * DZ }).includes('Ostatni dzień odbioru: 2 kwietnia 2027'), 'blokada: anulowany abonament podaje ostatni dzień');
+ok([{ koniec: T0 + 28 * DZ }, { koniec: T0 + 50 * DZ, czekaNaOplate: false }].every(o => /zanim spełnisz warunki/.test(bl(o)) && !/odbierzesz/.test(bl(o))), 'blokada: abonament kończy się za wcześnie, bez obietnicy daty');
+ok(/Spróbuj później/.test(PS.tekstBlokady({ nieznana: true })), 'blokada: brak danych');
+api.ustawJezyk('en');
+ok(/^You can claim your Certificate from 29 March 2027.*, after the payment for the second month of the Subscription\. Your progress is saved\.$/.test(bl({})), 'blokada: po angielsku');
+api.ustawJezyk('pl');
+
 // Powiększanie obrazków z klawiatury: przyciskiem jest tylko obrazek pomniejszony w tekście i bez linku
 const obrazek = (naturalWidth, wLinku = false) => {
   const a = {}, h = {}, kl = new Set();
