@@ -14,7 +14,23 @@ const POSTEP_SERWER = (() => {
   const certOtwarty = () => t('Certyfikat za ten kurs jest w każdym płatnym dostępie: w kursie płatnym, Ścieżce EBM, Abonamencie i Pakiecie rocznym.',
     'A certificate for this course comes with any paid access: a paid course, the EBM Path, the Subscription or the Annual Package.');
   const BLEDY = () => ({ kurs_nieukonczony: t('Serwer nie ma jeszcze wszystkich ukończonych lekcji. Odśwież stronę za chwilę.', 'The server does not have all your completed lessons yet. Refresh the page in a moment.'),
-    zle_imie: t('Wpisz imię i nazwisko (litery, spacje, łącznik).', 'Enter your first and last name (letters, spaces, hyphen).'), certyfikat_platny: t('Certyfikat jest dostępny przy płatnym dostępie.', 'The certificate is available with paid access.') });
+    zle_imie: t('Wpisz imię i nazwisko (litery, spacje, łącznik).', 'Enter your first and last name (letters, spaces, hyphen).'), certyfikat_platny: t('Certyfikat jest dostępny przy płatnym dostępie.', 'The certificate is available with paid access.'),
+    certyfikat_sprobuj_pozniej: t('Nie możemy teraz sprawdzić warunków Certyfikatu. Spróbuj później. Twój postęp jest zapisany.', 'We cannot check the Certificate conditions right now. Try again later. Your progress is saved.') });
+  // Abonament z kodem rabatowym (Regulamin § 7 ust. 3 lit. g): od kiedy certyfikat. b = {od, czekaNaOplate, koniec?} albo {nieznana} z serwera.
+  // Godzina przy dacie, bo serwer liczy pełne 56 dni od chwili zakupu
+  const dzien = (s, godz) => { const d = new Date(s * 1000), j = t('pl-PL', 'en-GB');
+    return d.toLocaleDateString(j, { day: 'numeric', month: 'long', year: 'numeric' }) + (godz ? t(' o ', ' at ') + d.toLocaleTimeString(j, { hour: '2-digit', minute: '2-digit' }) : ''); };
+  function tekstBlokady(b, teraz = Date.now() / 1000) {
+    if (b.nieznana) return BLEDY().certyfikat_sprobuj_pozniej;
+    const zapisany = t('Twój postęp jest zapisany.', 'Your progress is saved.'), od = dzien(b.od, true);
+    // Abonament kończy się, zanim warunki mogą być spełnione: kolejnej opłaty nie będzie albo termin wypada po końcu dostępu
+    if (b.koniec && (b.czekaNaOplate || b.koniec < b.od)) return t(`Abonament kończy się ${dzien(b.koniec)}, zanim spełnisz warunki Certyfikatu przy Abonamencie z kodem (8 tygodni i opłata za drugi miesiąc). Wydamy go po wznowieniu Abonamentu bez kodu albo po zakupie Kursu. ${zapisany}`,
+      `Your Subscription ends on ${dzien(b.koniec)}, before the Certificate conditions for a Subscription bought with a code are met (8 weeks and the payment for the second month). We will issue it after you renew the Subscription without a code or buy the Course. ${zapisany}`);
+    const kiedy = b.od <= teraz ? t('Certyfikat odbierzesz po opłacie za drugi miesiąc Abonamentu.', 'You can claim your Certificate after the payment for the second month of the Subscription.')
+      : b.czekaNaOplate ? t(`Certyfikat odbierzesz od ${od}, po opłacie za drugi miesiąc Abonamentu.`, `You can claim your Certificate from ${od}, after the payment for the second month of the Subscription.`)
+        : t(`Certyfikat odbierzesz od ${od}.`, `You can claim your Certificate from ${od}.`);
+    return `${kiedy} ${b.koniec ? t(`Ostatni dzień odbioru: ${dzien(b.koniec)}, bo wtedy kończy się Abonament. `, `Last day to claim it: ${dzien(b.koniec)}, when your Subscription ends. `) : ''}${zapisany}`;
+  }
 
   // Kolejka zdarzeń do wysłania: kurs → {ukonczone}; wysyłka po chwili ciszy, ponowienie przy błędzie sieci
   const kolejka = {};
@@ -98,6 +114,8 @@ const POSTEP_SERWER = (() => {
         <p><a class="btn" href="${adresCert(d.certyfikat)}">${t('Zobacz i pobierz PDF', 'View and download PDF')}</a></p>`;
     } else if (!d.uprawniony) {
       box.innerHTML = `<h2>${t('Certyfikat ukończenia', 'Certificate of completion')}</h2><p>${t(`Postęp zapisuje się na Twoim koncie (ukończone ${d.ukonczonych}/${d.lekcji}).`, `Your progress is saved to your account (completed ${d.ukonczonych}/${d.lekcji}).`)} ${certOtwarty()}</p>`;
+    } else if (d.ukonczony && d.blokada) {
+      box.innerHTML = `<h2>${t('Certyfikat ukończenia', 'Certificate of completion')}</h2><p>${t('Gratulacje, kurs ukończony.', 'Congratulations, you have completed the course.')} ${tekstBlokady(d.blokada)}</p>`;
     } else if (d.ukonczony) {
       box.innerHTML = `<h2>${t('Certyfikat ukończenia', 'Certificate of completion')}</h2><p>${t('Gratulacje, kurs ukończony. Wpisz imię i nazwisko tak, jak mają być na certyfikacie. Sprawdź pisownię: później zmiana jest możliwa tylko przez info@houseofebm.com.', 'Congratulations, you have completed the course. Enter your name exactly as it should appear on the certificate. Check the spelling: later changes are only possible via info@houseofebm.com.')}</p>
         <form class="k-wiersz c-form"><input name="imie" autocomplete="name" required minlength="3" maxlength="80" placeholder="${t('Imię i nazwisko', 'First and last name')}" value="${esc(d.imie || '')}" aria-label="${t('Imię i nazwisko na certyfikacie', 'Name on the certificate')}"><button class="btn" type="submit">${t('Wystaw certyfikat', 'Issue certificate')}</button></form>
@@ -109,7 +127,7 @@ const POSTEP_SERWER = (() => {
         const { status, d: r } = await KONTO.api('POST', `/api/certyfikat/${k.slug}`, { imie: f.imie.value });
         b.disabled = false;
         if (status === 200) { location.href = adresCert(r.nr); return; }
-        info.hidden = false; info.textContent = BLEDY()[r && r.blad] || t('Nie udało się wystawić certyfikatu. Spróbuj ponownie albo napisz na info@houseofebm.com.', 'Could not issue the certificate. Try again or write to info@houseofebm.com.');
+        info.hidden = false; info.textContent = (r && r.blad === 'certyfikat_za_wczesnie' && tekstBlokady(r)) || BLEDY()[r && r.blad] || t('Nie udało się wystawić certyfikatu. Spróbuj ponownie albo napisz na info@houseofebm.com.', 'Could not issue the certificate. Try again or write to info@houseofebm.com.');
       });
     } else {
       const q = d.quizyDoZaliczenia || [], blok = d.zablokowane || [], linki = ids => ids.map(id => `<a href="#/${k.slug}/${esc(id)}">${esc(tytul(id))}</a>`).join(', ');
@@ -122,13 +140,14 @@ const POSTEP_SERWER = (() => {
         ${blok.length ? `<p>${t(`Quizy zablokowane po wykorzystaniu prób: ${linki(blok)}. Możesz poprosić o odblokowanie każdego z nich (3 nowe próby): napisz na info@houseofebm.com. Pierwsze odblokowanie przysługuje zawsze (<a href="../regulamin/#certyfikat">Regulamin, § 8</a>).`,
           `Quizzes locked after all attempts were used: ${linki(blok)}. You can ask to unlock each of them (3 new attempts): write to info@houseofebm.com. The first unlock is always granted (<a href="../terms/#certyfikat">Terms of Service, § 8</a>).`)}</p>` : ''}
         ${lok.length ? `<p>${t(`Ukończone w tej przeglądarce, ale jeszcze niepotwierdzone na koncie (${lok.length}): ${lok.length <= 12 ? linki(lok) : linki(lok.slice(0, 12)) + ' i inne'}. Lekcja liczy się do certyfikatu, gdy po zalogowaniu obejrzysz w niej film albo przeczytasz tekst; potwierdzenie przyjdzie samo.`,
-          `Completed in this browser but not yet confirmed on your account (${lok.length}): ${lok.length <= 12 ? linki(lok) : linki(lok.slice(0, 12)) + ' and others'}. A lesson counts towards the certificate once you watch its video or read its text while signed in; the confirmation will follow automatically.`)}</p>` : ''}`;
+          `Completed in this browser but not yet confirmed on your account (${lok.length}): ${lok.length <= 12 ? linki(lok) : linki(lok.slice(0, 12)) + ' and others'}. A lesson counts towards the certificate once you watch its video or read its text while signed in; the confirmation will follow automatically.`)}</p>` : ''}
+        ${d.blokada && !d.blokada.nieznana ? `<p>${tekstBlokady(d.blokada)}</p>` : ''}`;
     }
     const cel = $('.start', app);
     cel ? cel.after(box) : app.firstElementChild.appendChild(box);
   }
 
-  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return { polacz, kolejka, scal };
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return { polacz, kolejka, scal, tekstBlokady };
   // Bez logowania: zachęta do konta (certyfikat i postęp na każdym urządzeniu). Baner na stronie kursu można zamknąć
   // i nie wraca do końca sesji karty; w lekcji krótka uwaga pod „Lekcja ukończona”, widoczna po ukończeniu.
   const ZAMKNIETY = 'hoebm-baner-konto';
@@ -189,5 +208,5 @@ const POSTEP_SERWER = (() => {
   .c-baner{border:1px solid var(--hair);background:var(--sheet,#FAF9F9);padding:14px 20px;margin:22px 0}.c-baner p{margin:0 0 8px}.c-baner p:last-child{margin:0}
   .c-uwaga[hidden]{display:none}.c-uwaga{margin:4px 0 0;font:400 13px var(--sans);color:var(--muted)}.c-uwaga .link{font:inherit}`;
   document.head.appendChild(css);
-  return { polacz, kolejka, scal };
+  return { polacz, kolejka, scal, tekstBlokady };
 })();

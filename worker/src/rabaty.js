@@ -65,8 +65,8 @@ export function warunkiAbonamentu(r, p, cena) {
 }
 // Brzmienie: PRAWNE, 15.12. Wyjątek „zwrot z przyczyny po naszej stronie” dopisać dopiero, gdy zatwierdzi go Piotr i da się przywrócić rabat
 export const ZASADY_KODU_ABONAMENTU = {
-  pl: 'Rabat na Abonament: po zalogowaniu na Konto, raz na Konto (niezależnie od kodu), nie przy trwającym Abonamencie. Anulowanie Abonamentu ani zwrot opłaty nie przywraca rabatu.',
-  en: 'Subscription discount: you must be signed in to your Account; one discount per Account, whichever code you use; not available while you have an active Subscription. Cancelling the Subscription or receiving a refund does not restore the discount.' };
+  pl: 'Rabat na Abonament: po zalogowaniu na Konto, raz na Konto (niezależnie od kodu), nie przy trwającym Abonamencie. Anulowanie Abonamentu ani zwrot opłaty nie przywraca rabatu. Certyfikaty przy Abonamencie z tym kodem: po 8 tygodniach od zakupu i po opłacie za drugi miesiąc.',
+  en: 'Subscription discount: you must be signed in to your Account; one discount per Account, whichever code you use; not available while you have an active Subscription. Cancelling the Subscription or receiving a refund does not restore the discount. Certificates for a Subscription bought with this code: 8 weeks after purchase and after the payment for the second month.' };
 
 // Checkout: kupon zamiast pola „Kod promocyjny” Stripe (kody zakłada się tylko w /admin/)
 export async function rabatWKasie(env, kod, p, dane, Blad) {

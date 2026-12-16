@@ -10,7 +10,7 @@
 // Panel pisze tylko do g:<email> (metadane: {slug: do}), nigdy do u:<email> z zakupami — bez ryzyka nadpisania zakupu.
 // Odebranie usuwa tylko dostęp nadany ręcznie — zakupionego nie rusza. Lista czyta metadane z list(), nie każdy rekord.
 import { PROGRAM } from './tresc.gen.js';
-import { stanKursu, zablokowane, skrotPostepu, zapiszPostep, czasWLekcji } from './certyfikaty.js';
+import { stanKursu, zablokowane, skrotPostepu, zapiszPostep, czasWLekcji, wydanyCertyfikat } from './certyfikaty.js';
 
 const teraz = () => Math.floor(Date.now() / 1000);
 const normEmail = e => String(e || '').trim().toLowerCase();
@@ -108,6 +108,9 @@ export async function obsluzAdmin(req, env, s, M, h) {
     if (!okEmail(email)) throw new h.Blad(400, 'zly_email');
     const [rek, k, u, g] = await Promise.all([h.wczytaj(env, email), env.DOSTEP.getWithMetadata('k:' + email),
       env.DOSTEP.get('u:' + email), env.DOSTEP.get('g:' + email, 'json')]);
+    // Unieważnionych i usuniętych certyfikatów karta nie pokazuje, tak jak konto uczestnika
+    const certyfikaty = {};
+    for (const [sl, nr] of Object.entries(rek.certyfikaty || {})) if (await wydanyCertyfikat(env, nr)) certyfikaty[sl] = nr;
     const postep = {};
     for (const sl of Object.keys(PROGRAM)) {
       const p = await env.DOSTEP.get(`p:${email}:${sl}`, 'json');
@@ -115,7 +118,7 @@ export async function obsluzAdmin(req, env, s, M, h) {
         zablokowane: zablokowane(PROGRAM[sl], { done: {}, quiz: {}, ...p }),
         // Ile razy admin odblokował każdy quiz (pierwsze odblokowanie przysługuje zawsze, Regulamin § 8)
         odblokowania: ((g && g.zmiany) || []).filter(z => z.akcja === 'odblokuj_quiz' && z.kurs === sl).reduce((a, z) => ({ ...a, [z.quiz]: (a[z.quiz] || 0) + 1 }), {}),
-        ostatnio: skrotPostepu(PROGRAM[sl], p).o, tytul: PROGRAM[sl].tytul, certyfikat: (rek.certyfikaty || {})[PROGRAM[sl].baza || sl] || null, quizow: Object.keys(PROGRAM[sl].quizy).length,
+        ostatnio: skrotPostepu(PROGRAM[sl], p).o, tytul: PROGRAM[sl].tytul, certyfikat: certyfikaty[PROGRAM[sl].baza || sl] || null, quizow: Object.keys(PROGRAM[sl].quizy).length,
         lista: PROGRAM[sl].lekcje.map(id => ({ id, tytul: (PROGRAM[sl].tytuly || {})[id] || id, kiedy: (p.done || {})[id] || null, czas: czasWLekcji(p, id, teraz()),
           quiz: PROGRAM[sl].quizy[id] ? { z: PROGRAM[sl].quizy[id].length, dobrze: p.quiz && p.quiz[id] ? p.quiz[id].dobrze : null, proby: (p.proby || {})[id] || 0 } : null })) };
     }
@@ -125,7 +128,7 @@ export async function obsluzAdmin(req, env, s, M, h) {
     const konto = km.u || rek.konto ? { utworzone: km.u || (rek.konto && rek.konto.utworzone) || null, ostatnio: km.o || (rek.konto && rek.konto.ostatnio) || null } : null;
     return h.json({ email, istnieje: !!(k && k.value !== null) || !!u || !!g, konto, dostep, postep,
       zakupy: Object.entries(rek.zakupy || {}).map(([id, z]) => ({ id, ...z, test: /^cs_test_/.test(id) })).sort((a, b) => b.kiedy - a.kiedy),
-      wszystkie: rek.wszystkie, abonament: rek.abonament, konsultacje: rek.konsultacje, certyfikaty: rek.certyfikaty || {},
+      wszystkie: rek.wszystkie, abonament: rek.abonament, konsultacje: rek.konsultacje, certyfikaty,
       zgody: rek.zgody || {}, zmiany: [...((g && g.zmiany) || []), ...(rek.zmiany || [])].sort((a, b) => b.kiedy - a.kiedy).slice(0, 50) });
   }
 

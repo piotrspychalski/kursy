@@ -11,6 +11,7 @@
 //   POST /api/konto/zgody    {newsletter}       → zmiana zgody na newsletter (jedna, niezależna od konta)
 //   POST /api/konto/odstap   {zakup, potwierdz: true} → odstąpienie od umowy (konsultacje przed upływem 14 dni, bez odbytych spotkań)
 //   POST /api/konto/usun     {potwierdz: true}  → usunięcie konta; aktywny abonament jest od razu anulowany w Stripe
+//   POST /api/uwagi          {zrodlo, tresc, …} → „Zgłoś uwagę” (kursy, SURGITOME): e-mail na info@, bez zapisu w KV i w logach
 //   GET  /api/tresc/<kurs>                      → płatne lekcje (html, quiz, pliki) + podpisane filmy Bunny
 //   GET  /api/plik/<kurs>/img|pliki/<nazwa>?x=&p= → obrazek/załącznik płatnej lekcji (KV/R2, podpisany link)
 //   POST /api/stripe/webhook                    → checkout.session.completed, customer.subscription.*,
@@ -31,6 +32,7 @@
 //                     konsultacje:{kupione, wykorzystane, zakupy:[{zrodlo,ile,kiedy}], wizyty:[{kiedy,opis}]}}
 //                     rabatAbonament:{kod, kiedy} = rabat na abonament już wykorzystany (raz na konto) · ab:<email> = otwarta kasa z tym rabatem
 //                     op:<id subskrypcji> = {<id faktury>: {kiedy, kwota, zwrot?, zwrocona?}} = pobrane opłaty abonamentu (zostają po anulowaniu)
+//                     arch:<email>:<znacznik> = skrócony zapis zakupów i zgód po usunięciu konta (nie daje dostępu, wygasa sam)
 //                     sub:<id subskrypcji> = email · lim:<email> = licznik wysłanych linków
 //                     plik:<slug>/img|pliki/<nazwa> = obrazek/załącznik płatnej lekcji (tools/wyslij_pliki.sh)
 import TRESC, { PRODUKTY } from './tresc.gen.js'; // cennik i płatna treść: tools/tresc.cjs
@@ -228,6 +230,8 @@ async function przyznaj(env, sesja) {
   if (sesja.status !== 'complete' || !['paid', 'no_payment_required'].includes(sesja.payment_status)) return { email, przyznano: false };
   const rek = await wczytaj(env, email);
   if (rek.zakupy[sesja.id]) return { email, przyznano: true, nowy: false }; // już przyznane (webhook i powrót z Checkout)
+  // Zakup z usuniętego konta: ponowione zdarzenie Stripe albo stary adres ?kupiono= nie może przywrócić dostępu
+  if (/^cs_/.test(sesja.id) && await wArchiwum(env, email, a => a.zakupy[sesja.id])) return { email, przyznano: false, usuniete: true };
   const od = teraz(), zrodlo = sesja.id;
   if (sesja.customer) rek.klient = sesja.customer;
   // Zakup zastępuje dostęp nadany ręcznie w /admin/ (ten mógł mieć termin); wcześniejszy zakup zostaje
@@ -243,7 +247,7 @@ async function przyznaj(env, sesja) {
   else if (p.rodzaj === 'abonament' && sesja.subscription) {
     const subId = typeof sesja.subscription === 'string' ? sesja.subscription : sesja.subscription.id;
     const sub = typeof sesja.subscription === 'object' ? sesja.subscription : await stripe(env, 'GET', 'subscriptions/' + subId);
-    rek.abonament = { id: subId, status: sub.status, do: koniecOkresu(sub), produkt: p.id, kursy: p.kursy || null };
+    rek.abonament = { id: subId, status: sub.status, do: koniecOkresu(sub), produkt: p.id, kursy: p.kursy || null, ...anulowanyNaKoniec(sub) };
     await env.DOSTEP.put('sub:' + subId, email);
     // Pierwsza opłata (kolejne zapisuje invoice.paid, zdarzenieFaktury)
     const fv = sesja.invoice && (sesja.invoice.id || sesja.invoice);
@@ -399,15 +403,18 @@ async function kluczResend(env) {
   return null;
 }
 // klucz idempotencji (Resend, 24 h): ten sam e-mail wysłany dwa razy (np. webhook i powrót z Checkout równocześnie) wychodzi raz
-async function mail(env, klucz, do_, subject, text, html, zalaczniki, idem) {
+// odpowiedz: adres „Odpowiedz do” (domyślnie info@); cicho: w logu tylko status, bo odpowiedź Resend może powtórzyć dane z wiadomości
+async function mail(env, klucz, do_, subject, text, html, zalaczniki, idem, { odpowiedz = 'info@houseofebm.com', cicho = false } = {}) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${klucz}`, 'Content-Type': 'application/json', ...(idem ? { 'Idempotency-Key': idem } : {}) },
-    body: JSON.stringify({ from: env.MAIL_OD || 'House of EBM <kursy@houseofebm.com>', to: [do_], reply_to: 'info@houseofebm.com', subject, text, ...(html ? { html } : {}), ...(zalaczniki && zalaczniki.length ? { attachments: zalaczniki } : {}) }),
+    body: JSON.stringify({ from: env.MAIL_OD || 'House of EBM <kursy@houseofebm.com>', to: [do_], reply_to: odpowiedz, subject, text, ...(html ? { html } : {}), ...(zalaczniki && zalaczniki.length ? { attachments: zalaczniki } : {}) }),
   });
-  if (!r.ok) { console.error('resend', r.status, await r.text()); throw new Blad(502, 'mail'); }
+  if (!r.ok) { console.error('resend', r.status, cicho ? '' : await r.text()); throw new Blad(502, 'mail'); }
 }
 const koniecOkresu = sub => sub.current_period_end || (sub.items && sub.items.data && sub.items.data[0] && sub.items.data[0].current_period_end) || null;
+// Anulowany, działa do końca opłaconego okresu (kolejnej opłaty nie będzie); nowsze wersje API podają samo cancel_at
+const anulowanyNaKoniec = sub => sub.cancel_at_period_end || sub.cancel_at ? { koniec: true } : {};
 
 // E-maile abonamentu: potwierdzenie każdego pobrania opłaty (odnowienie) i informacja o nieudanej płatności
 const FAKTURA_NA_ZADANIE = 'Potwierdzenie płatności wyśle osobno Stripe. Fakturę (bez VAT – sprzedawca zwolniony z VAT na podstawie art. 113 ust. 1 ustawy o VAT) wystawimy na Twoje żądanie: napisz na info@houseofebm.com albo odpowiedz na tego e-maila i podaj dane do faktury (przy zakupie na firmę – NIP).';
@@ -443,16 +450,24 @@ async function odnotujZwrotOplaty(env, ch) {
   const faktura = ch.invoice !== undefined ? ch.invoice : (await stripe(env, 'GET', 'charges/' + ch.id)).invoice;
   const fv = faktura && (faktura.id || faktura);
   if (!fv) return; // zakup jednorazowy
-  const s = (await stripe(env, 'GET', 'invoices/' + fv)).subscription, subId = s && (s.id || s);
+  const inv = await stripe(env, 'GET', 'invoices/' + fv), s = inv.subscription, subId = s && (s.id || s);
   const o = subId && await env.DOSTEP.get('op:' + subId, 'json');
-  if (!o || !o[fv]) return;
-  o[fv] = { ...o[fv], zwrot: ch.amount_refunded, ...(ch.amount_refunded >= ch.amount ? { zwrocona: true } : {}) };
+  const zwrot = { zwrot: ch.amount_refunded, ...(ch.amount_refunded >= ch.amount ? { zwrocona: true } : {}) };
+  if (!o || !o[fv]) { // konto usunięte: zwrot dopisujemy do skróconego zapisu
+    if (subId && inv.customer_email) await wArchiwum(env, normEmail(inv.customer_email), a => {
+      const z = Object.values(a.zakupy).find(x => x.subskrypcja === subId && x.oplaty && x.oplaty[fv]);
+      if (z) Object.assign(z.oplaty[fv], zwrot);
+      return z;
+    }, true);
+    return;
+  }
+  o[fv] = { ...o[fv], ...zwrot };
   await env.DOSTEP.put('op:' + subId, JSON.stringify(o));
 }
-// Abonamenty konta, w których pierwszą opłatę obniżył kod: [{od, kod, subskrypcja, oplaty: [{kiedy, kwota, zwrot?, zwrocona?}]}], też anulowane.
+// Abonamenty konta, w których pierwszą opłatę obniżył kod: [{od, kod, regulamin, subskrypcja, oplaty: [{kiedy, kwota, zwrot?, zwrocona?}]}], też anulowane.
 // Dla zasady certyfikatu (8 tygodni od zakupu i druga opłata, decyzja Piotra 15.12); samą blokadę robi certyfikaty.js.
 export async function abonamentyZKodem(env, rek) {
-  return Promise.all(Object.values(rek.zakupy || {}).filter(z => z.abonament && z.rabat).map(async z => ({ od: z.kiedy, kod: z.rabat, subskrypcja: z.subskrypcja || null,
+  return Promise.all(Object.values(rek.zakupy || {}).filter(z => z.abonament && z.rabat).map(async z => ({ od: z.kiedy, kod: z.rabat, regulamin: z.regulamin || null, subskrypcja: z.subskrypcja || null,
     oplaty: z.subskrypcja ? Object.values(await env.DOSTEP.get('op:' + z.subskrypcja, 'json') || {}).sort((a, b) => a.kiedy - b.kiedy) : [] })));
 }
 async function zdarzenieFaktury(env, typ, inv) {
@@ -484,7 +499,8 @@ async function zmianaAbonamentu(env, sub) {
   // Gdy rekord zginął (KV bez transakcji), nie zgadujemy: bez produktu abonament nie daje żadnych kursów (kursyAbonamentu).
   const a = rek.abonament && rek.abonament.id === sub.id ? rek.abonament : {};
   const p = produkt(a.produkt || (sub.metadata && sub.metadata.produkt));
-  rek.abonament = { ...a, id: sub.id, status: sub.status, do: koniecOkresu(sub), produkt: p ? p.id : null, kursy: p ? p.kursy || null : [] };
+  const { koniec, ...bez } = a; // cofnięte anulowanie zdejmuje znacznik
+  rek.abonament = { ...bez, id: sub.id, status: sub.status, do: koniecOkresu(sub), produkt: p ? p.id : null, kursy: p ? p.kursy || null : [], ...anulowanyNaKoniec(sub) };
   await zapisz(env, email, rek);
 }
 
@@ -609,9 +625,72 @@ function wymagajRegulaminu(env, b) { if (!b || b.regulamin !== wersjaRegulaminu(
 async function zapiszZgody(env, email, z, skad, regulamin) {
   if ((!z || !Object.keys(z).length) && !regulamin) return;
   const rek = await wczytaj(env, email), kiedy = new Date().toISOString();
-  for (const [k, tak] of Object.entries(z || {})) if (!rek.zgody[k] || rek.zgody[k].tak !== tak) rek.zgody[k] = { tak, kiedy, skad, wersja: ZGODA_WERSJA };
+  for (const [k, tak] of Object.entries(z || {})) if (!rek.zgody[k] || rek.zgody[k].tak !== tak) {
+    // Poprzednie udzielenia i wycofania zostają w „historia” (Polityka 3.7); wpisy sprzed 12.2026 nie mają tego pola
+    const { historia = [], ...byla } = rek.zgody[k] || {};
+    rek.zgody[k] = { tak, kiedy, skad, wersja: ZGODA_WERSJA, ...(rek.zgody[k] ? { historia: [...historia, byla] } : {}) };
+  }
   if (regulamin && (!rek.regulamin || rek.regulamin.wersja !== regulamin)) rek.regulamin = { wersja: regulamin, data: kiedy, zrodlo: skad };
   await zapisz(env, email, rek);
+}
+
+// ── skrócony zapis po usunięciu konta: arch:<email>:<znacznik> (Polityka 3.3 i 3.7). Nie daje dostępu: wczytaj(), maDostep() i panel
+// go nie czytają. Odczyt dla właściciela: tools/archiwum.cjs. Kasuje się sam 31 grudnia roku usunięcia + ARCH_LAT (czas polski).
+const ARCH_LAT = 6; // OKRES DO POTWIERDZENIA PRZEZ PRAWNIKA; ten sam w Polityce 3.3 i w oknie usuwania konta (src/app/09b-konto.js)
+const rokPL = t => +new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Warsaw', year: 'numeric' }).format(new Date(t * 1000));
+export const koniecArchiwum = usunieto => Date.UTC(rokPL(usunieto) + ARCH_LAT, 11, 31, 22, 59, 59) / 1000; // w grudniu w Polsce zawsze UTC+1
+const zapiszArch = (env, klucz, a) => env.DOSTEP.put(klucz, JSON.stringify(a), { expiration: koniecArchiwum(a.usunieto) });
+// Znacznik = czas pierwszego zapisanego zakupu albo zgody. Nie zmienia się przy ponowionym usuwaniu (jeden zapis), a u następnego
+// konta na ten sam adres jest późniejszy, więc zapisu poprzedniego nie nadpisze. Zwraca klucz nowego zapisu (null = nie ma czego zapisać).
+async function archiwizuj(env, email, rek) {
+  const n = rek.zgody.newsletter, { historia = [], ...obecna } = n || {};
+  const zgody = n ? [...historia, obecna].map(({ tak, kiedy, skad, wersja }) => ({ tak, kiedy, skad, wersja })) : [];
+  const zakupy = Object.entries(rek.zakupy).filter(([id]) => !zakupTestowy(id));
+  const czasy = [...zakupy.map(([, z]) => z.kiedy), ...zgody.map(z => Math.floor(Date.parse(z.kiedy) / 1000))].filter(Number.isFinite);
+  if (!zakupy.length && !zgody.length) return null;
+  const klucz = `arch:${email}:${czasy.length ? Math.min(...czasy) : 0}`, byl = await env.DOSTEP.get(klucz, 'json');
+  const a = { email, usunieto: teraz(), regulamin: rek.regulamin ? { wersja: rek.regulamin.wersja, data: rek.regulamin.data } : null, zakupy: {}, newsletter: zgody };
+  for (const [id, z] of zakupy) {
+    const x = {};
+    for (const p of ['produkt', 'nazwa', 'kwota', 'waluta', 'kiedy', 'zgoda14', 'zgodaUsluga', 'regulamin', 'rabat', 'rabatWarunki', 'zwrot', 'odstapiono', 'subskrypcja']) if (z[p] != null) x[p] = z[p];
+    // Przerwane wcześniej usuwanie mogło już skasować op: — wtedy opłaty są w poprzednim zapisie
+    const op = z.subskrypcja && (await env.DOSTEP.get('op:' + z.subskrypcja, 'json') || (byl && byl.zakupy[id] || {}).oplaty);
+    if (op) x.oplaty = op;
+    a.zakupy[id] = x;
+  }
+  await zapiszArch(env, klucz, a);
+  return byl ? null : klucz;
+}
+// Pierwszy zapis adresu, dla którego f zwróci prawdę; z zapisem zmian, gdy f go poprawia
+async function wArchiwum(env, email, f, zmiana) {
+  const { keys } = await env.DOSTEP.list({ prefix: `arch:${email}:` });
+  for (const { name } of keys) {
+    const a = await env.DOSTEP.get(name, 'json');
+    if (!a || !f(a)) continue;
+    if (zmiana) await zapiszArch(env, name, a);
+    return true;
+  }
+  return false;
+}
+
+// ── „Zgłoś uwagę” z kursów i SURGITOME: e-mail na info@. Treści ani adresu nie zapisujemy w KV ani w logach (Polityka 3.8 ust. 4).
+// Temat bez zmian od czasów Web3Forms: po nim rozpoznają uwagi automaty właściciela czytające pocztę.
+const ZRODLA_UWAG = { kursy: ['Kursy HoEBM', 'Kurs / lekcja'], surgitome: ['SURGITOME', 'Zabieg / widok'] };
+const przytnij = (s, max) => s.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, ''); // bez połowy emoji na końcu
+const wiersz = (v, max) => przytnij(String(v == null ? '' : v).replace(/[\p{Cc}\u2028\u2029]+/gu, ' '), max);
+async function przyjmijUwage(env, b) {
+  const tresc = przytnij(String(b.tresc == null ? '' : b.tresc).replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, ''), 4000);
+  const zr = Object.prototype.hasOwnProperty.call(ZRODLA_UWAG, b.zrodlo) && ZRODLA_UWAG[b.zrodlo];
+  if (wiersz(b.pulapka, 10)) return; // bot: odpowiadamy jak po wysłaniu
+  if (!zr) throw new Blad(400, 'zle_zrodlo');
+  if (!tresc) throw new Blad(400, 'brak_tresci');
+  const email = wiersz(b.email, 200), gdzie = wiersz(b.gdzie, 200);
+  const tekst = [tresc, '', '---', ...[[zr[1], gdzie], ['E-mail', email], ['Urządzenie', wiersz(b.urzadzenie, 100)], ['Język', wiersz(b.jezyk, 10)],
+    ['Adres strony', wiersz(b.url, 500)], ['Czas (UTC)', wiersz(b.czas, 40)]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`)].join('\n');
+  const klucz = await kluczResend(env);
+  // Uwagi nigdzie nie zapisujemy, więc bez wysyłki nie wolno odpowiedzieć „wysłana”
+  if (!klucz) { console.error('uwaga: brak klucza Resend'); throw new Blad(502, 'mail'); }
+  await mail(env, klucz, 'info@houseofebm.com', `${zr[0]} — uwaga${gdzie ? ': ' + gdzie : ''}`, tekst, null, null, null, { cicho: true, ...(okEmail(email) ? { odpowiedz: email } : {}) });
 }
 
 // Pełny zwrot płatności (charge.refunded): zdejmuje dostęp i konsultacje z tego zakupu; częściowy zwrot niczego nie zmienia.
@@ -623,12 +702,14 @@ async function zwrotPlatnosci(env, ch) {
   const sesja = lista && lista.data && lista.data[0];
   if (!sesja) return;
   // Zakup jest zapisany pod adresem z płatności (przyznaj), a ten może być inny niż konto, które otworzyło kasę
+  const adresy = new Set([sesja.customer_details && sesja.customer_details.email, sesja.customer_email, sesja.metadata && sesja.metadata.konto].map(normEmail).filter(Boolean));
   let email, rek, z;
-  for (email of new Set([sesja.customer_details && sesja.customer_details.email, sesja.customer_email, sesja.metadata && sesja.metadata.konto].map(normEmail))) {
-    if (!email) continue;
+  for (email of adresy) {
     rek = await wczytaj(env, email); z = rek.zakupy[sesja.id];
     if (z) break;
   }
+  // Konto usunięte: nie odtwarzamy go, zwrot dopisujemy do skróconego zapisu
+  if (!z) for (const e of adresy) if (await wArchiwum(env, e, a => a.zakupy[sesja.id] && (a.zakupy[sesja.id].zwrot ||= teraz()), true)) return;
   if (!z || z.zwrot) return;
   const p = produkt(z.produkt) || {};
   z.zwrot = teraz();
@@ -789,7 +870,8 @@ async function obsluz(req, env) {
     const id = String((await cialo(req)).s || '');
     if (!/^cs_(test|live)_\w+$/.test(id)) throw new Blad(400, 'zla_sesja');
     const ses = await stripe(env, 'GET', `checkout/sessions/${id}?expand[]=subscription`);
-    const { email, przyznano } = await przyznaj(env, ses);
+    const { email, przyznano, usuniete } = await przyznaj(env, ses);
+    if (usuniete) throw new Blad(410, 'konto_usuniete');
     if (!przyznano) throw new Blad(402, 'nieoplacone');
     // Sesja Checkout jest jednorazowym dowodem zakupu: loguje tylko świeżo zakończony zakup (24 h)
     if (ses.created && teraz() - ses.created > DZIEN) throw new Blad(401, 'stara_sesja');
@@ -836,7 +918,7 @@ async function obsluz(req, env) {
     return json({ ok: true });
   }
   if (s === '/api/konto/usun' && M === 'POST') {
-    // Usunięcie konta: najpierw anulowanie abonamentu w Stripe (bez dalszych opłat), potem dane dostępu
+    // Usunięcie konta: skrócony zapis (arch:), anulowanie abonamentu w Stripe (bez dalszych opłat), potem dane dostępu
     const email = await zalogowany(env, req);
     if ((await cialo(req)).potwierdz !== true) throw new Blad(400, 'brak_potwierdzenia');
     const rek = await wczytaj(env, email), a = rek.abonament;
@@ -846,14 +928,23 @@ async function obsluz(req, env) {
       let st; try { st = await stripe(env, 'GET', 'subscriptions/' + id); } catch (e) { if (e.stripe === 404) return; throw e; } // 404: np. stary zakup testowy
       if (!['canceled', 'incomplete_expired'].includes(st.status)) await stripe(env, 'DELETE', 'subscriptions/' + id);
     };
-    for (const id of new Set([a && a.id, ...Object.values(rek.zakupy).map(z => z.subskrypcja)])) if (id) {
-      await anuluj(id);
-      await env.DOSTEP.delete('sub:' + id); await env.DOSTEP.delete('op:' + id);
-    }
+    const suby = [...new Set([a && a.id, ...Object.values(rek.zakupy).map(z => z.subskrypcja)])].filter(Boolean);
+    // Najpierw skrócony zapis zakupów i zgód: gdy się nie uda, niczego nie anulujemy ani nie kasujemy. Gdy nie odpowie Stripe,
+    // konto zostaje, więc nowy zapis wycofujemy (przy ponowieniu powstanie od nowa pod tym samym kluczem).
+    const arch = await archiwizuj(env, email, rek);
+    try { for (const id of suby) await anuluj(id); }
+    catch (e) { if (arch) try { await env.DOSTEP.delete(arch); } catch (e2) { console.error('arch', e2 && e2.message); } throw e; }
+    for (const id of suby) { await env.DOSTEP.delete('sub:' + id); await env.DOSTEP.delete('op:' + id); }
     await usunDaneKursanta(env, email); // postęp nauki; wydane certyfikaty zostają (Polityka 3.4)
     await usunRecenzje(env, email);
     for (const k of ['u:', 'k:', 'g:', 'ab:']) await env.DOSTEP.delete(k + email);
     await uniewaznijSesje(env, email);
+    return json({ ok: true });
+  }
+
+  if (s === '/api/uwagi' && M === 'POST') {
+    await limitIP(env, req, 'uwagi', 10);
+    await przyjmijUwage(env, await cialo(req));
     return json({ ok: true });
   }
 
@@ -871,7 +962,7 @@ async function obsluz(req, env) {
   if (rec) return rec;
   const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, kursBazowy, platne, zLogowaniem, pakietAktywny, abonamentDaje, skrot });
   if (adm) return adm;
-  const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, limitIP,
+  const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, abonamentyZKodem, limitIP,
     adresWeryfikacji: (e, nr) => `${e.ADRES_CERTYFIKATU || 'https://houseofebm.com/certyfikat/'}?nr=${nr}`,
     wyslij: async (e, do_, temat, tekst) => { const k = await kluczResend(e); if (!k) { console.log('certyfikat (brak klucza Resend):', temat); return; } await mail(e, k, do_, temat, tekst); } });
   if (cert) return cert;

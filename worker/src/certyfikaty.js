@@ -12,13 +12,21 @@
 // następnego wejścia, najwyżej SESJA_MAX na jedno wejście.
 // Certyfikat: kurs płatny — każdy z dostępem (zakup, pakiet, abonament); kurs publiczny lub „po zalogowaniu” — tylko
 // osoba z płatnym dostępem (kupiony kurs albo aktywny pakiet/abonament). Wydany zostaje ważny po wygaśnięciu pakietu.
+// Abonament z kodem rabatowym (Regulamin § 7 ust. 3 lit. g): certyfikat po 8 tygodniach od zakupu i po opłacie za drugi
+// miesiąc, chyba że jest też płatny dostęp poza abonamentem → 409 certyfikat_za_wczesnie {od, czekaNaOplate, koniec}.
 // KV (DOSTEP): p:<email>:<kurs> = {done:{id:kiedy}, quiz:{id:{dobrze,z,kiedy}}, proby:{id:n}, czas:{id:s}, akt:{id,t}, od}
-//              cert:<numer> = {nr, imie, kurs, tytul, wideoMin, kiedy, wazny, lang}; w u:<email>: certyfikaty {kurs bazowy: numer}, imie
+//              cert:<numer> = {nr, imie, kurs, tytul, wideoMin, kiedy, wazny, lang}, po unieważnieniu tylko {nr, wazny: false, lang}
+//              (tools/uniewaznij-certyfikat.cjs); w u:<email>: certyfikaty {kurs bazowy: numer}, imie
 import { PROGRAM } from './tresc.gen.js';
 
 export const PROG = 0.7;
 export const LIMIT_PROB = 3;
 export const SESJA_MAX = 4 * 3600; // najwięcej czasu z jednego wejścia do lekcji
+// Pierwsza wersja Regulaminu z § 7 ust. 3 lit. g. Zakupy na wcześniejszych wersjach nie mają blokady, więc REGULAMIN_WERSJA
+// (wrangler.toml) wydania z tą zasadą musi być równa tej wartości albo późniejsza. Końcówka „-2”: tekst bez tej zasady też ma
+// datę 16.12.2026 i oznaczenie „2026-12-16” (na żywo od 15.12), a porównanie musi je rozróżnić.
+export const REGULAMIN_Z_BLOKADA = '2026-12-16-2';
+export const BLOKADA_S = 56 * 86400;
 const ALFABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // bez 0/O, 1/I/L
 const NR = /^HOEBM-[A-Z0-9]{2,8}-\d{2}-[2-9A-HJKMNP-Z]{6}$/;
 const teraz = () => Math.floor(Date.now() / 1000);
@@ -132,7 +140,38 @@ async function obsluzQuiz(req, env, slug, id, M, h) {
     ...(po.zaliczony ? { poprawne: klucz, why: (prog.why || {})[id] || null } : {}) });
 }
 
-// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, limitIP, wyslij, adresWeryfikacji}
+// Numer zapisany na koncie liczy się tylko, gdy certyfikat istnieje i jest ważny. Usunięty (sprzeciw, Polityka 3.4) albo
+// unieważniony (Regulamin § 8 ust. 6): konto go nie pokazuje i można wystawić nowy.
+export async function wydanyCertyfikat(env, nr) {
+  const c = nr ? await env.DOSTEP.get('cert:' + nr, 'json') : null;
+  return c && c.wazny !== false ? nr : null;
+}
+
+// Blokada certyfikatu przy Abonamencie z kodem. null = można wydać; {od, czekaNaOplate, koniec?} = jeszcze nie (koniec: ostatni
+// dzień dostępu, gdy abonament jest anulowany); {nieznana: true} = brak danych albo błąd odczytu, więc nie wydajemy na ślepo.
+// Wołać tylko dla osoby z prawem do certyfikatu i bez wydanego wcześniej.
+export async function blokadaKodu(env, rek, slug, h, t = teraz()) {
+  const bez = { ...rek, abonament: null };
+  if (h.platne().includes(slug) ? h.maDostep(bez, slug) : h.platnyDostep(bez)) return null;
+  const a = rek.abonament;
+  if (!a || !a.id) return { nieznana: true };
+  // Wcześniejsza wersja Regulaminu. Zakup bez zapisanej wersji też jest wcześniejszy: kasa od dawna jej wymaga (wymagajRegulaminu)
+  const stare = z => !z.regulamin || z.regulamin < REGULAMIN_Z_BLOKADA;
+  const abon = Object.values(rek.zakupy || {}).filter(z => z.abonament), z = abon.find(x => x.subskrypcja === a.id);
+  // Zakupy sprzed zapisywania numeru subskrypcji są też sprzed blokady
+  if (!z) return abon.length && abon.every(x => !x.subskrypcja && stare(x)) ? null : { nieznana: true };
+  if (!z.rabat || stare(z)) return null;
+  let oplaty;
+  try { oplaty = (await h.abonamentyZKodem(env, rek)).find(x => x.subskrypcja === a.id).oplaty; }
+  catch (e) { console.error('blokada certyfikatu', e.message); return { nieznana: true }; }
+  if (!z.kiedy || !oplaty.length) return { nieznana: true }; // pierwsza opłata jest zapisywana przy zakupie
+  // Pierwszą opłatę zapisuje zakup, w tej samej chwili; kolejna przychodzi po miesiącu. Zwrot części jej nie cofa.
+  const druga = oplaty.some(o => o.kiedy > z.kiedy + 7 * 86400 && o.kwota > 0 && !o.zwrocona), od = z.kiedy + BLOKADA_S;
+  if (druga && t >= od) return null;
+  return { od, czekaNaOplate: !druga, ...(a.koniec && a.do ? { koniec: a.do } : {}) };
+}
+
+// Pomocnicze z index.js: {Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, abonamentyZKodem, limitIP, wyslij, adresWeryfikacji}
 export async function obsluzCertyfikaty(req, env, s, M, h) {
   const mq = /^\/api\/quiz\/([a-z0-9-]+)\/([A-Za-z0-9_-]+)$/.exec(s);
   if (mq && (M === 'POST' || M === 'GET')) return obsluzQuiz(req, env, mq[1], mq[2], M, h);
@@ -161,11 +200,11 @@ export async function obsluzCertyfikaty(req, env, s, M, h) {
   // wydajemy go w języku wersji ukończonej jako pierwsza, druga wersja pokazuje ten sam numer (postęp i próby liczą się osobno)
   const baza = prog.baza || slug;
   const certyfikaty = { ...(rek.certyfikaty || {}) };
-  // Certyfikat usunięty ręcznie z KV (sprzeciw, Polityka 3.4): konto go nie pokazuje i można wystawić nowy
-  if (certyfikaty[baza] && !(await env.DOSTEP.get('cert:' + certyfikaty[baza]))) delete certyfikaty[baza];
+  if (certyfikaty[baza] && !(await wydanyCertyfikat(env, certyfikaty[baza]))) delete certyfikaty[baza];
+  const blokada = uprawniony && !certyfikaty[baza] ? await blokadaKodu(env, rek, slug, h) : null;
   const odpowiedz = () => ({ kurs: slug, done: Object.keys(p.done), quiz: Object.fromEntries(Object.entries(p.quiz).map(([id, q]) => [id, q.dobrze])),
     ...stanKursu(prog, p), prog: PROG, uprawniony, certyfikat: certyfikaty[baza] || null, imie: rek.imie || null,
-    limitProb: LIMIT_PROB, zablokowane: zablokowane(prog, p), ...extra });
+    limitProb: LIMIT_PROB, zablokowane: zablokowane(prog, p), ...(blokada ? { blokada } : {}), ...extra });
   let extra = {};
 
   if (mp && M === 'GET') return h.json(odpowiedz());
@@ -191,6 +230,8 @@ export async function obsluzCertyfikaty(req, env, s, M, h) {
     if (certyfikaty[baza]) return h.json({ nr: certyfikaty[baza], adres: h.adresWeryfikacji(env, certyfikaty[baza]) });
     if (!uprawniony) throw new h.Blad(403, 'certyfikat_platny');
     if (!stanKursu(prog, p).ukonczony) throw new h.Blad(409, 'kurs_nieukonczony');
+    if (blokada && blokada.nieznana) throw new h.Blad(503, 'certyfikat_sprobuj_pozniej');
+    if (blokada) return h.json({ blad: 'certyfikat_za_wczesnie', ...blokada }, 409);
     const imie = okImie((await h.cialo(req)).imie);
     if (!imie) throw new h.Blad(400, 'zle_imie');
     const kiedy = teraz();
@@ -200,7 +241,7 @@ export async function obsluzCertyfikaty(req, env, s, M, h) {
     await env.DOSTEP.put('cert:' + nr, JSON.stringify({ nr, imie, kurs: slug, tytul: prog.tytul, wideoMin: prog.wideoMin, kiedy, wazny: true, lang: prog.lang || 'pl' }));
     const rek2 = await h.wczytaj(env, email); // świeży odczyt tuż przed zapisem
     const juz = (rek2.certyfikaty || {})[baza]; // wyścig: druga wersja wystawiona w tej samej chwili
-    if (juz && await env.DOSTEP.get('cert:' + juz)) { await env.DOSTEP.delete('cert:' + nr); return h.json({ nr: juz, adres: h.adresWeryfikacji(env, juz) }); }
+    if (await wydanyCertyfikat(env, juz)) { await env.DOSTEP.delete('cert:' + nr); return h.json({ nr: juz, adres: h.adresWeryfikacji(env, juz) }); }
     rek2.certyfikaty = { ...(rek2.certyfikaty || {}), [baza]: nr };
     rek2.imie = imie;
     await h.zapisz(env, email, rek2);
