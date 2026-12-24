@@ -24,6 +24,37 @@ function materialy(k, l) {
   }).join('')}</ul></section>`;
 }
 
+// Tekst do skopiowania w lekcji: <pre class="kopiuj">…</pre> dostaje ramkę z przyciskiem „Kopiuj”. W środku zwykły tekst
+// z podziałem na wiersze; kopiuje się dokładnie to, co widać. Bez schowka (starsza przeglądarka, brak zgody) tekst
+// zostaje zaznaczony i kopiuje go execCommand albo sam czytelnik.
+async function doSchowka(pre) {
+  try { await navigator.clipboard.writeText(pre.textContent); return true; } catch (e) { /* niżej: starszy sposób */ }
+  const zazn = window.getSelection(), zakres = document.createRange();
+  zakres.selectNodeContents(pre);
+  zazn.removeAllRanges();
+  zazn.addRange(zakres);
+  try { return document.execCommand('copy'); } catch (e) { return false; }
+}
+function ramkiKopiowania(el) {
+  $$('pre.kopiuj', el).forEach(pre => {
+    const ramka = document.createElement('div'), b = document.createElement('button'), stan = document.createElement('span');
+    ramka.className = 'ramka-kopiuj';
+    b.type = 'button'; b.className = 'btn jasny'; b.textContent = t('Kopiuj', 'Copy');
+    stan.className = 'sr'; stan.setAttribute('role', 'status');
+    pre.textContent = pre.textContent.trim();
+    pre.replaceWith(ramka);
+    ramka.append(b, stan, pre);
+    let zegar;
+    b.addEventListener('click', async () => {
+      const ok = await doSchowka(pre);
+      b.textContent = ok ? t('Skopiowano', 'Copied') : t('Zaznaczono, skopiuj ręcznie', 'Selected, copy manually');
+      stan.textContent = b.textContent;
+      clearTimeout(zegar);
+      zegar = setTimeout(() => { b.textContent = t('Kopiuj', 'Copy'); stan.textContent = ''; }, 2500);
+    });
+  });
+}
+
 // Obrazek pomniejszony w tekście: klik, Enter albo spacja otwiera go w pełnym rozmiarze (na telefonie można go wtedy powiększać
 // palcami). Esc i powrót fokusu na obrazek zapewnia <dialog>. Obrazek w linku nie jest przyciskiem: Enter otwiera link.
 function powiekszanieObrazkow(el) {
@@ -123,6 +154,7 @@ function lekcja(k, l) {
   if (l.type === 'video' && !zamk) odtwarzacz = podlaczWideo(k, l, $('#wideo', app), p.pos[l.id]);
   wplecioneWideo(k, app);
   powiekszanieObrazkow(app);
+  ramkiKopiowania(app);
   if (l.quiz) quiz(k, l, $('#quiz', app));
   let reczne = false;
   // Ukończenie jest automatyczne (tekst: doczytany koniec, film: 90%, quiz: sprawdzone odpowiedzi); ręcznie można je tylko cofnąć

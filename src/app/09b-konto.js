@@ -132,6 +132,7 @@ const KONTO = (() => {
     stan();
   }
 
+  const W_PRZYGOTOWANIU = () => t('Kurs w przygotowaniu. Sprzedaż jeszcze nie ruszyła.', 'This course is in preparation. It is not on sale yet.');
   // Oferta: kurs (bezterminowo), wszystkie kursy (pakiet, np. 12 miesięcy), ewentualnie abonament. Ceny z Workera,
   // cena kursu od razu z KATALOG. Przed kasą wymagane wyraźne żądanie dostępu przed upływem 14 dni (treść cyfrowa).
   function oferta(el, kursSlug) {
@@ -229,10 +230,11 @@ const KONTO = (() => {
       logowanie($('#kLogin', el));
       return;
     }
-    el.insertAdjacentHTML('beforeend', `<div class="k-oferta" id="kOferta"></div>${stan
+    const sprzedaz = wSprzedazy(k.slug);
+    el.insertAdjacentHTML('beforeend', `${sprzedaz ? '<div class="k-oferta" id="kOferta"></div>' : `<p class="k-meta k-przyg">${W_PRZYGOTOWANIU()}</p>`}${stan
       ? `<p class="k-meta">${t(`Zalogowano jako <b>${esc(stan.email)}</b>, bez dostępu do tego kursu.`, `Signed in as <b>${esc(stan.email)}</b>, without access to this course.`)} <button type="button" class="link" id="kWyloguj">${t('Wyloguj', 'Sign out')}</button></p>`
       : `<h2 class="k-h">${t('Masz już dostęp?', 'Already have access?')}</h2><div id="kLogin"></div>`}`);
-    oferta($('#kOferta', el), k.slug);
+    if (sprzedaz) oferta($('#kOferta', el), k.slug);
     if (stan) $('#kWyloguj', el).addEventListener('click', () => { zapisz(null); trasa(); });
     else logowanie($('#kLogin', el));
   }
@@ -251,6 +253,14 @@ const KONTO = (() => {
         <p><button type="button" class="btn" data-konto>${t('Zaloguj się', 'Sign in')}</button></p>`;
       cel ? cel.after(box) : app.firstElementChild.appendChild(box);
       $('[data-konto]', box).addEventListener('click', otworzKonto);
+      return;
+    }
+    if (!wSprzedazy(k.slug)) {
+      box.innerHTML = `<h2>${t('Kurs w przygotowaniu', 'Course in preparation')}</h2><p>${t('Sprzedaż jeszcze nie ruszyła.', 'It is not on sale yet.')} ${t(`Teraz dostępny jest program i ${lekcjiSlownie(wolne)} z podglądem.`, `For now you can see the syllabus and ${lekcjiSlownie(wolne)} as a preview.`)}</p>
+      <p class="k-meta">${stan ? t(`Zalogowano jako <b>${esc(stan.email)}</b>.`, `Signed in as <b>${esc(stan.email)}</b>.`) : `${t('Masz już dostęp?', 'Already have access?')} <button type="button" class="link" data-konto>${t('Zaloguj się', 'Sign in')}</button>`}</p>`;
+      cel ? cel.after(box) : app.firstElementChild.appendChild(box);
+      const z = $('[data-konto]', box);
+      if (z) z.addEventListener('click', otworzKonto);
       return;
     }
     box.innerHTML = `<h2>${t('Pełna wersja kursu', 'Full version of the course')}</h2><p>${t(`Bez zakupu dostępny jest program i ${lekcjiSlownie(wolne)} z podglądem. Zakup odblokowuje wszystkie lekcje${k.wideoMin ? ', filmy' : ''} i quiz.`, `Without buying you can see the syllabus and ${lekcjiSlownie(wolne)} as a preview. Buying unlocks all lessons${k.wideoMin ? ', videos' : ''} and the quiz.`)}</p>

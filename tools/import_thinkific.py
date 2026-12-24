@@ -297,6 +297,10 @@ class Clean(HTMLParser):
             self.out.append('<span class="podpis">')
             self.stack.append(("span", True))
             return
+        if tag == "pre" and "kopiuj" in cls.split():   # tekst do skopiowania: ramkę z przyciskiem dodaje odtwarzacz
+            self.out.append('<pre class="kopiuj">')
+            self.stack.append(("pre", True))
+            return
         tag = RENAME.get(tag, tag)
         if tag not in ALLOWED:
             self.stack.append((tag, False))
@@ -363,7 +367,7 @@ def clean_html(h, key, report):
     s = re.sub(r"(<(?:li|p|td|th)>)(\s*<br>\s*)+", r"\1", s)
     s = re.sub(r"<p>\s*</p>|<strong>\s*</strong>|<em>\s*</em>|<u>\s*</u>", "", s)
     s = re.sub(r"<p>\s*</p>", "", s)
-    s = re.sub(r"[ \t]{2,}", " ", s)
+    s = re.sub(r"<pre.*?</pre>|[ \t]{2,}", lambda m: m[0] if m[0].startswith("<") else " ", s, flags=re.S)  # w ramce „Kopiuj” wcięcia zostają
     s = s.replace("<table>", '<div class="tabela"><table>').replace("</table>", "</table></div>")  # przewijanie na telefonie
     return s.strip()
 
