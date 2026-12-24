@@ -13,7 +13,7 @@ global.location = { hash: '' };
 const kod = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js') && f !== '10-start.js').sort()
   .map(f => fs.readFileSync(path.join(R, 'src/app', f), 'utf8')).join('\n');
 const KATALOG = { kursy: [], zapowiedzi: [], bunnyLibrary: null };
-const api = new Function('KATALOG', kod + '\nreturn { Postep, Ustawienia, kolejna, czas, rozdzialowSlownie, KURSY, powiekszanieObrazkow, ramkiKopiowania, bunnyUrl, POSTEP_SERWER, kwota, rozmiar, ustawJezyk, czesciAdresu, wSprzedazy };')(KATALOG);
+const api = new Function('KATALOG', kod + '\nreturn { Postep, Ustawienia, kolejna, czas, rozdzialowSlownie, KURSY, powiekszanieObrazkow, ramkiKopiowania, bunnyUrl, POSTEP_SERWER, kwota, rozmiar, ustawJezyk, czesciAdresu, wSprzedazy, etykietaDostepu };')(KATALOG);
 const { Postep, kolejna, czas } = api;
 
 // Czas
@@ -112,6 +112,10 @@ api.ustawJezyk('pl');
 Object.assign(KATALOG, { produkty: { 'ebm-101': { cena: 9900 } }, wersje: { 'ebm-101-en': 'ebm-101', 'ai-101-en': 'ai-101' } });
 ok(api.wSprzedazy('ebm-101') && api.wSprzedazy('ebm-101-en'), 'sprzedaż: kurs z ceną i jego wersja EN mają ofertę');
 ok(!api.wSprzedazy('ai-101') && !api.wSprzedazy('ai-101-en'), 'sprzedaż: płatny kurs bez ceny i jego wersja EN nie mają oferty');
+const kursyPrzed = KATALOG.kursy;
+KATALOG.kursy = [{ slug: 'ebm-101', dostep: 'platny' }, { slug: 'ai-101', dostep: 'platny' }];
+ok(api.etykietaDostepu('ai-101') === 'w przygotowaniu' && /^99\s*zł$/.test(api.etykietaDostepu('ebm-101')), 'etykieta: kurs bez ceny „w przygotowaniu”, kurs z ceną pokazuje cenę');
+KATALOG.kursy = kursyPrzed;
 delete KATALOG.produkty; delete KATALOG.wersje;
 
 // Ramka „Kopiuj”: przycisk przed tekstem, do schowka trafia sam tekst
