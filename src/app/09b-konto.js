@@ -67,7 +67,7 @@ const KONTO = (() => {
   // zgoda: pole o 14 dniach dla treści cyfrowych (wymagane; null dla samej usługi); zgodaUsl: dobrowolne pole dla konsultacji;
   // reg: wymagane „Akceptuję Regulamin”
   // Język kursu na otwartej stronie (#/ebm-201-en → 'en'): kasa Stripe i nazwy produktów w tym języku
-  const jezykStrony = () => { const sl = (location.hash.match(/^#\/([\w-]+)/) || [])[1]; return ((KATALOG.kursy || []).find(k => k.slug === sl) || {}).lang || 'pl'; };
+  const jezykStrony = () => { const sl = (location.hash.match(/^#\/([\w-]+)/) || [])[1]; return ((KATALOG.kursy || []).find(k => k.slug === sl) || {}).lang || (sl ? 'pl' : JEZYK_LISTY); };
   const nazwaProduktu = x => (jezykStrony() === 'en' && x.nazwa_en) || x.nazwa;
   async function kup(produkt, przycisk, zgoda, zgodaUsl, reg, kod) {
     if (zgoda && !zgoda.checked) return brakPola(zgoda);
@@ -398,7 +398,7 @@ const KONTO = (() => {
     const q = new URLSearchParams(location.search), tok = q.get('zaloguj'), s = q.get('kupiono'), kons = q.has('konsultacje');
     if (tok || s || kons) history.replaceState(null, '', location.pathname + location.hash);
     // Komunikaty po powrocie (link logowania, kasa Stripe) w języku kursu z adresu, zanim trasa() go ustawi
-    ustawJezyk(/^#\/[\w-]+-en(\/|$)/.test(location.hash) ? 'en' : 'pl');
+    ustawJezyk(/^#\/[\w-]+-en(\/|$)/.test(location.hash) ? 'en' : /^#\/\w/.test(location.hash) ? 'pl' : JEZYK_LISTY);
     if (kons) otworzKonsultacje();
     if (tok) {
       const { status, d } = await api('POST', '/api/zaloguj/link', { t: tok });
