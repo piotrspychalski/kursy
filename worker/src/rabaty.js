@@ -16,9 +16,14 @@ import { najnizszaCena, polnocPL } from './najnizsza.js';
 const teraz = () => Math.floor(Date.now() / 1000);
 const normKod = k => String(k || '').trim().toUpperCase();
 const okKod = k => /^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(k);
-const MIN_PLATNOSC = 200; // Stripe: najmniejsza płatność kartą w PLN to 2 zł
-const kwotaPL = g => `${(g / 100).toLocaleString('pl-PL', { minimumFractionDigits: g % 100 ? 2 : 0 })} zł`;
-const kwotaEN = g => `PLN ${(g / 100).toFixed(g % 100 ? 2 : 0)}`;
+// Stripe: najmniejsza płatność to 2,00 zł i 0,50 € (docs.stripe.com/currencies)
+const MIN = { pln: 200, eur: 50 };
+const minimum = p => MIN[p.waluta === 'eur' ? 'eur' : 'pln'];
+// Kwoty w walucie produktu: „99 zł” / „PLN 99”, a w euro „€29” (format z ceny-euro.md)
+const kwotaPL = (g, w) => w === 'eur' ? `${(g / 100).toLocaleString('pl-PL', { minimumFractionDigits: g % 100 ? 2 : 0 })} €` : `${(g / 100).toLocaleString('pl-PL', { minimumFractionDigits: g % 100 ? 2 : 0 })} zł`;
+const kwotaEN = (g, w) => `${w === 'eur' ? '€' : 'PLN '}${(g / 100).toFixed(g % 100 ? 2 : 0)}`;
+// Pierwszy rabat na cenę w euro najwcześniej 30 dni po starcie sprzedaży w EUR (PRAWNE, 24.12): wcześniej nie ma ceny odniesienia
+const DNI_DO_RABATU_EUR = 30;
 
 export function cenaPoRabacie(r, cena) {
   const zjazd = r.typ === 'procent' ? Math.round(cena * r.wartosc / 100) : r.wartosc;
@@ -31,36 +36,43 @@ const obejmuje = (r, p) => p.rodzaj !== 'usluga' && (!r.produkty.length || r.pro
 // najnizsza (grosze) niższa od ceny regularnej: bez „−20%”, bo wielkość obniżki trzeba odnosić do najniższej ceny z 30 dni (UOKiK, VI.1)
 function opisRabatu(r, p = null, najnizsza = null) {
   const bezWartosci = !!p && najnizsza !== null && najnizsza < p.cena;
-  if (bezWartosci && p.rodzaj !== 'abonament') return `cena regularna ${kwotaPL(p.cena)}`;
-  const ile = bezWartosci ? 'cena z kodem' : r.typ === 'procent' ? `−${r.wartosc}%` : `−${kwotaPL(r.wartosc)}`;
+  if (bezWartosci && p.rodzaj !== 'abonament') return `cena regularna ${kwotaPL(p.cena, p.waluta)}`;
+  const ile = bezWartosci ? 'cena z kodem' : r.typ === 'procent' ? `−${r.wartosc}%` : `−${kwotaPL(r.wartosc, 'pln')}`;
   if (p && p.rodzaj !== 'abonament') return ile;
   const czas = r.czas === 'forever' ? 'przy każdej opłacie abonamentu' : r.czas === 'repeating' ? `przez pierwsze ${r.miesiace} mies. abonamentu` : 'tylko przy pierwszej opłacie abonamentu';
-  if (p) return `${ile} ${czas}${r.czas === 'forever' ? '' : `, potem pełna cena ${kwotaPL(p.cena)}`}`;
+  if (p) return `${ile} ${czas}${r.czas === 'forever' ? '' : `, potem pełna cena ${kwotaPL(p.cena, p.waluta)}`}`;
   return `${ile}${r.produkty.length && !r.produkty.some(id => id.startsWith('abonament:')) ? '' : ` (${czas})`}`;
 }
 
 // Kod ważny dla produktu p? Zwraca {r, cena} albo rzuca Blad z kodem błędu dla strony.
-export async function sprawdzKod(env, kod, p, Blad) {
+// historiaEur: historia cen produktu w EUR (tylko dla ceny w euro; bez niej kod nie działa)
+export async function sprawdzKod(env, kod, p, Blad, historiaEur = null) {
   const k = normKod(kod);
   const r = okKod(k) ? await env.DOSTEP.get('r:' + k, 'json') : null;
   if (!r || !r.aktywny) throw new Blad(400, 'kod_nieznany');
   if (r.do && r.do < teraz()) throw new Blad(400, 'kod_wygasl');
   if (r.limit && r.uzyte >= r.limit) throw new Blad(400, 'kod_wyczerpany');
   if (!obejmuje(r, p)) throw new Blad(400, 'kod_nie_dotyczy');
+  // Cena w euro: kody kwotowe są tylko w złotych (kupon Stripe ma jedną walutę); procentowe dopiero 30 dni po starcie EUR
+  if (p.waluta === 'eur') {
+    if (r.typ === 'kwota') throw new Blad(400, 'kod_tylko_pln');
+    const start = historiaEur && historiaEur.length ? Math.min(...historiaEur.map(x => Date.parse(x.od) / 1000)) : Infinity;
+    if (!(teraz() >= start + DNI_DO_RABATU_EUR * 86400)) throw new Blad(400, 'kod_eur_jeszcze_nie');
+  }
   const cena = cenaPoRabacie(r, p.cena);
-  // Płatność w Stripe to co najmniej 2 zł. Cena 0 zł: kurs i pakiet — dostęp bez kasy (index.js, /api/kup, tylko zalogowany);
+  // Płatność w Stripe to co najmniej 2 zł (0,50 €). Cena 0 zł: kurs i pakiet — dostęp bez kasy (index.js, /api/kup, tylko zalogowany);
   // abonament — pierwsza opłata 0 zł, kartę klient podaje w Stripe.
-  if (cena > 0 && cena < MIN_PLATNOSC) throw new Blad(400, 'kod_ponizej_minimum');
+  if (cena > 0 && cena < minimum(p)) throw new Blad(400, 'kod_ponizej_minimum');
   return { r, cena };
 }
 
 // Abonament z kodem: cena z kodem, cena po nim i odnawianie. To samo widzi klient przy polu kodu, w kasie i w e-mailu (PRAWNE, 15.12)
 export function warunkiAbonamentu(r, p, cena) {
   const rok = p.interwal === 'year', n = r.miesiace;
-  const pl = r.czas === 'forever' ? `${kwotaPL(cena)} ${rok ? 'rocznie' : 'miesięcznie'}`
-    : `${kwotaPL(cena)} ${r.czas === 'repeating' ? `${rok ? 'rocznie' : 'miesięcznie'} przez pierwsze ${n} mies.` : rok ? 'za pierwszy rok' : 'za pierwszy miesiąc'}, potem ${kwotaPL(p.cena)} ${rok ? 'rocznie' : 'miesięcznie'}`;
-  const en = r.czas === 'forever' ? `${kwotaEN(cena)} per ${rok ? 'year' : 'month'}`
-    : `${kwotaEN(cena)} ${r.czas === 'repeating' ? `per ${rok ? 'year' : 'month'} for the first ${n} months` : `for the first ${rok ? 'year' : 'month'}`}, then ${kwotaEN(p.cena)} per ${rok ? 'year' : 'month'}`;
+  const pl = r.czas === 'forever' ? `${kwotaPL(cena, p.waluta)} ${rok ? 'rocznie' : 'miesięcznie'}`
+    : `${kwotaPL(cena, p.waluta)} ${r.czas === 'repeating' ? `${rok ? 'rocznie' : 'miesięcznie'} przez pierwsze ${n} mies.` : rok ? 'za pierwszy rok' : 'za pierwszy miesiąc'}, potem ${kwotaPL(p.cena, p.waluta)} ${rok ? 'rocznie' : 'miesięcznie'}`;
+  const en = r.czas === 'forever' ? `${kwotaEN(cena, p.waluta)} per ${rok ? 'year' : 'month'}`
+    : `${kwotaEN(cena, p.waluta)} ${r.czas === 'repeating' ? `per ${rok ? 'year' : 'month'} for the first ${n} months` : `for the first ${rok ? 'year' : 'month'}`}, then ${kwotaEN(p.cena, p.waluta)} per ${rok ? 'year' : 'month'}`;
   return { pl: `${pl}. Abonament odnawia się automatycznie, dopóki go nie anulujesz. Możesz to zrobić w każdej chwili.`, en: `${en}. The Subscription renews automatically until you cancel it. You can cancel at any time.` };
 }
 // Brzmienie: PRAWNE, 15.12. Wyjątek „zwrot z przyczyny po naszej stronie” dopisać dopiero, gdy zatwierdzi go Piotr i da się przywrócić rabat
@@ -69,8 +81,8 @@ export const ZASADY_KODU_ABONAMENTU = {
   en: 'Subscription discount: you must be signed in to your Account; one discount per Account, whichever code you use; not available while you have an active Subscription. Cancelling the Subscription or receiving a refund does not restore the discount. Certificates for a Subscription bought with this code: 8 weeks after purchase and after the payment for the second month.' };
 
 // Checkout: kupon zamiast pola „Kod promocyjny” Stripe (kody zakłada się tylko w /admin/)
-export async function rabatWKasie(env, kod, p, dane, Blad) {
-  const { r, cena } = await sprawdzKod(env, kod, p, Blad);
+export async function rabatWKasie(env, kod, p, dane, Blad, historiaEur = null) {
+  const { r, cena } = await sprawdzKod(env, kod, p, Blad, historiaEur);
   if (cena === 0 && p.rodzaj !== 'abonament') throw new Blad(400, 'kod_bez_kasy'); // obsługuje /api/kup przed kasą
   dane.discounts = { 0: { coupon: r.kupon } };
   dane.metadata = { ...dane.metadata, rabat: r.kod };
@@ -154,9 +166,9 @@ const doKodu = h => id => { const p = h.produkt(id); return !!p && p.rodzaj !== 
 export async function obsluzRabaty(req, env, s, M, h) {
   if (s === '/api/rabat' && M === 'POST') {
     await h.limitIP(env, req, 'rabat', 60);
-    const b = await h.cialo(req), p = h.produkt(b.produkt);
+    const b = await h.cialo(req), p = h.produkt(b.produkt, h.walutaDla(b.jezyk === 'en' ? 'en' : 'pl'));
     if (!p) throw new h.Blad(400, 'zly_produkt');
-    const { r, cena } = await sprawdzKod(env, b.kod, p, h.Blad);
+    const { r, cena } = await sprawdzKod(env, b.kod, p, h.Blad, h.historiaCen(p.id, 'eur'));
     // Abonament: rabat raz na konto. Zalogowanemu mówimy o tym od razu; niezalogowany widzi cenę, a kasa poprosi o logowanie
     if (p.rodzaj === 'abonament') {
       let konto = null;
@@ -164,7 +176,7 @@ export async function obsluzRabaty(req, env, s, M, h) {
       if (konto) await h.wymagajRabatuAbonamentu(env, konto);
     }
     // Informacja o obniżce: najniższa cena z 30 dni przed nią (albo od początku sprzedaży), bezpośrednio po wpisaniu kodu
-    const naj = najnizszaCena({ r, kody: await wszystkieKody(env), idProduktu: p.id, historia: h.historiaCen(p.id), teraz: teraz(), cenaPoRabacie, minimum: MIN_PLATNOSC });
+    const naj = najnizszaCena({ r, kody: await wszystkieKody(env), idProduktu: p.id, historia: h.historiaCen(p.id, p.waluta), teraz: teraz(), cenaPoRabacie, minimum: minimum(p) });
     return h.json({ kod: r.kod, opis: opisRabatu(r, p, naj && naj.cena), najnizsza: naj, cena, przed: p.cena, waluta: p.waluta, abonament: p.rodzaj === 'abonament', do: r.do || null, limit: r.limit || null,
       ...(p.rodzaj === 'abonament' ? { czas: r.czas, miesiace: r.miesiace, interwal: p.interwal, warunki: warunkiAbonamentu(r, p, cena), zasady: ZASADY_KODU_ABONAMENTU } : {}) });
   }

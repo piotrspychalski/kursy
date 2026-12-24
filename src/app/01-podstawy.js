@@ -20,9 +20,10 @@ const TYP = { video: ['wideo', 'video'], text: ['tekst', 'text'], quiz: ['quiz',
 const typLekcji = typ => (TYP[typ] ? t(...TYP[typ]) : typ);
 // Dostęp do kursu z katalogu (build.js ← worker/produkty.json): '' otwarty, 'logowanie' bezpłatny po zalogowaniu, 'platny' po zakupie
 const dostepKursu = slug => (KATALOG.kursy.find(k => k.slug === slug) || {}).dostep || '';
-// Cena: „99 zł”, w kursie angielskim „PLN 99” (jak w ramce zakupu, w kasie i w Terms)
+// Cena: „99 zł”, w kursie angielskim „PLN 99” (jak w ramce zakupu, w kasie i w Terms); w euro „€29” (ceny-euro.md)
 const kwota = (gr, waluta) => {
   const n = (gr / 100).toLocaleString(t('pl-PL', 'en-GB'), { minimumFractionDigits: gr % 100 ? 2 : 0, maximumFractionDigits: 2 }), w = String(waluta || 'pln').toUpperCase();
+  if (w === 'EUR') return t(`${n} €`, `€${n}`);
   return t(`${n} ${w === 'PLN' ? 'zł' : w}`, `${w} ${n}`);
 };
 // Wersja językowa kursu (np. ebm-201-en) to ten sam produkt co kurs bazowy (ebm-201): ta sama cena i ten sam zakup
@@ -30,8 +31,8 @@ const kursBazowy = slug => (KATALOG.wersje || {})[slug] || slug;
 // Płatny kurs bez ceny w produkty.json („bezSprzedazy”): bez oferty zakupu, dostęp tylko z Pakietu, Abonamentu albo od admina
 const wSprzedazy = slug => !!(KATALOG.produkty || {})[kursBazowy(slug)];
 function etykietaDostepu(slug) {
-  const d = dostepKursu(slug), p = (KATALOG.produkty || {})[kursBazowy(slug)];
-  return d === 'logowanie' ? t('bezpłatny po zalogowaniu', 'free with an account') : d === 'platny' ? (p && p.cena ? kwota(p.cena, p.waluta) : t('w przygotowaniu', 'in preparation')) : t('bezpłatny', 'free');
+  const d = dostepKursu(slug), p = (KATALOG.produkty || {})[kursBazowy(slug)], eur = KATALOG.cenyEUR && JEZYK === 'en' && p && p.cena_eur;
+  return d === 'logowanie' ? t('bezpłatny po zalogowaniu', 'free with an account') : d === 'platny' ? (p && p.cena ? (eur ? kwota(p.cena_eur, 'eur') : kwota(p.cena, p.waluta)) : t('w przygotowaniu', 'in preparation')) : t('bezpłatny', 'free');
 }
 const rozmiar = b => b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', t(',', '.'))} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 const lekcjiSlownie = n => JEZYK === 'en' ? `${n} lesson${n === 1 ? '' : 's'}` : `${n} ${n === 1 ? 'lekcja' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'lekcje' : 'lekcji'}`;

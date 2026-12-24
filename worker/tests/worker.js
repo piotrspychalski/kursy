@@ -14,7 +14,7 @@ const FX = path.join(W, 'tests', 'fixture'), TMP = fs.mkdtempSync(path.join(os.t
 for (const f of ['index.js', 'certyfikaty.js', 'admin.js', 'rabaty.js', 'najnizsza.js', 'recenzje.js', 'recenzje-thinkific.js', 'edytor.js']) fs.copyFileSync(path.join(W, 'src', f), path.join(TMP, f));
 execFileSync('node', [path.join(W, 'tools', 'tresc.cjs')], { stdio: 'ignore', env: { ...process.env, TRESC: FX, PRODUKTY: path.join(FX, 'produkty.json'), TRESC_WYJSCIE: TMP } });
 const PRODUKTY = JSON.parse(fs.readFileSync(path.join(FX, 'produkty.json'), 'utf8'));
-const { default: worker, podpisz, sprawdzToken, sprawdzPodpisStripe, sprawdzGoogle, maDostep, produkt, doOdstapienia, trescPotwierdzenia, trescOdstapienia } = await import(path.join(TMP, 'index.js'));
+const { default: worker, podpisz, sprawdzToken, sprawdzPodpisStripe, sprawdzGoogle, maDostep, produkt, doOdstapienia, trescPotwierdzenia, trescOdstapienia, trescFaktury, skrot } = await import(path.join(TMP, 'index.js'));
 const TRESC_GEN = await import(path.join(TMP, 'tresc.gen.js')), TRESC = TRESC_GEN.default;
 const PLIKI_R2 = fs.readFileSync(path.join(TMP, 'pliki.txt'), 'utf8').trim().split('\n').map(x => x.split('\t')[1]);
 const KURS = 'test-platny';
@@ -128,6 +128,16 @@ test('prawdziwy cennik (worker/produkty.json): format wspólny z build.js', () =
       for (let i = 1; i < h.length; i++) assert.ok(Date.parse(h[i].od) > Date.parse(h[i - 1].od), `historiaCen ${k}: kolejność dat`);
       assert.equal(h[h.length - 1].cena, x.cena, `historiaCen ${rodzaj}:${k}: ostatni wpis różni się od ceny; dopisz nową cenę z datą`);
     }
+  // Ceny w euro: liczby całkowite w centach; po włączeniu (cenyEUR: true) każda cena w EUR ma historię, ostatni wpis = cena
+  assert.equal(typeof (P.cenyEUR ?? false), 'boolean', 'cenyEUR: true albo false');
+  for (const [rodzaj, z] of [['kurs', P.produkty], ['pakiet', P.pakiety], ['abonament', P.abonamenty], ['usluga', P.uslugi]])
+    for (const [k, x] of Object.entries(z || {})) {
+      if (x.cena_eur == null) continue;
+      assert.ok(Number.isInteger(x.cena_eur) && x.cena_eur >= 50, `${rodzaj}:${k}: cena_eur w centach, co najmniej 0,50 €`);
+      const h = (P.historiaCenEur || {})[`${rodzaj}:${k}`];
+      if (P.cenyEUR === true) assert.ok(Array.isArray(h) && h.length && h[h.length - 1].cena === x.cena_eur, `historiaCenEur ${rodzaj}:${k}: dopisz start sprzedaży w EUR (data i cena)`);
+      for (const w of h || []) assert.ok(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+0[12]:00$/.test(w.od) && w.cena > 0, `historiaCenEur ${k}: ${JSON.stringify(w)}`);
+    }
 });
 
 test('tokeny: podpis, typ, wygaśnięcie, podróbka', async () => {
@@ -181,7 +191,7 @@ test('kasa po angielsku: locale en, nazwa_en, jezyk w metadanych; język klienta
   assert.equal(f.get('locale'), 'en');
   assert.equal(f.get('line_items[0][price_data][product_data][name]'), 'Test course');
   assert.equal(f.get('metadata[jezyk]'), 'en');
-  assert.equal(f.get('custom_text[submit][message]'), 'By clicking “Pay”, you place an order with an obligation to pay.');
+  assert.equal(f.get('custom_text[submit][message]'), 'By clicking “Pay”, you place an order with an obligation to pay. Access to the course starts immediately after payment, as you requested on our page. Your right of withdrawal expires when access starts.');
   assert.equal(f.get('line_items[0][price_data][currency]'), 'pln', 'cena zawsze w PLN (Adaptive Pricing przelicza w kasie)');
   zadania = [];
   await zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, jezyk: 'xx' });
@@ -534,6 +544,14 @@ test('abonament: e-mail przy każdym odnowieniu (raz) i przy nieudanej płatnoś
   assert.equal(m.length, 1);
   assert.match(m[0].subject, /Nie udało się pobrać opłaty/);
   assert.match(m[0].text, /14 dni/);
+  // Abonament kupiony ze strony angielskiej: e-maile po angielsku
+  await env.DOSTEP.put('u:ab@example.com', JSON.stringify({ ...(await env.DOSTEP.get('u:ab@example.com', 'json')), zakupy: { cs_en: { produkt: 'abonament:sciezka', subskrypcja: 'sub_9', jezyk: 'en', kiedy: teraz() } } }));
+  zadania = [];
+  await webhook(env, { type: 'invoice.paid', data: { object: inv({ id: 'in_3' }) } });
+  m = maileDo();
+  assert.equal(m.length, 1);
+  assert.match(m[0].subject, /^Subscription payment received: /);
+  assert.match(m[0].text, /PLN 29\.00/);
 });
 
 test('usunięcie konta: wymaga potwierdzenia, anuluje abonament w Stripe, kasuje dane dostępu', async () => {
@@ -684,6 +702,14 @@ test('panel /admin/: tylko ADMINI; lista kont, ręczny dostęp do kursu (z termi
   assert.deepEqual([st.zakupow, st.wydano, st.testowych], [4, 4, 1]);
   ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnik?email=zkodem@example.com', null, bearer(szef.sesja))));
   assert.equal(d.zakupy[0].rabat, 'WIOSNA20');
+  // Ceny w euro (24.12.2026): sprzedaż osobno w zł (s) i w euro (se); skrót bez se = całość w zł; zakup ma walutę
+  await env.DOSTEP.put('u:euro@example.com', JSON.stringify({ kursy: {}, zgody: {}, zakupy: { cs_live_e1: { kiedy: 1, kwota: 9900, waluta: 'pln' }, cs_live_e2: { kiedy: 2, kwota: 2900, waluta: 'eur' } } }),
+    { metadata: { k: [], w: -1, a: null, z: 2, s: 9900, se: 2900, p: 1, t: 0, r: [], v: 3 } });
+  ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnicy', null, bearer(szef.sesja))));
+  const eu = d.uczestnicy.find(x => x.email === 'euro@example.com'), zk = d.uczestnicy.find(x => x.email === 'zkodem@example.com');
+  assert.deepEqual([eu.wydano, eu.wydanoEur, zk.wydano, zk.wydanoEur], [9900, 2900, 7920, 0]);
+  ({ d } = await zJson(await zapytanie(env, 'GET', '/api/admin/uczestnik?email=euro@example.com', null, bearer(szef.sesja))));
+  assert.deepEqual(d.zakupy.map(z => [z.kwota, z.waluta]), [[2900, 'eur'], [9900, 'pln']]);
   // usunięcie konta kasuje też k: i g:
   assert.equal((await zapytanie(env, 'POST', '/api/konto/usun', { potwierdz: true }, bearer(s2.sesja))).status, 200);
   for (const p of ['u:', 'k:', 'g:']) assert.ok(!env.DOSTEP.m.has(p + 'nowy@example.com'), p);
@@ -1540,6 +1566,105 @@ test('uwagi: e-mail na info@ z adresem do odpowiedzi; limity pól, pułapka, 10 
   } finally { console.error = error; console.log = l0; globalThis.fetch = fetch0; }
   assert.deepEqual([...env.DOSTEP.m.keys()].map(k => k.slice(0, 9)), ['ip:uwagi:'], 'w KV tylko licznik IP');
   assert.ok(logi.length && !/SEKRETNA|kto@|EBM 101/.test([...logi, ...env.DOSTEP.m.values()].join('\n')));
+});
+
+test('ceny w euro: wyłączone bez zmian; po włączeniu waluta według języka strony, osobny klient Stripe, kody, e-maile', async () => {
+  const P = TRESC_GEN.PRODUKTY, kopia = JSON.parse(JSON.stringify(P));
+  const kup = (env, b, nagl) => zapytanie(env, 'POST', '/api/kup', { produkt: 'kurs:test-platny', wroc: SITE + '/kursy/', zgoda14: true, ...b }, nagl);
+  const kasa = () => new URLSearchParams(zadania.filter(x => x.u.endsWith('checkout/sessions')).pop().o.body);
+  stripeOdp['checkout/sessions'] = { id: 'cs_eur', url: 'https://checkout.stripe.com/c/pay/cs_eur' };
+  try {
+    // Bez "cenyEUR": true strona angielska płaci w PLN, nawet gdy cena_eur jest w cenniku
+    P.produkty[KURS].cena_eur = 2900; P.abonamenty.miesiac.cena_eur = 1200;
+    let env = srodowisko();
+    zadania = []; await kup(env, { jezyk: 'en' });
+    assert.equal(kasa().get('line_items[0][price_data][currency]'), 'pln'); assert.equal(kasa().get('line_items[0][price_data][unit_amount]'), '9900');
+    assert.equal((await zJson(await zapytanie(env, 'GET', '/api/produkty?jezyk=en'))).d.waluta, 'pln');
+    // Włączone: EN → EUR (kwota z cennika), PL → PLN; produkt bez cena_eur nie jest w sprzedaży po angielsku
+    P.cenyEUR = true;
+    zadania = []; await kup(env, { jezyk: 'en', cena: 1 });
+    assert.equal(kasa().get('line_items[0][price_data][currency]'), 'eur'); assert.equal(kasa().get('line_items[0][price_data][unit_amount]'), '2900');
+    assert.equal(kasa().get('adaptive_pricing[enabled]'), 'false', 'kasa w euro bez Adaptive Pricing');
+    assert.equal(kasa().get('custom_text[submit][message]'), 'By clicking “Pay”, you place an order with an obligation to pay. Access to the course starts immediately after payment, as you requested on our page. Your right of withdrawal expires when access starts.', 'kasa EN w całości po angielsku');
+    zadania = []; await kup(env, { jezyk: 'en', produkt: 'abonament:miesiac' });
+    assert.match(kasa().get('custom_text[submit][message]'), /The Subscription renews automatically every month; you can cancel/); assert.doesNotMatch(kasa().get('custom_text[submit][message]'), /[ąęłńóśźż]/);
+    P.adaptivePricingEur = true; zadania = []; await kup(env, { jezyk: 'en' });
+    assert.equal(kasa().get('adaptive_pricing[enabled]'), null, 'adaptivePricingEur: true zostawia ustawienie z panelu'); delete P.adaptivePricingEur;
+    zadania = []; await kup(env, {});
+    assert.equal(kasa().get('line_items[0][price_data][currency]'), 'pln'); assert.equal(kasa().get('line_items[0][price_data][unit_amount]'), '9900');
+    assert.equal(kasa().get('adaptive_pricing[enabled]'), null, 'kasa w złotych: ustawienie z panelu');
+    assert.equal((await zJson(await kup(env, { produkt: 'pakiet:wszystkie', jezyk: 'en' }))).d.blad, 'zly_produkt');
+    const en = (await zJson(await zapytanie(env, 'GET', '/api/produkty?jezyk=en'))).d, pl = (await zJson(await zapytanie(env, 'GET', '/api/produkty'))).d;
+    assert.equal(en.waluta, 'eur'); assert.deepEqual(en.produkty.map(x => [x.id, x.cena, x.waluta]), [['kurs:test-platny', 2900, 'eur'], ['abonament:miesiac', 1200, 'eur']]);
+    assert.equal(pl.waluta, 'pln'); assert.ok(pl.produkty.every(x => x.waluta === 'pln') && pl.produkty.find(x => x.id === 'kurs:test-platny').cena === 9900);
+    // Klient Stripe osobno dla waluty: kasa w EUR nie dostaje klienta z PLN; po zakupie klientEur obok klient
+    const ja = await zaloguj(env, 'dwie@example.com');
+    await env.DOSTEP.put('u:dwie@example.com', JSON.stringify({ ...(await env.DOSTEP.get('u:dwie@example.com', 'json')), klient: 'cus_pln' }));
+    zadania = []; await kup(env, { jezyk: 'en' }, bearer(ja.sesja));
+    assert.equal(kasa().get('customer'), null); assert.equal(kasa().get('customer_email'), 'dwie@example.com');
+    zadania = []; await kup(env, {}, bearer(ja.sesja));
+    assert.equal(kasa().get('customer'), 'cus_pln');
+    stripeOdp['checkout/sessions/cs_live_eur'] = sesjaCheckout({ id: 'cs_live_eur', currency: 'eur', amount_total: 2900, customer: 'cus_eur', customer_details: { email: 'dwie@example.com' }, metadata: { produkt: 'kurs:test-platny', konto: 'dwie@example.com', jezyk: 'en' } });
+    assert.equal((await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_live_eur' })).status, 200);
+    const rek = await env.DOSTEP.get('u:dwie@example.com', 'json');
+    assert.deepEqual([rek.klient, rek.klientEur, rek.zakupy.cs_live_eur.kwota, rek.zakupy.cs_live_eur.waluta], ['cus_pln', 'cus_eur', 2900, 'eur']);
+    const meta = (await env.DOSTEP.list({ prefix: 'u:dwie@' })).keys[0].metadata;
+    assert.deepEqual([meta.s, meta.se], [0, 2900], 'suma w PLN i osobno w EUR');
+    // Obie waluty: s = PLN (także zakup bez pola waluta), se = EUR; zwrot i zakup testowy poza sumą; v bez zmian (3)
+    const sk = skrot({ zakupy: { cs_live_a: { kiedy: 1, kwota: 9900, waluta: 'pln' }, cs_live_b: { kiedy: 2, kwota: 24900 }, cs_live_c: { kiedy: 3, kwota: 2900, waluta: 'eur' },
+      cs_live_d: { kiedy: 4, kwota: 7900, waluta: 'EUR' }, cs_live_e: { kiedy: 5, kwota: 2900, waluta: 'eur', zwrot: 2900 }, cs_test_f: { kiedy: 6, kwota: 9900, waluta: 'eur' } } });
+    assert.deepEqual([sk.s, sk.se, sk.z, sk.v], [34800, 10800, 4, 3]);
+    assert.ok(!('se' in skrot({ zakupy: { cs_live_a: { kiedy: 1, kwota: 9900 } } })), 'bez zakupów w euro nie ma pola se');
+    // Najgorszy przypadek mieści się w limicie metadanych KV (1024 B): wszystkie kursy i wersje, abonament, 10 kodów po 32 znaki, obie waluty
+    const kursy = Object.fromEntries(['ebm-101', 'ebm-201', 'ebm-302', 'ai-101', 'ebm-101-en', 'ebm-201-en', 'ebm-302-en', 'ai-101-en'].map(k => [k, { zrodlo: 'stripe' }]));
+    const zakupy = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`cs_live_${i}`, { kiedy: 1798000000 + i, kwota: 149900, waluta: i % 2 ? 'eur' : 'pln', rabat: `KOD${String(i).padStart(29, 'X')}` }]));
+    const duzy = JSON.stringify(skrot({ kursy, zakupy, wszystkie: { do: 1830000000 }, abonament: { status: 'active', do: 1830000000, produkt: 'abonament:wszystko', kursy: Object.keys(kursy) } }));
+    assert.ok(new TextEncoder().encode(duzy).length <= 1024, `metadane ${new TextEncoder().encode(duzy).length} B`);
+    zadania = []; await kup(env, { jezyk: 'en' }, bearer(ja.sesja));
+    assert.equal(kasa().get('customer'), 'cus_eur');
+    stripeOdp['billing_portal/sessions'] = { url: 'https://billing.stripe.com/p/x' };
+    for (const [j, kl] of [['en', 'cus_eur'], [undefined, 'cus_pln']]) {
+      zadania = []; await zapytanie(env, 'POST', '/api/konto/portal', { wroc: SITE + '/kursy/', ...(j ? { jezyk: j } : {}) }, bearer(ja.sesja));
+      assert.equal(new URLSearchParams(zadania.find(x => x.u.endsWith('billing_portal/sessions')).o.body).get('customer'), kl);
+    }
+    // E-maile w walucie zakupu
+    const z = { produkt: 'kurs:test-platny', nazwa: 'Kurs testowy', kwota: 2900, waluta: 'eur', kiedy: teraz(), jezyk: 'en', zgoda14: new Date().toISOString() };
+    assert.match(trescPotwierdzenia(env, z).text, /- Price: €29\.00 \(final price/);
+    assert.match(trescPotwierdzenia(env, { ...z, kwota: 0, rabat: 'KOD100' }).text, /- Price: €0\.00 \(regular price €29\.00/);
+    assert.match(trescPotwierdzenia(env, { ...z, jezyk: undefined }).text, /- cena: 29,00 EUR \(zapłacono\)/);
+    assert.match(trescOdstapienia(env, { ...z, odstapiono: teraz() }).text, /We will refund €29\.00/);
+    // Odnowienie abonamentu: po angielsku dla zakupu ze strony EN i zawsze w euro
+    const inv = { amount_paid: 1200, amount_due: 1200, currency: 'eur', lines: { data: [{ period: { start: Date.UTC(2027, 0, 14) / 1000, end: Date.UTC(2027, 1, 14) / 1000 } }] }, hosted_invoice_url: 'https://invoice.stripe.com/i/x' };
+    const fo = trescFaktury(env, 'oplacona', inv, 'All courses'), fn = trescFaktury(env, 'nieudana', inv, 'All courses');
+    assert.match(fo.subject, /^Subscription payment received: All courses/); assert.match(fo.text, /€12\.00/); assert.match(fo.text, /Paid period: 14 January 2027 – 14 February 2027/);
+    assert.match(fn.subject, /^Subscription payment failed/); assert.match(fn.text, /Pay now: https:\/\/invoice\.stripe\.com/);
+    assert.match(trescFaktury(env, 'oplacona', { ...inv, currency: 'pln', amount_paid: 3900 }, 'All courses', 'en').text, /PLN 39\.00/);
+    assert.match(trescFaktury(env, 'oplacona', { ...inv, currency: 'pln', amount_paid: 3900 }, 'Wszystkie kursy').text, /^Pobraliśmy opłatę za abonament Wszystkie kursy: 39,00 zł\./);
+    // Kody: kwotowe tylko w PLN; procentowe w EUR dopiero 30 dni po starcie EUR (historiaCenEur); minimum 0,50 €
+    env = srodowisko({ ADMINI: 'szef@example.com' });
+    const adm = await zaloguj(env, 'szef@example.com');
+    stripeOdp['coupons'] = () => ({ id: 'kupon_eur' });
+    for (const b of [{ kod: 'MINUS10', typ: 'kwota', wartosc: 10 }, { kod: 'PROC20', typ: 'procent', wartosc: 20 }, { kod: 'PROC99', typ: 'procent', wartosc: 99 }])
+      assert.equal((await zapytanie(env, 'POST', '/api/admin/rabaty', b, bearer(adm.sesja))).status, 200);
+    const zj = async (kod, b) => (await zJson(await zapytanie(env, 'POST', '/api/rabat', { kod, produkt: 'kurs:test-platny', ...b }))).d;
+    assert.equal((await zj('MINUS10', { jezyk: 'en' })).blad, 'kod_tylko_pln');
+    assert.equal((await zj('MINUS10')).cena, 8900, 'po polsku kod kwotowy działa');
+    assert.equal((await zj('PROC20', { jezyk: 'en' })).blad, 'kod_eur_jeszcze_nie', 'bez historii cen w EUR');
+    assert.equal((await zJson(await kup(env, { jezyk: 'en', kod: 'PROC20' }))).d.blad, 'kod_eur_jeszcze_nie', 'kasa sprawdza to samo');
+    const iso = s => new Date(s * 1000).toISOString().replace(/\.\d+Z$/, '+00:00');
+    P.historiaCenEur = { 'kurs:test-platny': [{ od: iso(teraz() - 29 * 86400), cena: 2900 }] };
+    assert.equal((await zj('PROC20', { jezyk: 'en' })).blad, 'kod_eur_jeszcze_nie', '29 dni po starcie');
+    P.historiaCenEur = { 'kurs:test-platny': [{ od: iso(teraz() - 31 * 86400), cena: 2900 }] };
+    const d = await zj('PROC20', { jezyk: 'en' });
+    assert.deepEqual([d.cena, d.przed, d.waluta, d.najnizsza && d.najnizsza.cena], [2320, 2900, 'eur', 2900]);
+    assert.equal((await zj('PROC99', { jezyk: 'en' })).blad, 'kod_ponizej_minimum', '0,29 € to mniej niż 0,50 €');
+    zadania = []; assert.equal((await kup(env, { jezyk: 'en', kod: 'PROC20' })).status, 200);
+    assert.equal(kasa().get('discounts[0][coupon]'), 'kupon_eur'); assert.equal(kasa().get('line_items[0][price_data][currency]'), 'eur');
+    // Abonament w EUR z kodem: warunki w euro
+    P.historiaCenEur['abonament:miesiac'] = [{ od: iso(teraz() - 31 * 86400), cena: 1200 }];
+    const a = await zj('PROC20', { jezyk: 'en', produkt: 'abonament:miesiac' });
+    assert.match(a.warunki.en, /^€9\.60 for the first month, then €12 per month/);
+  } finally { for (const k of Object.keys(P)) delete P[k]; Object.assign(P, kopia); }
 });
 
 for (const [nazwa, f] of testy) {

@@ -248,7 +248,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
       <p class="baner" id="rabEdycjaInfo" hidden>Edytujesz istniejący kod. Licznik użyć zostaje. Zmiana rabatu, terminu, limitu albo zasady przy abonamencie zakłada w Stripe nowy kupon; kto już ma abonament z tym kodem, zachowuje dotychczasowy rabat. Sama zmiana produktów działa od razu, bez nowego kuponu.</p>
       <form id="rabForm" class="rab-form">
         <label>Kod<input type="text" id="rabKod" required maxlength="32" placeholder="np. WIOSNA20" autocomplete="off"></label>
-        <label>Rodzaj<select id="rabTyp"><option value="procent">procent</option><option value="kwota">kwota w zł</option></select></label>
+        <label>Rodzaj<select id="rabTyp"><option value="procent">procent</option><option value="kwota">kwota w zł (nie działa przy cenie w €)</option></select></label>
         <label><span id="rabWartEt">Rabat (%)</span><input type="number" id="rabWart" required min="1" step="1" max="100"></label>
         <label>Ważny do (włącznie, najdalej 5 lat, opcjonalnie)<input type="date" id="rabDo"></label>
         <label>Limit użyć (opcjonalnie)<input type="number" id="rabLimit" min="1" step="1" placeholder="bez limitu"></label>
@@ -303,6 +303,10 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var fmtN = function (v, nd) { return Number(v || 0).toLocaleString('pl-PL', { maximumFractionDigits: nd || 0 }); };
   var zl = function (gr) { return (gr / 100).toLocaleString('pl-PL', { minimumFractionDigits: gr % 100 ? 2 : 0 }) + ' zł'; };
+  // Kwota w walucie z danych: „29 €” albo „99 zł”; bez zapisanej waluty = PLN (zakupy sprzed cen w euro, 24.12.2026)
+  var kw = function (gr, waluta) { return String(waluta || 'pln').toLowerCase() === 'eur' ? (gr / 100).toLocaleString('pl-PL', { minimumFractionDigits: gr % 100 ? 2 : 0 }) + ' €' : zl(gr); };
+  // Sumy osobno w zł i w €, bez dodawania i przeliczania: „120 zł · 58 €”
+  var kwoty = function (pln, eur) { return [pln ? zl(pln) : '', eur ? kw(eur, 'eur') : ''].filter(Boolean).join(' · '); };
   var data = function (t) { return t ? new Date(t * 1000).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'; };
   // „do” = koniec wybranego dnia w UTC (worker/src/admin.js), więc pokazujemy go w UTC — inaczej 31.03 w Polsce wyszłoby 1.04
   var dataDo = function (t) { return t ? new Date(t * 1000).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—'; };
@@ -421,7 +425,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
       '<div class="card tile"><div class="lab">Z kursem płatnym</div><div class="big num">' + fmtN(platni.length) + '</div><div class="note">' +
         fmtN(platni.filter(function (u) { return Object.keys(u.dostep).some(function (k) { return u.dostep[k] === 'admin'; }); }).length) + ' z dostępem nadanym ręcznie</div></div>' +
       '<div class="card tile"><div class="lab">Aktywni w 7 dni</div><div class="big num">' + fmtN(L.filter(function (u) { return u.ostatnio > t7; }).length) + '</div><div class="note">logowanie w ostatnim tygodniu</div></div>' +
-      '<div class="card tile"><div class="lab">Sprzedaż</div><div class="big num">' + zl(L.reduce(function (a, u) { return a + u.wydano; }, 0)) + '</div><div class="note">' +
+      '<div class="card tile"><div class="lab">Sprzedaż</div><div class="big num">' + (function (pln, eur) { return eur ? esc(zl(pln)) + '<br>' + esc(kw(eur, 'eur')) : esc(zl(pln)); })(L.reduce(function (a, u) { return a + u.wydano; }, 0), L.reduce(function (a, u) { return a + (u.wydanoEur || 0); }, 0)) + '</div><div class="note">' +
         fmtN(L.reduce(function (a, u) { return a + u.zakupow; }, 0)) + ' ' + odmiana(L.reduce(function (a, u) { return a + u.zakupow; }, 0), 'zakup', 'zakupy', 'zakupów') + ' (bez kolejnych opłat abonamentu)' +
         (function (t) { return t ? '; pominięte testowe: ' + fmtN(t) : ''; })(L.reduce(function (a, u) { return a + (u.testowych || 0); }, 0)) + '</div></div>';
     var q = $('szukaj').value.trim().toLowerCase();
@@ -433,7 +437,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
       return '<tr tabindex="0" data-email="' + esc(u.email) + '"' + (u.email === WYBRANY ? ' aria-selected="true"' : '') + '><td class="mail">' + esc(u.email) + '</td><td><div class="chips">' +
         (Object.keys(u.dostep).map(function (k) { return '<span class="chip ' + esc(u.dostep[k]) + '" title="' + esc(tytul(k) + ' · ' + (ZRODLO[u.dostep[k]] || u.dostep[k])) + '">' + esc(krotki(k)) + '</span>'; }).join('') || '<span class="muted small">—</span>') +
         '</div></td><td class="ukryj-tel small">' + ((u.postepy || []).map(postepKrotko).join('') || '<span class="muted">—</span>') + '</td><td class="r ukryj-tel small">' + esc(data(u.utworzone)) +
-        '</td><td class="r small">' + esc(kiedy(u.ostatnio)) + '</td><td class="ukryj-tel small">' + ((u.kody || []).map(esc).join(', ') || '<span class="muted">—</span>') + '</td><td class="r ukryj-tel small">' + (u.wydano ? esc(zl(u.wydano)) : '—') + '</td></tr>';
+        '</td><td class="r small">' + esc(kiedy(u.ostatnio)) + '</td><td class="ukryj-tel small">' + ((u.kody || []).map(esc).join(', ') || '<span class="muted">—</span>') + '</td><td class="r ukryj-tel small">' + (esc(kwoty(u.wydano, u.wydanoEur)) || '—') + '</td></tr>';
     }).join('') : '<tr><td colspan="7" class="empty">Brak kont' + (q || FILTR !== 'wszyscy' ? ' dla tego filtra' : '') + '.</td></tr>';
     $('listaNote').textContent = (U.obcieto ? 'Uwaga: kont jest tyle, że lista jest niepełna — panel trzeba rozbudować o stronicowanie. ' : '') + 'Kolor znacznika: zielony — kupiony, niebieski — nadany ręcznie, szary — z pakietu albo abonamentu. Konto pojawia się tu przy pierwszym logowaniu po wdrożeniu panelu; wcześniejsze konta widać, jeśli coś kupiły albo zapisały zgody.';
   }
@@ -504,7 +508,7 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
         }).join('');
     }).join('') : '<p class="muted small">Brak zapisanego postępu (zapisuje się po zalogowaniu, od zalogowania w kursie).</p>') + '</section>';
     if (d.zakupy.length) html += '<section><h3>Zakupy</h3><ul class="log">' + d.zakupy.map(function (z) {
-      return '<li>' + esc(data(z.kiedy)) + ' — ' + esc(z.nazwa || z.produkt) + ', ' + esc(zl(z.kwota || 0)) + (z.rabat ? ', kod <b>' + esc(z.rabat) + '</b>' : '') + (z.do ? ' (do ' + esc(data(z.do)) + ')' : '') + (z.test ? ' <span class="muted">(testowy, poza sprzedażą)</span>' : '') + (z.zwrot || z.odstapiono ? ' <span class="muted">(' + (z.zwrot ? 'zwrócony' : 'odstąpienie od umowy') + ', poza sprzedażą)</span>' : '') + '</li>';
+      return '<li>' + esc(data(z.kiedy)) + ' — ' + esc(z.nazwa || z.produkt) + ', ' + esc(kw(z.kwota || 0, z.waluta)) + (z.rabat ? ', kod <b>' + esc(z.rabat) + '</b>' : '') + (z.do ? ' (do ' + esc(data(z.do)) + ')' : '') + (z.test ? ' <span class="muted">(testowy, poza sprzedażą)</span>' : '') + (z.zwrot || z.odstapiono ? ' <span class="muted">(' + (z.zwrot ? 'zwrócony' : 'odstąpienie od umowy') + ', poza sprzedażą)</span>' : '') + '</li>';
     }).join('') + '</ul></section>';
     if (d.abonament) html += '<section><h3>Abonament</h3><p class="small">' + esc(ABON[d.abonament.status] || d.abonament.status) + (d.abonament.do ? ', opłacony do ' + esc(data(d.abonament.do)) : '') + '</p></section>';
     if (d.konsultacje) html += '<section><h3>Konsultacje</h3><p class="small">wykorzystane ' + d.konsultacje.wykorzystane + ' z ' + d.konsultacje.kupione + '</p></section>';
@@ -643,10 +647,14 @@ td.kod { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nu
   var PRODUKTY = null, KODY = {}, EDYCJA = null;
   function produktyRab() {
     if (PRODUKTY) return Promise.resolve(PRODUKTY);
-    return api('/api/produkty').then(function (d) {
+    // Cennik angielski: ceny w euro, jeśli Worker je włączył (cenyEUR); inaczej te same ceny w zł i ich nie powtarzamy
+    var eur = api('/api/produkty?jezyk=en').then(function (d) { var m = {}; (d.produkty || []).forEach(function (p) { if (String(p.waluta).toLowerCase() === 'eur') m[p.id] = p.cena; }); return m; }, function () { return {}; });
+    return Promise.all([api('/api/produkty'), eur]).then(function (w) {
+      var d = w[0], E = w[1];
       PRODUKTY = (d.produkty || []).filter(function (p) { return p.rodzaj !== 'usluga'; }); // kodów nie stosujemy do konsultacji
       $('rabProd').innerHTML = PRODUKTY.map(function (p) {
-        return '<label><input type="checkbox" value="' + esc(p.id) + '"> ' + esc(p.nazwa) + ' <span class="note" style="margin:0">' + zl(p.cena) + (p.interwal ? '/' + (p.interwal === 'year' ? 'rok' : 'mies.') : '') + '</span></label>';
+        var okres = p.interwal ? '/' + (p.interwal === 'year' ? 'rok' : 'mies.') : '';
+        return '<label><input type="checkbox" value="' + esc(p.id) + '"> ' + esc(p.nazwa) + ' <span class="note" style="margin:0">' + esc(kw(p.cena, p.waluta) + okres + (E[p.id] ? ' · ' + kw(E[p.id], 'eur') + okres : '')) + '</span></label>';
       }).join('');
       $('rabZaloz').disabled = false; // bez listy produktów pusty wybór znaczyłby „wszystkie”
       return PRODUKTY;
