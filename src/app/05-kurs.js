@@ -27,7 +27,7 @@ function stronaKursu(k) {
       : `<a class="btn" href="#/${k.slug}/${k.lekcje[0].id}">${t('Zacznij kurs', 'Start the course')}</a>`;
   const program = k.chapters.map((ch, ci) => rozdzial(k, ch, ci, done)).join('');
   app.innerHTML = `<div class="strona">
-    <p class="kicker"><a href="#/">${t('Kursy', 'Courses')}</a></p>
+    <p class="kicker"><a href="${listaKursow()}">${t('Kursy', 'Courses')}</a></p>
     <h1>${esc(k.title)}</h1>
     <p class="lead">${esc(k.summary)}</p>
     <p class="meta">${rozdzialowSlownie(k.chapters.length)} · ${lekcjiSlownie(k.lekcje.length)}${k.wideoMin ? ` · ${czasSlownie(k.wideoMin)} ${t('wideo', 'of video')}` : ''} · ${esc(etykietaDostepu(k.slug))}${zrob ? ` · ${t('ukończone', 'completed')} ${zrob}/${k.lekcje.length}` : ''}</p>

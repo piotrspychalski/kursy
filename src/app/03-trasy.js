@@ -7,6 +7,9 @@ let odtwarzacz = null; // sterowanie filmem bieżącej lekcji (skróty klawiszow
 const czesciAdresu = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
   .map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
 
+// Lista kursów: z kursu angielskiego do /courses/ (same kursy angielskie), z polskiego do katalogu
+const listaKursow = () => t('#/', '../courses/');
+
 function pasekGorny(k) {
   const a = $('#topKurs'), p = $('#topPostep');
   a.hidden = p.hidden = !k;
@@ -43,7 +46,7 @@ function przyciskWstecz(slug, zLekcji) {
   w.hidden = !slug;
   if (!slug) return;
   const tekst = zLekcji ? t('Kurs', 'Course') : t('Wszystkie kursy', 'All courses');
-  w.href = zLekcji ? `#/${encodeURIComponent(slug)}` : '#/';
+  w.href = zLekcji ? `#/${encodeURIComponent(slug)}` : listaKursow();
   w.title = zLekcji ? t('Wróć do strony kursu', 'Back to the course page') : t('Wróć do listy kursów', 'Back to all courses');
   w.setAttribute('aria-label', w.title);
   $('.wstecz-tekst', w).textContent = tekst;
@@ -66,7 +69,7 @@ function brakKursu(slug) {
     <h1>${kurs || z ? esc((kurs || z).title) : t('Nie ma takiego kursu', 'Course not found')}</h1>
     <p class="lead">${kurs ? t('Nie udało się wczytać kursu. Sprawdź połączenie z internetem i spróbuj ponownie.', 'The course could not be loaded. Check your internet connection and try again.')
       : z ? t(`Ten kurs jest w przygotowaniu. Będzie dostępny ${z.termin ? esc(z.termin.pl) : 'wkrótce'}.`, `This course is in preparation. It will be available ${z.termin ? esc(z.termin.en) : 'soon'}.`) : t('Sprawdź adres albo wróć do listy kursów.', 'Check the address or go back to the list of courses.')}</p>
-    ${kurs ? `<button type="button" class="btn" id="ponow">${t('Spróbuj ponownie', 'Try again')}</button> ` : ''}<a class="btn jasny" href="#/">${t('Wszystkie kursy', 'All courses')}</a></div>`;
+    ${kurs ? `<button type="button" class="btn" id="ponow">${t('Spróbuj ponownie', 'Try again')}</button> ` : ''}<a class="btn jasny" href="${listaKursow()}">${t('Wszystkie kursy', 'All courses')}</a></div>`;
   if (kurs) $('#ponow', app).addEventListener('click', trasa);
 }
 

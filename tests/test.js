@@ -42,6 +42,11 @@ for (const f of ['index.html', 'courses/index.html', '404.html']) {
   const h = fs.existsSync(path.join(D, f)) ? fs.readFileSync(path.join(D, f), 'utf8') : '';
   ok(h.startsWith('<!DOCTYPE html>') && !/%[A-Z_]+%/.test(h), `dist/${f}: brak strony albo niepodmienione znaczniki`);
 }
+{ // Widok angielski nie prowadzi do polskiej listy kursów ani o niej nie wspomina
+  const c = fs.readFileSync(path.join(D, 'courses/index.html'), 'utf8'), d = fs.readFileSync(path.join(D, 'index.html'), 'utf8');
+  ok(!/in Polish|po polsku|href="\.\.\/kursy\/"/i.test(c), 'courses: polskie kursy na angielskiej liście');
+  ok(!/Courses in Polish|available in Polish/.test(d), 'strona domowa: polskie kursy w wersji angielskiej');
+}
 ok(/href="kursy\/#\/ebm-001"/.test(fs.readFileSync(path.join(D, 'index.html'), 'utf8')), 'strona domowa: link do EBM 001');
 const js = html.split('<script>')[1].split('</script>')[0];
 try { new Function(js); } catch (e) { ok(false, 'dist/kursy/index.html: błąd składni JS ' + e.message); }
