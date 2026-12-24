@@ -25,6 +25,8 @@ const kwota = (gr, waluta) => {
 };
 // Wersja językowa kursu (np. ebm-201-en) to ten sam produkt co kurs bazowy (ebm-201): ta sama cena i ten sam zakup
 const kursBazowy = slug => (KATALOG.wersje || {})[slug] || slug;
+// Płatny kurs bez ceny w produkty.json („bezSprzedazy”): bez oferty zakupu, dostęp tylko z Pakietu, Abonamentu albo od admina
+const wSprzedazy = slug => !!(KATALOG.produkty || {})[kursBazowy(slug)];
 function etykietaDostepu(slug) {
   const d = dostepKursu(slug), p = (KATALOG.produkty || {})[kursBazowy(slug)];
   return d === 'logowanie' ? t('bezpłatny po zalogowaniu', 'free with an account') : d === 'platny' ? (p && p.cena ? kwota(p.cena, p.waluta) : t('płatny', 'paid')) : t('bezpłatny', 'free');
