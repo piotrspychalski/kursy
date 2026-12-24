@@ -3,7 +3,7 @@
 // Wynik w dist/ (strona houseofebm.com):
 //   index.html          strona domowa House of EBM (src/strony/dom.html)
 //   404.html            brak strony + przekierowania starych adresów Thinkific (src/strony/404.html)
-//   courses/index.html  strona kursów po angielsku (src/strony/courses.html)
+//   courses/index.html  katalog po angielsku: ta sama strona co kursy/ z <html lang="en"> i nagłówkiem z src/courses-meta.html
 //   kursy/index.html    kursy po polsku: katalog + odtwarzacz (src/shell.html + src/app/*.js, katalog wpisany do strony)
 //   kursy/k/<slug>.js   dane kursu (program, teksty lekcji, quizy), ładowane na żądanie; działa też z file://
 //   kursy/img/<slug>/…  obrazki lekcji
@@ -209,18 +209,29 @@ html = must(html, '%PASEK%', () => PASEK.replace('%TELEFON%', ' data-telefon="zn
 html = must(html, '%LOGO%', LOGO, '%LOGO%');
 html = must(html, '%FAVICON%', FAVICON, '%FAVICON%');
 html = must(html, '%VERSION%', WERSJA, '%VERSION%');
+// Katalog po angielsku (/courses/): te same skrypty i style, inny język i metadane. <base> = kursy/, więc pliki kursów i linki
+// „#/kurs” prowadzą do odtwarzacza w /kursy/. Lista w <main> jest dla wyszukiwarek; skrypt zastępuje ją katalogiem.
+const h = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+let en = must(html, '<html lang="pl">', '<html lang="en">', '<html lang>');
+if (!/<!--META-->[\s\S]*<!--\/META-->/.test(en)) stop('shell.html — brak znaczników META');
+en = en.replace(/<!--META-->[\s\S]*<!--\/META-->/, () => `<base href="../kursy/">\n${read('src/courses-meta.html').trim()}`);
+en = must(en, '<main id="app"></main>', () => `<main id="app"><div class="strona"><h1>Courses</h1><ul>${catalog.filter(c => c.lang === 'en').map(c => `<li><a href="#/${c.slug}">${h(c.title)}</a>: ${h(c.summary)}</li>`).join('')}</ul></div></main>`, '<main>');
+en = en.replace(/<noscript>[\s\S]*?<\/noscript>/, '<noscript><p class="strona">The courses need JavaScript. Please turn it on in your browser.</p></noscript>');
+html = html.replace(/<!--\/?META-->/g, '');
+fs.mkdirSync(path.join(DIST, 'courses'), { recursive: true });
+fs.writeFileSync(path.join(DIST, 'courses', 'index.html'), csp(licznik(en)));
 html = licznik(html);
 html = csp(html);
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
 
-// Strony wokół kursów: strona domowa, kursy po angielsku, 404. Wspólne znaczniki: logo, favicon, wersja, lista kursów.
+// Strony wokół kursów: strona domowa, 404. Wspólne znaczniki: logo, favicon, wersja, lista kursów.
 const listaKursow = catalog.filter(c => c.lang === 'pl').map(c => `<li><a href="kursy/#/${c.slug}">${c.title.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</a></li>`).join('');
 // Każda inna src/strony/<nazwa>.html idzie pod /<nazwa>/ (np. prywatnosc, regulamin) — bez zmian w build.js.
-const strony = [['src/strony/dom.html', 'index.html'], ['src/strony/courses.html', 'courses/index.html'], ['src/strony/404.html', '404.html']];
+const strony = [['src/strony/dom.html', 'index.html'], ['src/strony/404.html', '404.html']];
 for (const f of fs.readdirSync(path.join(R, 'src/strony')).sort())
   if (/^[a-z0-9-]+\.html$/.test(f) && !strony.some(([s]) => s.endsWith('/' + f))) {
     const n = f.slice(0, -5);
-    if (['kursy', 'k', 'img', 'pliki', 'api'].includes(n)) stop(`src/strony/${f} — nazwa zajęta przez kursy`);
+    if (['kursy', 'courses', 'k', 'img', 'pliki', 'api'].includes(n)) stop(`src/strony/${f} — nazwa zajęta przez kursy`);
     strony.push([`src/strony/${f}`, `${n}/index.html`]);
   }
 for (const [src, dst] of strony) {

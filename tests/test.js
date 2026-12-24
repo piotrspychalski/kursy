@@ -44,7 +44,10 @@ for (const f of ['index.html', 'courses/index.html', '404.html']) {
 }
 { // Widok angielski nie prowadzi do polskiej listy kursów ani o niej nie wspomina
   const c = fs.readFileSync(path.join(D, 'courses/index.html'), 'utf8'), d = fs.readFileSync(path.join(D, 'index.html'), 'utf8');
-  ok(!/in Polish|po polsku|href="\.\.\/kursy\/"/i.test(c), 'courses: polskie kursy na angielskiej liście');
+  ok(/<html lang="en">/.test(c) && /<base href="\.\.\/kursy\/">/.test(c) && /<link rel="canonical" href="https:\/\/houseofebm\.com\/courses\/">/.test(c), 'courses: język, <base> albo adres kanoniczny');
+  ok(!/<!--\/?META-->/.test(c + html), 'znaczniki META zostały na stronie');
+  const lista = (c.match(/<main id="app">([\s\S]*?)<\/main>/) || [])[1] || '';
+  ok(/#\/ebm-001-en/.test(lista) && !/#\/(?![\w-]+-en")/.test(lista), 'courses: na liście mają być tylko kursy angielskie');
   ok(!/Courses in Polish|available in Polish/.test(d), 'strona domowa: polskie kursy w wersji angielskiej');
 }
 ok(/href="kursy\/#\/ebm-001"/.test(fs.readFileSync(path.join(D, 'index.html'), 'utf8')), 'strona domowa: link do EBM 001');

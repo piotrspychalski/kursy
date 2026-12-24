@@ -7,6 +7,8 @@ const czas = s => { s = Math.floor(s || 0); if (!s) return ''; const h = Math.fl
 const czasSlownie = min => min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
 // Język interfejsu: kurs z "lang": "en" (course.json) dostaje angielskie napisy odtwarzacza. t('po polsku', 'in English').
 let JEZYK = 'pl';
+// Język listy kursów: /kursy/ po polsku, /courses/ (ta sama strona z <html lang="en">, patrz build.js) po angielsku
+const JEZYK_LISTY = (document.documentElement || {}).lang === 'en' ? 'en' : 'pl';
 const t = (pl, en) => (JEZYK === 'en' && en != null ? en : pl);
 function ustawJezyk(lang) {
   const nowy = lang === 'en' ? 'en' : 'pl', zmiana = nowy !== JEZYK;

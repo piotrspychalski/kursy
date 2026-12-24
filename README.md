@@ -22,7 +22,7 @@ Na publiczną stronę trafia z kursu zamkniętego tylko program i lekcje podglą
 |---|---|
 | `/` | `src/strony/dom.html` |
 | `/kursy/` (`#/` katalog, `#/ebm-001` kurs, `#/ebm-001/02-03` lekcja) | `src/shell.html` i `src/app/` |
-| `/courses/` | `src/strony/courses.html` |
+| `/courses/` | ten sam katalog co `/kursy/`, po angielsku (`src/shell.html`, metadane w `src/courses-meta.html`) |
 | `/<nazwa>/`, np. `/regulamin/`, `/terms/`, `/admin/`, `/certyfikat/` | `src/strony/<nazwa>.html` |
 | brak strony i stare adresy z Thinkific | `src/strony/404.html` |
 | `/sports-academy/`, `/surgitome/` | osobne repozytoria, dokłada je `.github/workflows/pages.yml` |

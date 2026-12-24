@@ -152,7 +152,7 @@
         const slug = a.getAttribute('href').slice(2), m = $('.meta', a);
         if (!m || $('.r-odz', a)) return;
         if (a.classList.contains('druga') && !(o[slug] && o[slug].ile)) return; // wersja EN w kafelku: tylko gdy ma oceny
-        m.insertAdjacentHTML('afterbegin', o[slug] && o[slug].ile ? odznaka(o[slug]) + ' · ' : '<span class="r-odz r-bez">Jeszcze bez ocen</span> · ');
+        m.insertAdjacentHTML('afterbegin', o[slug] && o[slug].ile ? odznaka(o[slug]) + ' · ' : `<span class="r-odz r-bez">${t('Jeszcze bez ocen', 'No ratings yet')}</span> · `);
       });
       // Karta kursu jest linkiem, więc objaśnienie ocen stoi raz, pod listą
       const lista = $('#katalogLista', app);

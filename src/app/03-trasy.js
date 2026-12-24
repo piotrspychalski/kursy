@@ -26,7 +26,7 @@ function trasa() {
   odtwarzacz = null;
   const [slug, id] = czesciAdresu(), tu = location.hash;
   document.body.classList.remove('arkusz', 'tryb-lekcji');
-  ustawJezyk(slug && /-en$/.test(slug) ? 'en' : 'pl'); // do czasu wczytania kursu (też zapowiedź kursu EN)
+  ustawJezyk(!slug ? JEZYK_LISTY : /-en$/.test(slug) ? 'en' : 'pl'); // do czasu wczytania kursu (też zapowiedź kursu EN)
   przyciskWstecz(slug, id);
   if (!slug) { pasekGorny(null); katalog(); return pokazStrone(); }
   // Kurs wczytany po przejściu pod inny adres już nie jest potrzebny: nie może zastąpić nowszej strony
