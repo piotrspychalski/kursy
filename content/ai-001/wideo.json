@@ -3,28 +3,36 @@
   "bunny": "fccff542-7577-422d-be3a-bf5e7c42d2ee"
  },
  "02-04-w1": {
-  "bunny": "0e97aa24-0d93-42cf-aa1f-628d42791035"
+  "bunny": "0e97aa24-0d93-42cf-aa1f-628d42791035",
+  "s": 17
  },
  "02-04-w2": {
-  "bunny": "4c54feb1-3b3d-4434-b366-0c52a0fa8817"
+  "bunny": "4c54feb1-3b3d-4434-b366-0c52a0fa8817",
+  "s": 32
  },
  "02-05-w1": {
-  "bunny": "e15e0361-409c-4ec2-a0e1-6da0a2e83081"
+  "bunny": "e15e0361-409c-4ec2-a0e1-6da0a2e83081",
+  "s": 12
  },
  "02-05-w2": {
-  "bunny": "42daf1b0-da99-4571-b5c1-f88c77a9e910"
+  "bunny": "42daf1b0-da99-4571-b5c1-f88c77a9e910",
+  "s": 37
  },
  "02-07-w1": {
-  "bunny": "0fcf2f7f-7ff8-4321-9261-09257e3ad052"
+  "bunny": "0fcf2f7f-7ff8-4321-9261-09257e3ad052",
+  "s": 14
  },
  "02-07-w2": {
-  "bunny": "1c70f029-a042-4aa0-aa67-0d78aac41e46"
+  "bunny": "1c70f029-a042-4aa0-aa67-0d78aac41e46",
+  "s": 22
  },
  "02-07-w3": {
-  "bunny": "cf222b1d-abe4-485a-8160-f49e27a74a7c"
+  "bunny": "cf222b1d-abe4-485a-8160-f49e27a74a7c",
+  "s": 53
  },
  "02-08-w1": {
-  "bunny": "8052d91f-0aa1-4507-baa1-a030ba6eaccd"
+  "bunny": "8052d91f-0aa1-4507-baa1-a030ba6eaccd",
+  "s": 24
  },
  "03-01": {
   "bunny": "88a5a786-6eb7-4a9e-8368-dbc88aead6f5"

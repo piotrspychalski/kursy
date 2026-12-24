@@ -206,6 +206,12 @@ def wypisz_uszkodzone(lista):
             print(f"  {id_:9} {guid}")
 
 
+def dlugosc_wplecionego(wideo, id_, v):
+    """Film w tekście lekcji (<id>-wN) nie ma duration w course.json: długość do minut wideo trafia do wideo.json jako „s”."""
+    if re.search(r"-w\d+$", id_) and v.get("length"):
+        wideo[id_]["s"] = v["length"]
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0].startswith("-"):
@@ -285,6 +291,7 @@ def main():
                 api.zmien_tytul(v["guid"], p["tytul"])
                 print("   poprawiony tytuł")
             wideo.setdefault(id_, {})["bunny"] = v["guid"]
+            dlugosc_wplecionego(wideo, id_, v)
             zapisz(plik_wideo, wideo)
             print(f"   już w Bunny ({STATUS.get(v['status'], v['status'])}), pomijam")
             continue
@@ -310,6 +317,7 @@ def main():
                     blad(f"{id_}: nie udało się wgrać; uruchom skrypt ponownie, dokończy od tego filmu")
                 time.sleep(10 * proba_nr)
         wideo.setdefault(id_, {})["bunny"] = guid
+        wideo[id_].pop("s", None)   # długość starego filmu; nową wpisuje dlugosc_wplecionego
         zapisz(plik_wideo, wideo)
         print(f"   wgrany {guid}")
 
@@ -336,6 +344,9 @@ def main():
             print("   " + ", ".join(f"{i}: {s.get('encodeProgress', 0)}%" + (", brak rozdzielczości" if pusty(s) else "")
                                     for i, s in stany.items() if pusty(s) or s.get("status") not in KONIEC), flush=True)
             time.sleep(30)
+        for p in plan:
+            dlugosc_wplecionego(wideo, p["id"], stany[p["id"]])
+        zapisz(plik_wideo, wideo)
         for p in plan:
             s = stany[p["id"]]
             roznica = abs((s.get("length") or 0) - (p["dlugosc"] or 0)) if p["dlugosc"] else 0

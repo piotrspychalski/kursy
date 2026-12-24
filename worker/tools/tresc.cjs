@@ -3,6 +3,7 @@
 // (obrazki, załączniki) do wgrania do KV: src/pliki.txt (ścieżka lokalna → klucz R2 <slug>/img|pliki/<nazwa>).
 // Użycie: node tools/tresc.cjs    (bez zależności; uruchamiany przed wrangler dev/deploy)
 const fs = require('fs'), path = require('path');
+const minutyWideo = require('../../tools/minuty_wideo.cjs');
 const W = path.resolve(__dirname, '..');
 // Płatne kursy są w prywatnym repo kursy-tresc (TRESC=<katalog repo>, domyślnie ../kursy-tresc obok kursy/), układ content/<slug>/
 const ZRODLO = path.join(process.env.TRESC ? path.resolve(process.env.TRESC) : path.resolve(W, '..', '..', 'kursy-tresc'), 'content');
@@ -70,7 +71,7 @@ for (const [slug, dir] of katalogi) {
     quizy[l.id] = l.quiz.map(q => q.choices.map((x, i) => x.ok ? i : -1).filter(i => i >= 0));
     if (l.quiz.some(q => q.why)) why[l.id] = l.quiz.map(q => q.why || '');
   }
-  program[slug] = { tytul: c.title, lang: c.lang || 'pl', lekcje: ls.map(l => l.id), tytuly: Object.fromEntries(ls.map(l => [l.id, l.title || l.id])), quizy, why, min, wideoMin: Math.round(ls.reduce((s, l) => s + (l.duration || 0), 0) / 60) };
+  program[slug] = { tytul: c.title, lang: c.lang || 'pl', lekcje: ls.map(l => l.id), tytuly: Object.fromEntries(ls.map(l => [l.id, l.title || l.id])), quizy, why, min, wideoMin: minutyWideo(c, wideo) };
 }
 // Kurs bazowy wersji językowej (jeden certyfikat na kurs, decyzja Piotra 14.12): płatne z produkty.json „wersje”,
 // otwarte (np. ebm-001-en) po przyrostku -<lang>, gdy kurs bez przyrostka istnieje

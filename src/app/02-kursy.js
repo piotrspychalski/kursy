@@ -4,7 +4,6 @@ const KURSY = {
   dodaj(k) {
     k.lekcje = [];
     k.chapters.forEach((ch, ci) => ch.lessons.forEach((l, li) => { l.ci = ci; l.li = li; l.nr = k.lekcje.length; k.lekcje.push(l); }));
-    k.wideoMin = Math.round(k.lekcje.reduce((s, l) => s + (l.duration || 0), 0) / 60);
     this.dane[k.slug] = k;
     (this.czeka[k.slug] || []).forEach(c => c.ok(k));
     delete this.czeka[k.slug];

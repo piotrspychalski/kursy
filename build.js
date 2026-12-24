@@ -21,6 +21,7 @@
 //   bez html, quizu, załączników i wideo; obrazki i załączniki tylko te, których używają lekcje darmowe.
 //   Pełne lekcje płatne wydaje worker: jego generator (worker/tools/tresc.cjs) czyta to samo kursy-tresc i produkty.json.
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
+const minutyWideo = require('./tools/minuty_wideo.cjs');
 const R = __dirname, DIST = process.env.DIST ? path.resolve(process.env.DIST) : path.join(R, 'dist'), OUT = path.join(DIST, 'kursy');  // DIST=… : inny katalog wyniku (testy)
 const read = f => fs.readFileSync(path.join(R, f), 'utf8');
 const stop = msg => { console.error('build: ' + msg); process.exit(1); };
@@ -89,6 +90,8 @@ for (const slug of slugs) {
   const dir = zrodlo[slug].dir;
   const c = JSON.parse(fs.readFileSync(path.join(dir, 'course.json'), 'utf8'));
   const wideo = fs.existsSync(path.join(dir, 'wideo.json')) ? JSON.parse(fs.readFileSync(path.join(dir, 'wideo.json'), 'utf8')) : {};
+  // Minuty wideo: filmy lekcji (duration) i filmy wplecione w tekst (<id>-wN, długość „s” w wideo.json)
+  const wideoMin = minutyWideo(c, wideo);
   // Źródła wideo: Bunny Stream (publiczne id z content/<slug>/wideo.json) albo lokalny plik (tylko na tym komputerze)
   const media = {};
   for (const [id, v] of Object.entries(wideo)) if (v.bunny) media[id] = { bunny: v.bunny };
@@ -148,9 +151,9 @@ for (const slug of slugs) {
     if (!platny) { fs.cpSync(src, path.join(OUT, d, slug), { recursive: true }); continue; }
     for (const f of uzyte[d]) { fs.mkdirSync(path.join(OUT, d, slug), { recursive: true }); fs.copyFileSync(path.join(src, f), path.join(OUT, d, slug, f)); }
   }
-  fs.writeFileSync(path.join(OUT, 'k', `${slug}.js`), `KURSY.dodaj(${JSON.stringify({ ...c, media })});\n`);
+  fs.writeFileSync(path.join(OUT, 'k', `${slug}.js`), `KURSY.dodaj(${JSON.stringify({ ...c, media, wideoMin })});\n`);
   catalog.push({ slug, title: c.title, lang: c.lang, summary: c.summary, chapters: c.chapters.length, lessons: lessons.length, ...(platny && { dostep: logowanie.has(slug) ? 'logowanie' : 'platny' }),
-    videoMin: Math.round(lessons.reduce((s, l) => s + (l.duration || 0), 0) / 60) });
+    videoMin: wideoMin });
 }
 
 // Licznik GoatCountera (content/site.json "goatcounter": kod strony, np. "houseofebm") — bez ciasteczek, bez danych osobowych.
