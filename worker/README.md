@@ -44,7 +44,8 @@ Produkcja: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe live od 14.12
 | `POST /api/konto/zgody` `{newsletter}` | zmiana zgody na newsletter |
 | `POST /api/konto/odstap` `{zakup, potwierdz: true}` | odstąpienie od umowy (konsultacje); e-mail do kupującego i na info@, zwrot ręcznie w Stripe |
 | `POST /api/konto/usun` `{potwierdz: true}` | usuwa konto; wszystkie trwające abonamenty anulowane od razu, sesje unieważnione; zostaje skrócony zapis `arch:<email>:<znacznik>`, który nie daje dostępu i wygasa 31 grudnia po `ARCH_LAT` latach (`index.js`) |
-| `POST /api/uwagi` `{zrodlo, tresc, email, gdzie, url, urzadzenie, jezyk, czas, pulapka}` | formularz „Zgłoś uwagę” (`zrodlo`: `kursy` albo `surgitome`): e-mail na info@, bez zapisu w KV i w logach; 10/h na IP |
+| `POST /api/uwagi` `{zrodlo, tresc, email, gdzie, url, urzadzenie, jezyk, czas, pulapka}` | formularz „Zgłoś uwagę” (`zrodlo`: `kursy`, `surgitome` albo `surgitome-study`; SURGITOME także `identyfikatory`, STUDY `wersja`): e-mail na info@, bez zapisu w KV i w logach; 60/h na IP |
+| `POST /api/ankieta` `{kod, pola, data}` | odpowiedzi ankiety SURGITOME-STUDY: e-mail na info@ z pełnym JSON w polu `data` (do 500 tys. znaków, dłuższe = błąd 413), bez zapisu w KV i w logach; 60/h na IP |
 | `GET /api/tresc/<slug>` | zamknięte lekcje + podpisane filmy (tylko z dostępem); quizy bez kluczy (`ok`) i wyjaśnień (`why`) |
 | `GET /api/plik/<slug>/img|pliki/<nazwa>?x=&p=` | obrazek lub załącznik (podpisany link) |
 | `GET /api/postep/<kurs>` · `POST /api/postep/<kurs>` `{ukonczone, quizy}` | postęp na koncie (dopisywany, nigdy cofany); quizy ocenia serwer z odpowiedzi |
@@ -110,10 +111,10 @@ Po unieważnieniu i po usunięciu konto nie pokazuje tego certyfikatu. Kursant, 
 
 ## Bezpieczeństwo (audyt 14.12.2026)
 
-- Adresy powrotu i CORS tylko z `SITE` (houseofebm.com, www); localhost wyłącznie w trybie DEV. `DEV` jest tylko w `.dev.vars`; na produkcji `npx wrangler secret list` nie może go pokazać.
+- Adresy powrotu i CORS tylko z `SITE` (houseofebm.com, www); `SITE_FORMULARZE` (piotrspychalski.pl) działa tylko dla `/api/uwagi` i `/api/ankieta`; localhost wyłącznie w trybie DEV. `DEV` jest tylko w `.dev.vars`; na produkcji `npx wrangler secret list` nie może go pokazać.
 - Sesja po zakupie tylko dla zalogowanego kupującego (`metadata.konto`); e-mail wpisany w Stripe niczego nie dowodzi.
 - Link logowania jednorazowy (`ul:<podpis>`), z losowym składnikiem. Wersja sesji `sv:<email>`: wylogowanie wszędzie i usunięcie konta unieważniają wydane sesje; klucz wygasa po 61 dniach.
-- Limit zapytań na IP (`ip:<trasa>:<skrót>`, 1 h): `/api/zaloguj`, `/api/zaloguj/google`, `/api/kup` po 30, `/api/uwagi` 10. W KV tylko skrót adresu.
+- Limit zapytań na IP (`ip:<trasa>:<skrót>`, 1 h): `/api/zaloguj`, `/api/zaloguj/google`, `/api/kup` po 30, `/api/uwagi` i `/api/ankieta` po 60. W KV tylko skrót adresu.
 - Logi bez adresów e-mail.
 - Nagłówki każdej odpowiedzi: HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`.
 - CI: `KURSY_TRESC_TOKEN` tylko w kroku checkout kursy-tresc; job widzi jedynie `MA_TRESC` (true/false).

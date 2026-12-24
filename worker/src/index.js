@@ -12,6 +12,7 @@
 //   POST /api/konto/odstap   {zakup, potwierdz: true} → odstąpienie od umowy (konsultacje przed upływem 14 dni, bez odbytych spotkań)
 //   POST /api/konto/usun     {potwierdz: true}  → usunięcie konta; aktywny abonament jest od razu anulowany w Stripe
 //   POST /api/uwagi          {zrodlo, tresc, …} → „Zgłoś uwagę” (kursy, SURGITOME): e-mail na info@, bez zapisu w KV i w logach
+//   POST /api/ankieta        {kod, pola, data} → odpowiedzi SURGITOME-STUDY: e-mail na info@ z pełnym JSON, bez zapisu w KV i w logach
 //   GET  /api/tresc/<kurs>                      → płatne lekcje (html, quiz, pliki) + podpisane filmy Bunny
 //   GET  /api/plik/<kurs>/img|pliki/<nazwa>?x=&p= → obrazek/załącznik płatnej lekcji (KV/R2, podpisany link)
 //   POST /api/stripe/webhook                    → checkout.session.completed, customer.subscription.*,
@@ -76,9 +77,14 @@ export async function sprawdzToken(env, token, typ) {
 function dozwolone(env) { return String(env.SITE || '').split(',').map(s => s.trim()).filter(Boolean); }
 // Lokalny podgląd (localhost) tylko w trybie DEV (wrangler dev, .dev.vars); produkcyjny Worker przyjmuje wyłącznie adresy z SITE
 const dozwolony = (env, o) => !!o && (dozwolone(env).includes(o) || (env.DEV === '1' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)));
+// Formularze SURGITOME-STUDY działają na piotrspychalski.pl: ten adres (SITE_FORMULARZE) jest dopuszczony wyłącznie na trasach formularzy.
+// Nie wpisujemy go do SITE, bo ta lista dotyczy też logowania, kasy i adresów powrotu.
+const TRASY_FORMULARZY = ['/api/uwagi', '/api/ankieta'];
+const dozwolonyFormularz = (env, req, o) => !!o && TRASY_FORMULARZY.includes(new URL(req.url).pathname)
+  && String(env.SITE_FORMULARZE || '').split(',').map(s => s.trim()).includes(o);
 function cors(env, req) {
   const o = req.headers.get('Origin');
-  return dozwolony(env, o)
+  return dozwolony(env, o) || dozwolonyFormularz(env, req, o)
     ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' }
     : {};
 }
@@ -416,12 +422,12 @@ async function kluczResend(env) {
   return null;
 }
 // klucz idempotencji (Resend, 24 h): ten sam e-mail wysłany dwa razy (np. webhook i powrót z Checkout równocześnie) wychodzi raz
-// odpowiedz: adres „Odpowiedz do” (domyślnie info@); cicho: w logu tylko status, bo odpowiedź Resend może powtórzyć dane z wiadomości
-async function mail(env, klucz, do_, subject, text, html, zalaczniki, idem, { odpowiedz = 'info@houseofebm.com', cicho = false } = {}) {
+// odpowiedz: adres „Odpowiedz do” (domyślnie info@); naglowki: dodatkowe nagłówki e-maila; cicho: w logu tylko status, bo odpowiedź Resend może powtórzyć dane z wiadomości
+async function mail(env, klucz, do_, subject, text, html, zalaczniki, idem, { odpowiedz = 'info@houseofebm.com', cicho = false, naglowki = null } = {}) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${klucz}`, 'Content-Type': 'application/json', ...(idem ? { 'Idempotency-Key': idem } : {}) },
-    body: JSON.stringify({ from: env.MAIL_OD || 'House of EBM <kursy@houseofebm.com>', to: [do_], reply_to: odpowiedz, subject, text, ...(html ? { html } : {}), ...(zalaczniki && zalaczniki.length ? { attachments: zalaczniki } : {}) }),
+    body: JSON.stringify({ from: env.MAIL_OD || 'House of EBM <kursy@houseofebm.com>', to: [do_], reply_to: odpowiedz, subject, text, ...(html ? { html } : {}), ...(zalaczniki && zalaczniki.length ? { attachments: zalaczniki } : {}), ...(naglowki ? { headers: naglowki } : {}) }),
   });
   if (!r.ok) { console.error('resend', r.status, cicho ? '' : await r.text()); throw new Blad(502, 'mail'); }
 }
@@ -706,24 +712,60 @@ async function wArchiwum(env, email, f, zmiana) {
   return false;
 }
 
-// ── „Zgłoś uwagę” z kursów i SURGITOME: e-mail na info@. Treści ani adresu nie zapisujemy w KV ani w logach (Polityka 3.8 ust. 4).
-// Temat bez zmian od czasów Web3Forms: po nim rozpoznają uwagi automaty właściciela czytające pocztę.
-const ZRODLA_UWAG = { kursy: ['Kursy HoEBM', 'Kurs / lekcja'], surgitome: ['SURGITOME', 'Zabieg / widok'] };
+// ── „Zgłoś uwagę” z kursów i SURGITOME, odpowiedzi SURGITOME-STUDY: e-mail na info@.
+// Treści ani adresu nie zapisujemy w KV ani w logach (Polityka 3.8 ust. 4). Tematy bez zmian od czasów Web3Forms:
+// po nich, po nadawcy i po nazwach pól rozpoznają wiadomości automaty właściciela czytające pocztę.
+const ZRODLA_UWAG = { kursy: 'Kursy HoEBM', surgitome: 'SURGITOME', 'surgitome-study': 'SURGITOME-STUDY' };
 const przytnij = (s, max) => s.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, ''); // bez połowy emoji na końcu
 const wiersz = (v, max) => przytnij(String(v == null ? '' : v).replace(/[\p{Cc}\u2028\u2029]+/gu, ' '), max);
+const tekstUwagi = v => String(v == null ? '' : v).replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '').trim();
+// SURGITOME: pola „Nazwa : wartość” jak w Web3Forms. Pole „Uwaga” kończy wiersz KONIEC_UWAGI, a każdy dalszy wiersz treści
+// zaczyna się od „| ”, więc treść nie może udawać końca uwagi ani kolejnych pól (automat szuka hasła w ostatnim wyrazie uwagi).
+const KONIEC_UWAGI = '=== KONIEC UWAGI ===';
+const MAKS_UWAGA_SURGITOME = 5000; // formularz: 4000 znaków + dopisane pole e-mail; dłuższa daje błąd, bo ucięcie zgubiłoby koniec
+async function wyslijFormularz(env, temat, tekst, opcje) {
+  const klucz = await kluczResend(env);
+  // Nigdzie tego nie zapisujemy, więc bez wysyłki nie wolno odpowiedzieć „wysłana”
+  if (!klucz) { console.error('formularz: brak klucza Resend'); throw new Blad(502, 'mail'); }
+  await mail(env, klucz, 'info@houseofebm.com', temat, tekst, null, null, null, { cicho: true, ...opcje });
+}
+// Gmail skleja w jeden wątek wiadomości o tym samym temacie; niepowtarzalny nagłówek ma temu zapobiec (jedna uwaga = jeden wątek)
+const osobnyWatek = () => ({ 'X-Entity-Ref-ID': crypto.randomUUID() });
 async function przyjmijUwage(env, b) {
-  const tresc = przytnij(String(b.tresc == null ? '' : b.tresc).replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, ''), 4000);
   const zr = Object.prototype.hasOwnProperty.call(ZRODLA_UWAG, b.zrodlo) && ZRODLA_UWAG[b.zrodlo];
   if (wiersz(b.pulapka, 10)) return; // bot: odpowiadamy jak po wysłaniu
   if (!zr) throw new Blad(400, 'zle_zrodlo');
-  if (!tresc) throw new Blad(400, 'brak_tresci');
-  const email = wiersz(b.email, 200), gdzie = wiersz(b.gdzie, 200);
-  const tekst = [tresc, '', '---', ...[[zr[1], gdzie], ['E-mail', email], ['Urządzenie', wiersz(b.urzadzenie, 100)], ['Język', wiersz(b.jezyk, 10)],
-    ['Adres strony', wiersz(b.url, 500)], ['Czas (UTC)', wiersz(b.czas, 40)]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`)].join('\n');
-  const klucz = await kluczResend(env);
-  // Uwagi nigdzie nie zapisujemy, więc bez wysyłki nie wolno odpowiedzieć „wysłana”
-  if (!klucz) { console.error('uwaga: brak klucza Resend'); throw new Blad(502, 'mail'); }
-  await mail(env, klucz, 'info@houseofebm.com', `${zr[0]} — uwaga${gdzie ? ': ' + gdzie : ''}`, tekst, null, null, null, { cicho: true, ...(okEmail(email) ? { odpowiedz: email } : {}) });
+  const pelna = tekstUwagi(b.tresc);
+  if (!pelna) throw new Blad(400, 'brak_tresci');
+  const email = wiersz(b.email, 200), gdzie = wiersz(b.gdzie, 200), urzadzenie = wiersz(b.urzadzenie, 100), jezyk = wiersz(b.jezyk, 10), url = wiersz(b.url, 500), czas = wiersz(b.czas, 40);
+  let tekst;
+  if (b.zrodlo === 'kursy') {
+    tekst = [przytnij(pelna, 4000), '', '---', ...[['Kurs / lekcja', gdzie], ['E-mail', email], ['Urządzenie', urzadzenie], ['Język', jezyk],
+      ['Adres strony', url], ['Czas (UTC)', czas]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`)].join('\n');
+  } else {
+    if (pelna.length > MAKS_UWAGA_SURGITOME) throw new Blad(413, 'za_dlugie');
+    tekst = ['Uwaga : ' + pelna.replace(/\n/g, '\n| '), KONIEC_UWAGI, ...[['Zabieg / wariant / kadr', gdzie], ['Identyfikatory', wiersz(b.identyfikatory, 200)],
+      ['Język', jezyk], ['Urządzenie', urzadzenie], ['Adres strony', url], ['Wersja STUDY', b.zrodlo === 'surgitome-study' ? wiersz(b.wersja, 60) : ''],
+      ['Czas (UTC)', czas], ['E-mail', email]].filter(([, v]) => v).map(([k, v]) => `${k} : ${v}`)].join('\n');
+  }
+  await wyslijFormularz(env, `${zr} — uwaga${gdzie ? ': ' + gdzie : ''}`, tekst,
+    { ...(okEmail(email) ? { odpowiedz: email } : {}), ...(b.zrodlo === 'kursy' ? {} : { naglowki: osobnyWatek() }) });
+}
+// Odpowiedzi ankiety ekspertów: temat dokładnie „SURGITOME-STUDY <kod>”, pola czytelne i pełny JSON w polu „data”, znak w znak
+// (czyta je zapisz.mjs i tools/analiza_ankiety.py w surgitome-study). Najdłuższe możliwe odpowiedzi (42 komentarze po 2000 znaków
+// i pytania otwarte po 4000) mają ok. 100 tys. znaków, prawdziwe ok. 10 tys.; ponad limit zwracamy błąd, nigdy nie ucinamy.
+const POLA_ANKIETY = ['Kod', 'Dostęp', 'Rola', 'Ocenione pozycje', 'SUS', 'SUS 1–10', 'Wersja'];
+const MAKS_ANKIETA = 500000;
+async function przyjmijAnkiete(env, b) {
+  const kod = String(b.kod || ''), { data } = b;
+  if (!/^([A-HJ-NP-Z2-9]{6}|E-[0-9a-f]{12})$/.test(kod)) throw new Blad(400, 'zly_kod');
+  if (typeof data !== 'string') throw new Blad(400, 'zle_dane');
+  if (data.length > MAKS_ANKIETA) throw new Blad(413, 'za_dlugie');
+  let p = null; try { p = JSON.parse(data); } catch (e) { /* niżej */ }
+  // jeden wiersz (tak zapisuje JSON.stringify) z początkiem, po którym rozpoznają go oba narzędzia
+  if (!p || p.study !== 'SURGITOME-STUDY' || p.code !== kod || !data.startsWith('{"study":"SURGITOME-STUDY"') || /[\r\n]/.test(data)) throw new Blad(400, 'zle_dane');
+  const pola = b.pola && typeof b.pola === 'object' ? b.pola : {};
+  await wyslijFormularz(env, 'SURGITOME-STUDY ' + kod, [...POLA_ANKIETY.map(n => `${n} : ${wiersz(Object.prototype.hasOwnProperty.call(pola, n) ? pola[n] : '', 200)}`), 'data : ' + data].join('\n'), { naglowki: osobnyWatek() });
 }
 
 // Pełny zwrot płatności (charge.refunded): zdejmuje dostęp i konsultacje z tego zakupu; częściowy zwrot niczego nie zmienia.
@@ -988,8 +1030,13 @@ async function obsluz(req, env) {
   }
 
   if (s === '/api/uwagi' && M === 'POST') {
-    await limitIP(env, req, 'uwagi', 10);
+    await limitIP(env, req, 'uwagi', 60); // 22.12.2026 z jednego miejsca przyszło 12 uwag w pół godziny
     await przyjmijUwage(env, await cialo(req));
+    return json({ ok: true });
+  }
+  if (s === '/api/ankieta' && M === 'POST') {
+    await limitIP(env, req, 'ankieta', 60);
+    await przyjmijAnkiete(env, await cialo(req));
     return json({ ok: true });
   }
 
