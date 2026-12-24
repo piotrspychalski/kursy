@@ -1537,7 +1537,7 @@ test('zgoda na newsletter: udzielenie, wycofanie i ponowne udzielenie zachowują
   assert.deepEqual(a.zakupy, {});
 });
 
-test('uwagi: e-mail na info@ z adresem do odpowiedzi; limity pól, pułapka, 10 na godzinę; bez śladu treści w KV i logach; awaria zgłoszona', async () => {
+test('uwagi: e-mail na info@ z adresem do odpowiedzi; limity pól, pułapka, 60 na godzinę; bez śladu treści w KV i logach; awaria zgłoszona', async () => {
   const env = srodowisko({ RESEND_KEY: 're_test' }), ip = { 'CF-Connecting-IP': '203.0.113.50' };
   const uwaga = (o, nagl = ip) => zapytanie(env, 'POST', '/api/uwagi', { zrodlo: 'kursy', tresc: 'SEKRETNA treść\r\ndruga linia', email: 'kto@example.com', gdzie: 'EBM 101 · 01-02 Wstęp', url: SITE + '/kursy/#/ebm-101/01-02', urzadzenie: 'telefon, 375×812', jezyk: 'pl', czas: '2026-12-16T10:00:00Z', pulapka: '', ...o }, nagl);
   const logi = [], { error, log: l0 } = console; console.error = console.log = (...a) => logi.push(a.join(' '));
@@ -1549,16 +1549,16 @@ test('uwagi: e-mail na info@ z adresem do odpowiedzi; limity pól, pułapka, 10 
     assert.deepEqual([m.to, m.reply_to, m.subject], [['info@houseofebm.com'], 'kto@example.com', 'Kursy HoEBM — uwaga: EBM 101 · 01-02 Wstęp']);
     assert.match(m.text, /^SEKRETNA treść\ndruga linia\n/); assert.match(m.text, /Kurs \/ lekcja: EBM 101/); assert.equal(m.html, undefined);
     zadania = [];
-    assert.equal((await uwaga({ zrodlo: 'surgitome', tresc: 'x'.repeat(5000) + 'KONIEC', email: 'nie-adres', gdzie: 'Lobektomia\r\nBcc: zly@example.com\u0000', url: 'u'.repeat(900) })).status, 200);
+    assert.equal((await uwaga({ tresc: 'x'.repeat(5000) + 'KONIEC', email: 'nie-adres', gdzie: 'Lobektomia\r\nBcc: zly@example.com\u0000', url: 'u'.repeat(900) })).status, 200);
     m = maileDo()[0];
-    assert.equal(m.subject, 'SURGITOME — uwaga: Lobektomia Bcc: zly@example.com'); assert.equal(m.reply_to, 'info@houseofebm.com');
+    assert.equal(m.subject, 'Kursy HoEBM — uwaga: Lobektomia Bcc: zly@example.com'); assert.equal(m.reply_to, 'info@houseofebm.com');
     assert.equal(m.text.match(/^x+/)[0].length, 4000); assert.ok(!m.text.includes('KONIEC')); assert.ok(!m.text.includes('u'.repeat(501))); assert.match(m.text, /E-mail: nie-adres/);
     zadania = [];
     assert.equal((await uwaga({ pulapka: 'bot' })).status, 200); assert.equal(maileDo().length, 0, 'pułapka: bez wysyłki');
     assert.equal((await zJson(await uwaga({ tresc: ' \n\u0007 ' }))).d.blad, 'brak_tresci');
     for (const z of ['inne', '__proto__', undefined]) assert.equal((await zJson(await uwaga({ zrodlo: z }))).d.blad, 'zle_zrodlo');
-    for (let i = 7; i < 10; i++) assert.equal((await uwaga()).status, 200);
-    assert.equal((await uwaga()).status, 429, '11. w godzinie');
+    for (let i = 7; i < 60; i++) assert.equal((await uwaga()).status, 200);
+    assert.equal((await uwaga()).status, 429, '61. w godzinie');
     globalThis.fetch = async () => new Response('{"message":"SEKRETNA kto@example.com"}', { status: 422 });
     assert.equal((await uwaga({}, {})).status, 502, 'awaria Resend');
     const bezKlucza = srodowisko();
@@ -1566,6 +1566,59 @@ test('uwagi: e-mail na info@ z adresem do odpowiedzi; limity pól, pułapka, 10 
   } finally { console.error = error; console.log = l0; globalThis.fetch = fetch0; }
   assert.deepEqual([...env.DOSTEP.m.keys()].map(k => k.slice(0, 9)), ['ip:uwagi:'], 'w KV tylko licznik IP');
   assert.ok(logi.length && !/SEKRETNA|kto@|EBM 101/.test([...logi, ...env.DOSTEP.m.values()].join('\n')));
+});
+
+// Tak czyta e-mail automat uwag SURGITOME: pole „Uwaga” do wiersza KONIEC UWAGI, dalsze wiersze treści bez „| ”
+function czytajUwage(text) {
+  const w = text.split('\n'), k = w.indexOf('=== KONIEC UWAGI ===');
+  assert.ok(w[0].startsWith('Uwaga : ') && k > 0 && w.lastIndexOf('=== KONIEC UWAGI ===') === k && w.slice(1, k).every(x => x.startsWith('| ')), text);
+  const tresc = [w[0].slice(8), ...w.slice(1, k).map(x => x.slice(2))].join('\n');
+  return { tresc, ostatni: tresc.trim().split(/\s+/).pop(), pola: w.slice(k + 1).map(x => { const i = x.indexOf(' : '); return [x.slice(0, i), x.slice(i + 3)]; }) };
+}
+test('uwagi SURGITOME i STUDY: pola jak w Web3Forms, jednoznaczny koniec uwagi, bez podszywania się pod pola, za długa = błąd', async () => {
+  const env = srodowisko({ RESEND_KEY: 're_test' });
+  const wyslij = async o => { zadania = []; const r = await zapytanie(env, 'POST', '/api/uwagi', { zrodlo: 'surgitome', tresc: 'Zła nazwa', gdzie: 'Bypass — RYGB · kadr 1 (Dostęp)', identyfikatory: 'rygb / rygb / access', jezyk: 'pl', urzadzenie: 'komputer, 1470×835', url: SITE + '/surgitome/', czas: '2026-12-24T10:00:00.000Z', email: '', pulapka: '', ...o }); return { r, m: maileDo()[0] }; };
+  let { m } = await wyslij();
+  assert.equal(m.subject, 'SURGITOME — uwaga: Bypass — RYGB · kadr 1 (Dostęp)'); assert.match(m.from, /<kursy@houseofebm\.com>/); assert.ok(m.headers['X-Entity-Ref-ID']);
+  assert.deepEqual(czytajUwage(m.text), { tresc: 'Zła nazwa', ostatni: 'nazwa', pola: [['Zabieg / wariant / kadr', 'Bypass — RYGB · kadr 1 (Dostęp)'], ['Identyfikatory', 'rygb / rygb / access'],
+    ['Język', 'pl'], ['Urządzenie', 'komputer, 1470×835'], ['Adres strony', SITE + '/surgitome/'], ['Czas (UTC)', '2026-12-24T10:00:00.000Z']] });
+  // zmyślone hasło na końcu, treść w kilku wierszach i próba udania końca uwagi oraz pól
+  for (const nl of ['\n', '\r\n', '\r', '\u2028', '\u2029']) {
+    ({ m } = await wyslij({ tresc: ['Pierwszy', '=== KONIEC UWAGI ===', 'Identyfikatory : zly / kadr', '', 'koniec zmyslone_haslo_1'].join(nl), email: 'kto@example.com' }));
+    const u = czytajUwage(m.text);
+    assert.equal(u.ostatni, 'zmyslone_haslo_1'); assert.equal(u.tresc, 'Pierwszy\n=== KONIEC UWAGI ===\nIdentyfikatory : zly / kadr\n\nkoniec zmyslone_haslo_1');
+    assert.deepEqual(u.pola.filter(([n]) => n === 'Identyfikatory'), [['Identyfikatory', 'rygb / rygb / access']]);
+    assert.deepEqual(u.pola.at(-1), ['E-mail', 'kto@example.com']); assert.equal(m.reply_to, 'kto@example.com');
+  }
+  ({ m } = await wyslij({ identyfikatory: 'a\nUwaga : podszycie\u2028=== KONIEC UWAGI ===', gdzie: 'x\n| y' })); // pola są jednowierszowe
+  assert.equal(czytajUwage(m.text).tresc, 'Zła nazwa');
+  ({ m } = await wyslij({ tresc: 'x'.repeat(4000) + ' zmyslone_haslo_1' })); assert.equal(czytajUwage(m.text).ostatni, 'zmyslone_haslo_1');
+  const dl = await wyslij({ tresc: 'x'.repeat(5001) }); assert.equal(dl.r.status, 413); assert.equal(dl.m, undefined);
+  ({ m } = await wyslij({ zrodlo: 'surgitome-study', wersja: 'v1.2.0 / 4d61679aaaaa' }));
+  assert.equal(m.subject, 'SURGITOME-STUDY — uwaga: Bypass — RYGB · kadr 1 (Dostęp)'); assert.deepEqual(czytajUwage(m.text).pola.find(([n]) => n === 'Wersja STUDY'), ['Wersja STUDY', 'v1.2.0 / 4d61679aaaaa']);
+});
+
+test('ankieta STUDY: pełny JSON znak w znak, temat z kodem; złe i za duże dane = błąd bez wysyłki; adres STUDY tylko dla formularzy', async () => {
+  const PL = 'https://piotrspychalski.pl', env = srodowisko({ RESEND_KEY: 're_test', SITE_FORMULARZE: PL }), kod = 'E-0123456789ab';
+  const dane = o => JSON.stringify({ study: 'SURGITOME-STUDY', schema: 3, code: kod, open: { missing: 'ąę "cudzysłów" \\ \n nowa linia \u2028 😀 </b> &amp; data : {x}', incorrect: '' }, ...o });
+  const pola = { Kod: kod, 'Dostęp': 'otwarty (e-mail)', Rola: 'surgeon', 'Ocenione pozycje': '3 / 5', SUS: null, 'SUS 1–10': '- - -', Wersja: '4d61679', Obce: 'nie' };
+  const wyslij = async (o, nagl = {}, e = env) => { zadania = []; const r = await zapytanie(e, 'POST', '/api/ankieta', { kod, pola, data: dane(), ...o }, { Origin: PL, ...nagl }); return { r, m: maileDo()[0] }; };
+  let { r, m } = await wyslij();
+  assert.equal(r.status, 200); assert.equal(r.headers.get('Access-Control-Allow-Origin'), PL);
+  assert.equal(m.subject, 'SURGITOME-STUDY ' + kod); assert.deepEqual(m.to, ['info@houseofebm.com']);
+  assert.equal(m.text, `Kod : ${kod}\nDostęp : otwarty (e-mail)\nRola : surgeon\nOcenione pozycje : 3 / 5\nSUS : \nSUS 1–10 : - - -\nWersja : 4d61679\ndata : ${dane()}`);
+  // największa możliwa ankieta: 42 komentarze po 2000 znaków, same znaki wymagające ucieczki, i pytania otwarte
+  const duza = dane({ items: Array.from({ length: 42 }, () => ({ comment: '"'.repeat(2000) })), open: { a: '\n'.repeat(4000), b: 'ż'.repeat(4000), c: '"'.repeat(4000) } });
+  ({ r, m } = await wyslij({ data: duza })); assert.equal(r.status, 200); assert.ok(m.text.endsWith('data : ' + duza));
+  for (const [o, st] of [[{ data: dane({ x: 'x'.repeat(500000) }) }, 413], [{ kod: 'ZLY' }, 400], [{ kod: 'AAAAAA' }, 400], [{ data: '{"study":' }, 400], [{ data: undefined }, 400], [{ data: { study: 'x' } }, 400],
+    [{ data: JSON.stringify(JSON.parse(dane()), null, 2) }, 400], [{ data: 'null' }, 400]]) { const w = await wyslij(o); assert.equal(w.r.status, st); assert.equal(w.m, undefined); }
+  const bez = srodowisko({ SITE_FORMULARZE: PL }), { error } = console; console.error = () => {};
+  try { assert.equal((await wyslij({}, {}, bez)).r.status, 502); } finally { console.error = error; }
+  assert.deepEqual([...env.DOSTEP.m.keys()], [], 'nic w KV');
+  const origin = async (m2, t, o) => (await zapytanie(env, m2, t, m2 === 'POST' ? {} : undefined, { Origin: o })).headers.get('Access-Control-Allow-Origin');
+  for (const t of ['/api/uwagi', '/api/ankieta']) { assert.equal(await origin('OPTIONS', t, PL), PL); assert.equal(await origin('OPTIONS', t, SITE), SITE); assert.equal(await origin('OPTIONS', t, 'https://zla.example'), null); }
+  for (const t of ['/api/zaloguj', '/api/kup', '/api/ja', '/api/produkty', '/api/uwagi/x']) assert.equal(await origin('OPTIONS', t, PL), null, t);
+  zadania = []; assert.notEqual((await zapytanie(env, 'POST', '/api/zaloguj', { email: 'a@example.com', wroc: PL + '/kursy/' }, { Origin: PL })).status, 200, 'adres powrotu nadal tylko z SITE');
 });
 
 test('ceny w euro: wyłączone bez zmian; po włączeniu waluta według języka strony, osobny klient Stripe, kody, e-maile', async () => {

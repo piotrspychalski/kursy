@@ -9,6 +9,8 @@ command = "node tools/tresc.cjs"
 [vars]
 # Adresy strony (CORS, powrót z logowania i kasy). localhost działa tylko w trybie DEV (wrangler dev).
 SITE = "https://houseofebm.com,https://www.houseofebm.com"
+# Strona SURGITOME-STUDY: tylko trasy formularzy (/api/uwagi, /api/ankieta), nigdy logowanie ani kasa
+SITE_FORMULARZE = "https://piotrspychalski.pl"
 MAIL_OD = "House of EBM <kursy@houseofebm.com>"
 # Załączniki e-maila potwierdzenia zakupu (PDF z houseofebm.com/umowa/, generuje tools/pdf_umowy.sh)
 REGULAMIN_WERSJA = "2026-12-24"
