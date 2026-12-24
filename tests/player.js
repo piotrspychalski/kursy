@@ -13,7 +13,7 @@ global.location = { hash: '' };
 const kod = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js') && f !== '10-start.js').sort()
   .map(f => fs.readFileSync(path.join(R, 'src/app', f), 'utf8')).join('\n');
 const KATALOG = { kursy: [], zapowiedzi: [], bunnyLibrary: null };
-const api = new Function('KATALOG', kod + '\nreturn { Postep, Ustawienia, kolejna, czas, rozdzialowSlownie, KURSY, powiekszanieObrazkow, bunnyUrl, POSTEP_SERWER, kwota, rozmiar, ustawJezyk, czesciAdresu };')(KATALOG);
+const api = new Function('KATALOG', kod + '\nreturn { Postep, Ustawienia, kolejna, czas, rozdzialowSlownie, KURSY, powiekszanieObrazkow, ramkiKopiowania, bunnyUrl, POSTEP_SERWER, kwota, rozmiar, ustawJezyk, czesciAdresu };')(KATALOG);
 const { Postep, kolejna, czas } = api;
 
 // Czas
@@ -108,5 +108,26 @@ api.powiekszanieObrazkow(lekcjaZObrazkami);
 ok(duzy.a['aria-label'] === 'Enlarge image: Schemat', 'powiększanie: opis po angielsku');
 api.ustawJezyk('pl');
 
+// Ramka „Kopiuj”: przycisk przed tekstem, do schowka trafia sam tekst
+const testRamek = async () => {
+  const wezel = () => ({ h: {}, dzieci: [], setAttribute() {}, append(...x) { this.dzieci.push(...x); }, addEventListener(n, f) { this.h[n] = f; } });
+  let ramka = null, schowek = null;
+  const pre = { textContent: '\nA < B\n- punkt\n', replaceWith(r) { ramka = r; } };
+  const stary = document.createElement, staryNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  document.createElement = wezel;
+  Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async x => { schowek = x; } } }, configurable: true });
+  api.ramkiKopiowania({ querySelectorAll: () => [pre] });
+  const [b, stan, tekst] = ramka.dzieci;
+  ok(b.textContent === 'Kopiuj' && tekst === pre, 'ramka: przycisk i tekst w środku');
+  const st = globalThis.setTimeout;
+  globalThis.setTimeout = () => 0;
+  await b.h.click();
+  globalThis.setTimeout = st;
+  document.createElement = stary;
+  if (staryNav) Object.defineProperty(globalThis, 'navigator', staryNav); else delete globalThis.navigator;
+  ok(schowek === 'A < B\n- punkt' && b.textContent === 'Skopiowano' && stan.textContent === 'Skopiowano', 'ramka: kopiuje tekst z podziałem na wiersze i to potwierdza');
+};
+testRamek().catch(e => ok(false, `ramka: ${e.message}`)).then(() => {
 if (bledy) { console.error(`\nplayer: ${bledy} błędów`); process.exit(1); }
 console.log('✓ player: wszystkie testy przeszły');
+});
