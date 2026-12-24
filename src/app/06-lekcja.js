@@ -104,6 +104,9 @@ let autoUkoncz = null; // obserwator końca lekcji tekstowej (samo zaliczanie), 
 // k._tresc: treść już wczytana (09b), więc pusta lekcja czeka na film („Wideo w przygotowaniu”), a nie na dostęp
 const zamknieta = (k, l) => !!l.platna && !k._tresc && !l.html && !l.quiz && !zrodloWideo(k, l.id);
 
+// Hak edytora (09g-edytor.js): właściciel widzi lekcję ze swoimi propozycjami zmian
+function trescLekcji(k, l) { return l.html || ''; }
+
 function lekcja(k, l) {
   document.title = `${l.title} · ${k.title}`;
   document.body.classList.add('tryb-lekcji');
@@ -116,6 +119,7 @@ function lekcja(k, l) {
   const dalej = next
     ? `<a class="btn" href="${link(next)}" data-ukoncz title="${t('Następna lekcja', 'Next lesson')} (Shift+N)">${t('Dalej', 'Next')}<small>${esc(next.title)}</small></a>`
     : `<a class="btn" href="#/${k.slug}" data-ukoncz>${t('Zakończ kurs', 'Finish the course')}<small>${t('wróć do programu', 'back to the syllabus')}</small></a>`;
+  const tresc = zamk ? '' : trescLekcji(k, l);
   app.innerHTML = `<div class="odtw">
     <nav class="spis" id="spis" aria-label="${t('Spis treści kursu', 'Course contents')}">${spisTresci(k, l)}</nav>
     <div class="zaslona" id="zaslona"></div>
@@ -126,7 +130,7 @@ function lekcja(k, l) {
         ? t('<b>Ta lekcja jest dostępna po zalogowaniu.</b> Kurs jest bezpłatny, wystarczy konto House of EBM. Program kursu i lekcje z podglądem są otwarte bez logowania.', '<b>This lesson is available after signing in.</b> The course is free, a House of EBM account is enough. The syllabus and preview lessons are open without signing in.')
         : t('<b>Ta lekcja jest w pełnej wersji kursu.</b> Program kursu i lekcje z podglądem są otwarte bez logowania.', '<b>This lesson is part of the full course.</b> The syllabus and preview lessons are open without signing in.')}</p></div>` : `
       ${l.type === 'video' ? `<div class="wideo" id="wideo"></div><p class="wznow" id="wznow" hidden></p>` : ''}
-      ${l.html ? `<div class="tresc">${l.html}</div>` : ''}
+      ${tresc ? `<div class="tresc">${tresc}</div>` : ''}
       ${materialy(k, l)}
       ${l.quiz ? `<div class="quiz" id="quiz"></div>` : ''}`}
       <div class="koniec"${zamk ? ' hidden' : ''}>

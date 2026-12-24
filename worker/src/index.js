@@ -19,6 +19,7 @@
 //                                                 charge.refunded (pełny zwrot zdejmuje dostęp z tego zakupu)
 //   GET|POST /api/postep/<kurs>, POST /api/quiz/<kurs>/<lekcja>, POST /api/certyfikat/<kurs>, GET /api/certyfikat/<numer> → src/certyfikaty.js
 //   /api/admin/* → src/admin.js (tylko e-maile z sekretu ADMINI)
+//   /api/admin/szkic*, /api/admin/poprawki/* → src/edytor.js (poprawki lekcji z przeglądarki, kursy robocze)
 //   GET|POST /api/recenzje/<kurs>, /api/admin/recenzje → src/recenzje.js (recenzje z oceną 1–5, publikacja po zatwierdzeniu)
 // Sesja: podpisany token (HMAC-SHA256, SEKRET) w nagłówku Authorization: Bearer; bez ciasteczek, więc działa też
 // między domenami (strona na GitHub Pages, Worker na workers.dev).
@@ -38,6 +39,7 @@
 import TRESC, { PRODUKTY } from './tresc.gen.js'; // cennik i płatna treść: tools/tresc.cjs
 import { obsluzCertyfikaty, usunDaneKursanta } from './certyfikaty.js'; // zapis postępu i certyfikaty: /api/postep/*, /api/certyfikat/*
 import { obsluzAdmin, admini } from './admin.js'; // panel właściciela: /api/admin/* (lista kont, postęp, ręczny dostęp, ruch z GoatCountera)
+import { obsluzEdytor } from './edytor.js'; // poprawki lekcji z przeglądarki i kursy robocze: /api/admin/szkic*, /api/admin/poprawki/*
 import { obsluzRecenzje, usunRecenzje } from './recenzje.js'; // recenzje kursów: /api/recenzje/*, /api/admin/recenzje
 import { obsluzRabaty, rabatWKasie, odnotujRabat, sprawdzKod, ZASADY_KODU_ABONAMENTU } from './rabaty.js'; // kody rabatowe: /api/rabat, /api/admin/rabaty*
 
@@ -152,6 +154,8 @@ export function maDostep(rek, slug) {
 const platnyDostep = rek => !!rek && platne().some(s => maDostep(rek, s));
 const wszystkieKursy = () => [...platne(), ...zLogowaniem()];
 const nazwy = p => ({ nazwa: (p && p.nazwa) || null, ...(p && p.nazwa_en ? { nazwa_en: p.nazwa_en } : {}) });
+// Właściciel (sekret ADMINI): odtwarzacz pokazuje mu edytor lekcji i kursy robocze. To tylko wygląd strony, uprawnienia sprawdza każda trasa.
+const rolaAdmina = (env, email) => admini(env).includes(email) ? { admin: true } : {};
 function podsumowanie(email, rek) {
   return { email, kursy: wszystkieKursy().filter(s => maDostep(rek, s)),
     wszystkie: rek.wszystkie ? { do: rek.wszystkie.do || null, aktywny: pakietAktywny(rek.wszystkie) } : null,
@@ -610,7 +614,7 @@ async function sesja(env, email) {
     const k = await env.DOSTEP.getWithMetadata('k:' + email);
     await env.DOSTEP.put('k:' + email, '', { metadata: { u: (k.metadata && k.metadata.u) || (rek.konto && rek.konto.utworzone) || t, o: t } });
   } catch (e) { console.error('konto', e && e.message); }
-  return { sesja: await podpisz(env, { t: 'sesja', e: email, x: teraz() + SESJA_S, v: await wersjaSesji(env, email) }), ...podsumowanie(email, rek) };
+  return { sesja: await podpisz(env, { t: 'sesja', e: email, x: teraz() + SESJA_S, v: await wersjaSesji(env, email) }), ...podsumowanie(email, rek), ...rolaAdmina(env, email) };
 }
 const cialo = async req => { let b = null; try { b = await req.json(); } catch (e) { /* niżej */ } if (!b || typeof b !== 'object') throw new Blad(400, 'zly_json'); return b; };
 
@@ -804,7 +808,7 @@ async function obsluz(req, env) {
   }
   if (s === '/api/ja' && M === 'GET') {
     const email = await zalogowany(env, req);
-    return json(podsumowanie(email, await wczytaj(env, email)));
+    return json({ ...podsumowanie(email, await wczytaj(env, email)), ...rolaAdmina(env, email) });
   }
 
   if (s === '/api/kup' && M === 'POST') {
@@ -951,7 +955,7 @@ async function obsluz(req, env) {
   const mt = /^\/api\/tresc\/([a-z0-9-]+)$/.exec(s);
   if (mt && M === 'GET') {
     const email = await zalogowany(env, req);
-    if (!maDostep(await wczytaj(env, email), mt[1])) throw new Blad(403, 'brak_dostepu');
+    if (!admini(env).includes(email) && !maDostep(await wczytaj(env, email), mt[1])) throw new Blad(403, 'brak_dostepu');
     return json(await trescKursu(env, mt[1], url.origin));
   }
   const rab = await obsluzRabaty(req, env, s, M, { Blad, json, cialo, zalogowany, produkt, stripe, limitIP, wymagajRabatuAbonamentu, admini, historiaCen: id => (PRODUKTY.historiaCen || {})[id] || null });
@@ -960,6 +964,8 @@ async function obsluz(req, env) {
   const rec = await obsluzRecenzje(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, limitIP, admini,
     wyslij: async (e, do_, temat, tekst) => { const k = await kluczResend(e); if (!k) { console.log('recenzja (brak klucza Resend):', temat); return; } await mail(e, k, do_, temat, tekst); } });
   if (rec) return rec;
+  const ed = await obsluzEdytor(req, env, s, M, { Blad, json, cialo, zalogowany, admini, adresPliku, podpisBunny }, url.origin);
+  if (ed) return ed;
   const adm = await obsluzAdmin(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, kursBazowy, platne, zLogowaniem, pakietAktywny, abonamentDaje, skrot });
   if (adm) return adm;
   const cert = await obsluzCertyfikaty(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, zapisz, maDostep, platne, platnyDostep, abonamentyZKodem, limitIP,
