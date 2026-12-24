@@ -153,6 +153,12 @@ video.wplecione { display: block; width: 100%; max-width: 720px; aspect-ratio: 1
 .tresc a { word-break: break-word; }
 .tresc::after { content: ""; display: block; clear: both; }
 .tresc img.powieksz { cursor: zoom-in; }
+/* Tekst do skopiowania: <pre class="kopiuj">, przycisk dokłada ramkiKopiowania() */
+.tresc pre.kopiuj, .ramka-kopiuj { margin: 0 0 1.1em; padding: 12px 16px 14px; border: 1px solid var(--ink); background: var(--sheet); }
+.tresc pre.kopiuj { font: 400 16px/1.6 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ramka-kopiuj { display: flex; flex-direction: column; position: relative; }
+.ramka-kopiuj .btn { align-self: flex-end; padding: 5px 12px; font-size: 14px; }
+.tresc .ramka-kopiuj pre.kopiuj { margin: 8px 0 0; padding: 0; border: 0; }
 [hidden] { display: none !important; }
 .blokada { border: 1.5px solid var(--ink); padding: 18px 20px; margin: 8px 0 24px; background: var(--sheet); }
 .blokada p { margin: 0 0 12px; }
@@ -275,7 +281,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 
 /* Druk lekcji tekstowej: sama treść, adresy linków w nawiasach */
 @media print {
-  .top, .spis, .zaslona, .dol, .koniec, .dalej, .wideo, .wznow, #sprawdz, footer.stopka { display: none !important; }
+  .top, .spis, .zaslona, .dol, .koniec, .dalej, .wideo, .wznow, #sprawdz, .ramka-kopiuj .btn, footer.stopka { display: none !important; }
   body { background: #fff; }
   .odtw { display: block; min-height: 0; }
   .lekcja { padding: 0; max-width: none; }
@@ -331,7 +337,7 @@ dialog.autor .dol-okna { margin-top: 14px; }
   <p data-en="Physician and specialist in general surgery at the Department of Surgical Oncology, Transplant Surgery and General Surgery, University Clinical Centre in Gdańsk, and assistant professor at the Medical University of Gdańsk (PhD in medical sciences since 2021). Author of 53 papers indexed in PubMed, including in &lt;i&gt;JAMA&lt;/i&gt; and &lt;i&gt;Gut&lt;/i&gt; (Scopus h-index 15). He leads the CORAL project funded by the Polish Medical Research Agency and is the principal investigator at the Medical University of Gdańsk site in the ECOPOP project (Horizon Europe).">Lekarz, specjalista chirurgii ogólnej w Klinice Chirurgii Onkologicznej, Transplantacyjnej i Ogólnej UCK w Gdańsku i adiunkt Gdańskiego Uniwersytetu Medycznego (doktor nauk medycznych od 2021 r.). Autor 53 artykułów indeksowanych w PubMed, m.in. w <i>JAMA</i> i <i>Gut</i> (h-index 15 według Scopus). Kieruje projektem CORAL finansowanym przez Agencję Badań Medycznych i jest głównym badaczem ośrodka GUMed w projekcie ECOPOP (Horyzont Europa).</p>
   <p class="linki"><a href="https://piotrspychalski.pl/" target="_blank" rel="noopener">piotrspychalski.pl</a> · <a href="https://orcid.org/0000-0001-7111-4660" target="_blank" rel="noopener">ORCID 0000-0001-7111-4660</a></p>
   <h3 data-en="How the courses were made">Jak powstały kursy</h3>
-  <p data-en="The courses were prepared with the help of LLM tools (large language models). All content was checked by the author. Some videos or parts of them, including all videos in AI 001, have synthetic narration in the author’s voice made with ElevenLabs.">Kursy przygotowano z wykorzystaniem narzędzi LLM (dużych modeli językowych). Wszystkie treści sprawdził autor. Część filmów lub ich fragmentów, w tym wszystkie filmy w AI 001, ma narrację syntetyczną głosem autora z wykorzystaniem narzędzia ElevenLabs.</p>
+  <p data-en="The courses were prepared with the help of LLM tools (large language models). All content was checked by the author. Some videos or parts of them have synthetic narration in the author’s voice made with ElevenLabs.">Kursy przygotowano z wykorzystaniem narzędzi LLM (dużych modeli językowych). Wszystkie treści sprawdził autor. Część filmów lub ich fragmentów ma narrację syntetyczną głosem autora z wykorzystaniem narzędzia ElevenLabs.</p>
   <form method="dialog" class="dol-okna"><button class="btn jasny" data-en="Close">Zamknij</button></form>
 </dialog>
 <script>
