@@ -42,6 +42,11 @@ for (const f of ['index.html', 'courses/index.html', '404.html']) {
   const h = fs.existsSync(path.join(D, f)) ? fs.readFileSync(path.join(D, f), 'utf8') : '';
   ok(h.startsWith('<!DOCTYPE html>') && !/%[A-Z_]+%/.test(h), `dist/${f}: brak strony albo niepodmienione znaczniki`);
 }
+{ // Widok angielski nie prowadzi do polskiej listy kursów ani o niej nie wspomina
+  const c = fs.readFileSync(path.join(D, 'courses/index.html'), 'utf8'), d = fs.readFileSync(path.join(D, 'index.html'), 'utf8');
+  ok(!/in Polish|po polsku|href="\.\.\/kursy\/"/i.test(c), 'courses: polskie kursy na angielskiej liście');
+  ok(!/Courses in Polish|available in Polish/.test(d), 'strona domowa: polskie kursy w wersji angielskiej');
+}
 ok(/href="kursy\/#\/ebm-001"/.test(fs.readFileSync(path.join(D, 'index.html'), 'utf8')), 'strona domowa: link do EBM 001');
 const js = html.split('<script>')[1].split('</script>')[0];
 try { new Function(js); } catch (e) { ok(false, 'dist/kursy/index.html: błąd składni JS ' + e.message); }
@@ -126,7 +131,7 @@ global.window = { addEventListener() {}, scrollTo() {} };
 global.location = { hash: '' };
 const kod = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js') && f !== '10-start.js').sort()
   .map(f => fs.readFileSync(path.join(R, 'src/app', f), 'utf8')).join('\n');
-const api = new Function('KATALOG', kod + '\nreturn { Postep, czas, lekcjiSlownie, KURSY };')(KATALOG);
+const api = new Function('KATALOG', kod + '\nreturn { Postep, czas, lekcjiSlownie, KURSY, pozycjeKatalogu };')(KATALOG);
 ok(api.czas(89) === '1:29' && api.czas(3416) === '56:56', 'czas() formatowanie');
 ok(api.czas(6147) === '1:42:27', 'czas() z godzinami');
 ok(api.lekcjiSlownie(1) === '1 lekcja' && api.lekcjiSlownie(3) === '3 lekcje' && api.lekcjiSlownie(29) === '29 lekcji' && api.lekcjiSlownie(12) === '12 lekcji' && api.lekcjiSlownie(22) === '22 lekcje', 'odmiana „lekcja”');
@@ -135,6 +140,15 @@ const p = api.Postep.wczytaj('x');
 ok(p.done.length === 1 && p.quiz['08-01'] === 4, 'postęp: bez duplikatów, najlepszy wynik quizu');
 ls['hoebm-kursy:y'] = '{zepsute';
 ok(Array.isArray(api.Postep.wczytaj('y').done), 'postęp: uszkodzony zapis nie psuje strony');
+
+{ // Katalog: bez filtra każdy kurs dokładnie raz (wersja EN przy polskim), po wybraniu języka tylko ten język
+  const slugi = f => api.pozycjeKatalogu({ grupa: '', jezyk: '', ...f }).flatMap(g => g.pozycje).flatMap(x => [x.kurs, x.druga]).filter(Boolean).map(k => k.slug).sort().join();
+  const oczekiwane = war => KATALOG.kursy.filter(war).map(k => k.slug).sort().join();
+  ok(slugi({}) === oczekiwane(() => true), 'katalog: kurs zgubiony albo powtórzony');
+  for (const j of ['pl', 'en']) ok(slugi({ jezyk: j }) === oczekiwane(k => k.lang === j), `katalog: filtr języka ${j}`);
+  ok(slugi({ grupa: 'ai' }) === oczekiwane(k => /^ai-/.test(k.slug)), 'katalog: filtr AI');
+  ok(api.pozycjeKatalogu({ grupa: 'ebm', jezyk: '' })[0].pozycje.some(x => x.kurs.slug === 'ebm-001' && x.druga.slug === 'ebm-001-en'), 'katalog: EBM 001 EN przy EBM 001');
+}
 
 // 4. Wczytywanie kursu: błąd sieci odrzuca wszystkich czekających i nie blokuje następnej próby; adres spoza katalogu to brak kursu
 (async () => {

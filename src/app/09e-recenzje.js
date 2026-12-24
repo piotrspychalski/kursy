@@ -141,19 +141,21 @@
     if (status === 200 && d && d.oceny) { oceny = d.oceny; ocenyCzas = Date.now(); }
     return oceny; // null: API nie odpowiada, wtedy katalog nie pokazuje ocen (zamiast „Jeszcze bez ocen”)
   }
-  const katalogBez = katalog;
-  katalog = function () {
-    katalogBez();
+  // Po każdym narysowaniu listy, także po zmianie filtra
+  const listaBez = listaKatalogu;
+  listaKatalogu = function () {
+    listaBez();
     const tu = location.hash;
     wszystkieOceny().then(o => {
       if (!o || location.hash !== tu) return;
       $$('.katalog li > a[href^="#/"]', app).forEach(a => {
         const slug = a.getAttribute('href').slice(2), m = $('.meta', a);
         if (!m || $('.r-odz', a)) return;
+        if (a.classList.contains('druga') && !(o[slug] && o[slug].ile)) return; // wersja EN w kafelku: tylko gdy ma oceny
         m.insertAdjacentHTML('afterbegin', o[slug] && o[slug].ile ? odznaka(o[slug]) + ' · ' : '<span class="r-odz r-bez">Jeszcze bez ocen</span> · ');
       });
       // Karta kursu jest linkiem, więc objaśnienie ocen stoi raz, pod listą
-      const lista = $('.katalog', app);
+      const lista = $('#katalogLista', app);
       if (lista && !$('.r-skad', app) && Object.values(o).some(x => x.ile)) lista.insertAdjacentHTML('afterend', `<details class="r-skad"><summary>${t('Skąd pochodzą oceny?', 'Where do the ratings come from?')}</summary><p>${esc(notaOpinii())}</p><p>${esc(ZRODLO[JEZYK].nota)}</p></details>`);
     });
   };
