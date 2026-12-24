@@ -1,9 +1,10 @@
 {
- "_opis": "Cennik i dostęp do kursów House of EBM (czyta build.js i Worker). Kursy spoza list są publiczne (EBM 001, EBM AI 001). „platne”: kursy kupowane pojedynczo, dostęp bezterminowy, z certyfikatem (treść w prywatnym kursy-tresc; kurs dopisujemy dopiero, gdy jego treść jest w kursy-tresc). „logowanie”: darmowe po zalogowaniu (obecnie żaden). „podglad”: lekcje otwarte bez zakupu. „produkty”: cena kursu. „pakiety”: płatne jednorazowo; „kursy” = które kursy obejmuje (bez pola: wszystkie płatne); „dni” = czas dostępu (bez pola: bezterminowo); „konsultacje” = godziny konsultacji, które w Pakiecie bezpłatnie dodajemy (nie podajemy ich wartości; nie piszemy „w cenie” ani „w prezencie”). „abonamenty”: odnawiane automatycznie co „interwal” (month/year), tylko kartą, rezygnacja w każdej chwili ze skutkiem na koniec opłaconego okresu. „uslugi”: konsultacje (usługa, nie treść cyfrowa; osobne pole o 14 dniach). Ceny w groszach (9900 = 99,00 zł). Cennik: sesja PRICING, 2026-12-13. „wersje”: inne wersje językowe kursu, slug wersji → slug kursu bazowego (np. ebm-201-en → ebm-201); wersja nie ma własnej ceny ani produktu, dostęp i podgląd liczy się jak dla kursu bazowego, ale lista „podglad” jest osobna (pod slugiem wersji). Wersję, której course.json nie ma jeszcze w kursy-tresc, build i Worker pomijają. „nazwa_en”: nazwa produktu w kasie Stripe przy zakupie ze strony angielskiej wersji kursu (od PRICING; ma się zgadzać z title kursu EN).",
+ "_opis": "Cennik i dostęp do kursów House of EBM (czyta build.js i Worker). Kursy spoza list są publiczne (EBM 001, EBM AI 001). „platne”: kursy kupowane pojedynczo, dostęp bezterminowy, z certyfikatem (treść w prywatnym kursy-tresc; kurs dopisujemy dopiero, gdy jego treść jest w kursy-tresc). „logowanie”: darmowe po zalogowaniu (obecnie żaden). „podglad”: lekcje otwarte bez zakupu. „produkty”: cena kursu; kurs z „platne” bez wpisu tutaj nie ma osobnej sprzedaży (dostęp z Pakietu rocznego, Abonamentu albo od admina). „pakiety”: płatne jednorazowo; „kursy” = które kursy obejmuje (bez pola: wszystkie płatne); „dni” = czas dostępu (bez pola: bezterminowo); „konsultacje” = godziny konsultacji, które w Pakiecie bezpłatnie dodajemy (nie podajemy ich wartości; nie piszemy „w cenie” ani „w prezencie”). „abonamenty”: odnawiane automatycznie co „interwal” (month/year), tylko kartą, rezygnacja w każdej chwili ze skutkiem na koniec opłaconego okresu. „uslugi”: konsultacje (usługa, nie treść cyfrowa; osobne pole o 14 dniach). Ceny w groszach (9900 = 99,00 zł). Cennik: sesja PRICING, 2026-12-13. „wersje”: inne wersje językowe kursu, slug wersji → slug kursu bazowego (np. ebm-201-en → ebm-201); wersja nie ma własnej ceny ani produktu, dostęp i podgląd liczy się jak dla kursu bazowego, ale lista „podglad” jest osobna (pod slugiem wersji). Wersję, której course.json nie ma jeszcze w kursy-tresc, build i Worker pomijają. „nazwa_en”: nazwa produktu w kasie Stripe przy zakupie ze strony angielskiej wersji kursu (od PRICING; ma się zgadzać z title kursu EN).",
  "platne": [
   "ebm-101",
   "ebm-201",
-  "ebm-302"
+  "ebm-302",
+  "ai-101"
  ],
  "logowanie": [],
  "wersje": {
@@ -22,6 +23,9 @@
   "ebm-302": [
    "01-01",
    "01-03"
+  ],
+  "ai-101": [
+   "01-01"
   ],
   "ebm-201-en": [
    "01-02",

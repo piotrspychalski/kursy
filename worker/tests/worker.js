@@ -109,7 +109,8 @@ test('treść: lekcje z podglądu nie trafiają do Workera, filmy wplecione nale
 test('prawdziwy cennik (worker/produkty.json): format wspólny z build.js', () => {
   const P = JSON.parse(fs.readFileSync(path.join(W, 'produkty.json'), 'utf8'));
   assert.ok(Array.isArray(P.platne) && P.podglad && P.produkty, 'platne, podglad, produkty');
-  for (const s of P.platne) assert.ok(P.produkty[s] && P.produkty[s].cena > 0 && Array.isArray(P.podglad[s] || []), `cena i podgląd ${s}`);
+  // Kurs w „platne” bez wpisu w „produkty” nie ma osobnej ceny (np. przed startem sprzedaży): dostęp tylko z Pakietu, Abonamentu albo od admina
+  for (const s of P.platne) assert.ok((!P.produkty[s] || P.produkty[s].cena > 0) && Array.isArray(P.podglad[s] || []), `cena i podgląd ${s}`);
   for (const [k, a] of Object.entries(P.abonamenty || {})) assert.ok(['month', 'year'].includes(a.interwal) && a.cena > 0, `abonament ${k}`);
   for (const [k, a] of Object.entries(P.pakiety || {})) assert.ok(a.cena > 0, `pakiet ${k}`);
   for (const [k, a] of [...Object.entries(P.pakiety || {}), ...Object.entries(P.abonamenty || {})])
