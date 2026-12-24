@@ -53,7 +53,7 @@ const KONTO = (() => {
 
   // Płatna treść: dopisywana do tych samych obiektów lekcji (KURSY.dane trzyma kurs w pamięci); podpisy filmów i obrazków ważne 6 h
   async function dociagnij(k) {
-    if (!API || !stan || !zamkniety(k.slug) || !maDostep(k.slug) || (k._tresc || 0) > Date.now() / 1000 + 600) return k;
+    if (!API || !stan || !zamkniety(k.slug) || !(maDostep(k.slug) || stan.admin) || (k._tresc || 0) > Date.now() / 1000 + 600) return k;
     const { status, d } = await api('GET', `/api/tresc/${encodeURIComponent(k.slug)}`);
     if (status !== 200) return k;
     for (const l of k.lekcje) if (d.lekcje[l.id]) Object.assign(l, d.lekcje[l.id]);
@@ -415,7 +415,7 @@ const KONTO = (() => {
     }
     if (stan) { // odśwież uprawnienia (np. po odnowieniu albo anulowaniu abonamentu)
       const { status, d } = await api('GET', '/api/ja');
-      if (status === 200) { const przed = JSON.stringify([stan.kursy, stan.wszystkie, stan.abonament]); zapisz({ ...stan, ...d }); if (przed !== JSON.stringify([d.kursy, d.wszystkie, d.abonament])) trasa(); }
+      if (status === 200) { const przed = JSON.stringify([stan.kursy, stan.wszystkie, stan.abonament, !!stan.admin]); zapisz({ ...stan, ...d, admin: !!d.admin }); if (przed !== JSON.stringify([d.kursy, d.wszystkie, d.abonament, !!d.admin])) trasa(); }
     }
   }
 

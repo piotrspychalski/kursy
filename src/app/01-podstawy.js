@@ -31,7 +31,7 @@ const kursBazowy = slug => (KATALOG.wersje || {})[slug] || slug;
 const wSprzedazy = slug => !!(KATALOG.produkty || {})[kursBazowy(slug)];
 function etykietaDostepu(slug) {
   const d = dostepKursu(slug), p = (KATALOG.produkty || {})[kursBazowy(slug)];
-  return d === 'logowanie' ? t('bezpłatny po zalogowaniu', 'free with an account') : d === 'platny' ? (p && p.cena ? kwota(p.cena, p.waluta) : t('płatny', 'paid')) : t('bezpłatny', 'free');
+  return d === 'logowanie' ? t('bezpłatny po zalogowaniu', 'free with an account') : d === 'platny' ? (p && p.cena ? kwota(p.cena, p.waluta) : t('w przygotowaniu', 'in preparation')) : t('bezpłatny', 'free');
 }
 const rozmiar = b => b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', t(',', '.'))} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 const lekcjiSlownie = n => JEZYK === 'en' ? `${n} lesson${n === 1 ? '' : 's'}` : `${n} ${n === 1 ? 'lekcja' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'lekcje' : 'lekcji'}`;

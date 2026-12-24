@@ -8,7 +8,7 @@ const POSTEP_SERWER = (() => {
   const API = KATALOG.api || (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8787' : null);
   const konto = () => typeof KONTO !== 'undefined' && KONTO.stan() && KONTO.stan().sesja ? KONTO : null;
   // Konto z dostępem do kursu. Bez dostępu serwer odrzuca postęp (403), więc lekcje z podglądu zostają w przeglądarce do czasu zakupu
-  const kontoKursu = slug => { const k = konto(); return k && k.maDostep(slug) ? k : null; };
+  const kontoKursu = slug => { const k = konto(); return k && !/^szkic-/.test(slug) && k.maDostep(slug) ? k : null; }; // kurs roboczy właściciela: bez zapisu na koncie
   // Kurs otwarty (EBM 001, AI 001): certyfikat tylko przy płatnym dostępie (Regulamin § 8 ust. 2, worker platnyDostep)
   const otwarty = slug => !dostepKursu(slug);
   const certOtwarty = () => t('Certyfikat za ten kurs jest w każdym płatnym dostępie: w kursie płatnym, Ścieżce EBM, Abonamencie i Pakiecie rocznym.',

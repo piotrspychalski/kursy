@@ -22,6 +22,7 @@ Produkcja: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe live od 14.12
 | `tools/archiwum.cjs` | skrócony zapis zakupów i zgód usuniętego konta (`arch:`), tylko odczyt: na wniosek tej osoby albo przy roszczeniu |
 | `src/rabaty.js`, `src/najnizsza.js` | kody rabatowe i najniższa cena z 30 dni |
 | `src/admin.js`, `src/recenzje.js` | panel `/admin/`, recenzje kursów |
+| `src/edytor.js` | poprawki lekcji z przeglądarki i kursy robocze (tylko konto z `ADMINI`) |
 | `src/certyfikaty.js` | zapis postępu i certyfikaty (próg quizu 70%, numer `HOEBM-<kurs>-<rr>-<6 znaków>`) |
 | `tests/certyfikaty.js` | testy postępu i certyfikatów |
 | `tests/worker.js` | testy (atrapy Stripe, KV, Google, Resend; przykładowy kurs w `tests/fixture/`) |
@@ -75,7 +76,7 @@ cp .dev.vars.wzor .dev.vars      # STRIPE_KEY=sk_test_…, SEKRET=dowolny długi
 npm run dev                      # Worker na http://localhost:8787; w trybie DEV localhost jest dozwolonym adresem i kasa testowa działa
                                  # (strona szuka Workera pod "api" z content/site.json; do testów lokalnych zbuduj ją bez "api")
 node ../tools/serve.js 8751      # strona: http://localhost:8751/kursy/
-npm test                         # worker, certyfikaty, recenzje
+npm test                         # worker, certyfikaty, recenzje, edytor
 ```
 
 Karta testowa: `4242 4242 4242 4242`, dowolna przyszła data i CVC.
