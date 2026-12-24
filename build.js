@@ -82,7 +82,9 @@ fs.mkdirSync(path.join(OUT, 'k'), { recursive: true });
 for (const sl of [...platne, ...Object.keys(podglad).filter(sl => !(sl in (PROD.wersje || {})) || sl in wersje)]) if (!slugs.includes(sl)) stop(`produkty.json — nieznany kurs „${sl}” (brak w content/ i w kursy-tresc)` + (fs.existsSync(TRESC) ? '' : ` — nie ma katalogu ${TRESC}: sklonuj prywatne kursy-tresc (w CI: sekret KURSY_TRESC_TOKEN)`));
 // Tylko pola publiczne: nazwa i cena do pokazania w katalogu (identyfikatory Stripe i sekrety zostają w workerze)
 const produkty = {};
-for (const [sl, v] of Object.entries(PROD.produkty || {})) produkty[sl] = { nazwa: v.nazwa, cena: v.cena, waluta: v.waluta };
+// Ceny w euro (strony angielskie) dopiero po włączeniu "cenyEUR": true; wcześniej w katalogu ich nie ma
+const cenyEUR = PROD.cenyEUR === true;
+for (const [sl, v] of Object.entries(PROD.produkty || {})) produkty[sl] = { nazwa: v.nazwa, cena: v.cena, waluta: v.waluta, ...(cenyEUR && v.cena_eur > 0 ? { cena_eur: v.cena_eur } : {}) };
 
 const catalog = [];
 let localVideos = 0;
@@ -204,7 +206,7 @@ const app = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js'
   .map(f => `// ── src/app/${f}\n` + read(`src/app/${f}`)).join('\n');
 let html = read('src/shell.html');
 html = must(html, '/*APP*/', () => app, '/*APP*/');
-html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, wersje, zewnetrzne: site.zewnetrzne || [], zapowiedzi: (site.zapowiedzi || []).filter(z => !catalog.some(k => k.slug === z.slug)).map(zapowiedz), bunnyLibrary: site.bunnyLibrary || null, api: site.api || null, produkty }), '%KATALOG%');
+html = must(html, '%KATALOG%', () => JSON.stringify({ kursy: catalog, wersje, zewnetrzne: site.zewnetrzne || [], zapowiedzi: (site.zapowiedzi || []).filter(z => !catalog.some(k => k.slug === z.slug)).map(zapowiedz), bunnyLibrary: site.bunnyLibrary || null, api: site.api || null, produkty, ...(cenyEUR ? { cenyEUR, termin302En: ((site.terminyEN || {})['302'] || {}).en || null } : {}) }), '%KATALOG%');
 html = must(html, '%PASEK%', () => PASEK.replace('%TELEFON%', ' data-telefon="znak"'), '%PASEK%');
 html = must(html, '%LOGO%', LOGO, '%LOGO%');
 html = must(html, '%FAVICON%', FAVICON, '%FAVICON%');

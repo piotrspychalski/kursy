@@ -87,7 +87,8 @@ export async function obsluzAdmin(req, env, s, M, h) {
       // Starszy rekord: ten sam skrót co przy zapisie (skrot w index.js), żeby zwroty i testy liczyły się tak samo
       const m = k.metadata && k.metadata.v === 3 ? k.metadata : h.skrot(rek);
       u.rek = rek;
-      u.zakupow = m.z; u.testowych = m.t; u.kody = m.r; u.wydano = m.s;
+      // Sprzedaż osobno w zł (s) i w euro (se, od cen w euro 24.12.2026); starsze skróty nie mają se, wtedy całość była w zł
+      u.zakupow = m.z; u.testowych = m.t; u.kody = m.r; u.wydano = m.s; u.wydanoEur = m.se || 0;
       u.utworzone = u.utworzone || (rek.konto && rek.konto.utworzone) || m.p || null;
       u.ostatnio = u.ostatnio || (rek.konto && rek.konto.ostatnio) || null;
     }
@@ -96,7 +97,7 @@ export async function obsluzAdmin(req, env, s, M, h) {
       const postepy = (zPostepem[u.email] || []).sort((a, b) => (b.ostatnio || 0) - (a.ostatnio || 0));
       for (const sl of kursy) { const z = zrodloDostepu(rek, sl, h); if (z && z !== 'bezpłatny') dostep[sl] = z; }
       return { email: u.email, utworzone: u.utworzone || null, ostatnio: u.ostatnio || null, dostep, postepy,
-        zakupow: u.zakupow || 0, wydano: u.wydano || 0, testowych: u.testowych || 0, kody: u.kody || [] };
+        zakupow: u.zakupow || 0, wydano: u.wydano || 0, wydanoEur: u.wydanoEur || 0, testowych: u.testowych || 0, kody: u.kody || [] };
     });
     const wszystkie = [...new Set([...kursy, ...Object.keys(PROGRAM)])];
     return h.json({ kursy: wszystkie.map(sl => ({ slug: sl, tytul: (PROGRAM[sl] && PROGRAM[sl].tytul) || sl, platny: kursy.includes(sl) && h.platne().includes(sl) })),

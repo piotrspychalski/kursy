@@ -39,6 +39,18 @@
    "02-01"
   ]
  },
+ "cenyEUR": true,
+ "_opisCenEur": "Ceny w euro na stronach angielskich (decyzja Piotra 24.12.2026, rozmowa PRICING): cena_eur w groszach euro (centach) przy produkcie. Włącza je cenyEUR: true (start 24.12.2026, decyzja Piotra w PRICING); w historiaCenEur wpis z chwilą startu dla każdego produktu z cena_eur (pilnuje tego test). Chwila startu: ta sama data w 8 wpisach historiaCenEur, ustaw ją tuż przed wydaniem na rzeczywistą godzinę publikacji. Kody kwotowe działają tylko w PLN; procentowe przy cenie w euro dopiero 30 dni po pierwszym wpisie w historiaCenEur.",
+ "historiaCenEur": {
+  "kurs:ebm-101": [{ "od": "2026-12-24T19:48:00+01:00", "cena": 2900 }],
+  "kurs:ebm-201": [{ "od": "2026-12-24T19:48:00+01:00", "cena": 2900 }],
+  "kurs:ebm-302": [{ "od": "2026-12-24T19:48:00+01:00", "cena": 7900 }],
+  "pakiet:sciezka": [{ "od": "2026-12-24T19:48:00+01:00", "cena": 9900 }],
+  "pakiet:rok": [{ "od": "2026-12-24T19:48:00+01:00", "cena": 14900 }],
+  "abonament:wszystko": [{ "od": "2026-12-24T19:48:00+01:00", "cena": 1200 }],
+  "usluga:konsultacja": [{ "od": "2026-12-24T19:48:00+01:00", "cena": 9900 }],
+  "usluga:konsultacje-5": [{ "od": "2026-12-24T19:48:00+01:00", "cena": 36900 }]
+ },
  "_opisHistoriiCen": "Ceny regularne w czasie, id produktu → [{od, cena}]; pierwszy wpis = początek sprzedaży. Przy każdej zmianie ceny i każdym nowym produkcie dopisz wpis (starych nie usuwaj): stąd Worker liczy najniższą cenę z 30 dni przed obniżką. Pilnuje tego test.",
  "historiaCen": {
   "kurs:ebm-101": [{ "od": "2026-12-14T12:10:00+01:00", "cena": 9900 }],
@@ -55,19 +67,19 @@
    "nazwa": "EBM 101 – Teoria",
    "nazwa_en": "EBM 101 – Theory",
    "cena": 9900,
-   "waluta": "pln"
+   "waluta": "pln", "cena_eur": 2900
   },
   "ebm-201": {
    "nazwa": "EBM 201 – Praktyka",
    "nazwa_en": "EBM 201 – Practice",
    "cena": 9900,
-   "waluta": "pln"
+   "waluta": "pln", "cena_eur": 2900
   },
   "ebm-302": {
    "nazwa": "EBM 302 – Przegląd systematyczny",
    "nazwa_en": "EBM 302 – Systematic Reviews",
    "cena": 24900,
-   "waluta": "pln"
+   "waluta": "pln", "cena_eur": 7900
   }
  },
  "pakiety": {
@@ -75,7 +87,7 @@
    "nazwa": "Ścieżka EBM: EBM 101, 201 i 302",
    "nazwa_en": "EBM Path: EBM 101, 201 and 302",
    "cena": 29900,
-   "waluta": "pln",
+   "waluta": "pln", "cena_eur": 9900,
    "kursy": [
     "ebm-101",
     "ebm-201",
@@ -86,7 +98,7 @@
    "nazwa": "Pakiet roczny: wszystkie kursy płatne przez 365 dni, z Certyfikatami",
    "nazwa_en": "Annual Package: all paid courses for 365 days, with certificates",
    "cena": 49900,
-   "waluta": "pln",
+   "waluta": "pln", "cena_eur": 14900,
    "dni": 365,
    "konsultacje": 1
   }
@@ -96,7 +108,7 @@
    "nazwa": "Wszystkie kursy (EBM i AI) – abonament miesięczny",
    "nazwa_en": "All courses (EBM and AI) – monthly subscription",
    "cena": 3900,
-   "waluta": "pln",
+   "waluta": "pln", "cena_eur": 1200,
    "interwal": "month"
   }
  },
@@ -105,14 +117,14 @@
    "nazwa": "Konsultacja 1 h",
    "nazwa_en": "Consultation, 1 hour",
    "cena": 39900,
-   "waluta": "pln",
+   "waluta": "pln", "cena_eur": 9900,
    "konsultacje": 1
   },
   "konsultacje-5": {
    "nazwa": "Pakiet 5 konsultacji po 1 h",
    "nazwa_en": "5 consultations, 1 hour each",
    "cena": 149900,
-   "waluta": "pln",
+   "waluta": "pln", "cena_eur": 36900,
    "konsultacje": 5
   }
  }

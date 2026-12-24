@@ -126,6 +126,14 @@ for (const k of KATALOG.kursy) {
   ok(pada({ ...produkty, platne: ['test-platny', 'ebm-01'] }, 'literowka'), 'płatny: literówka w nazwie kursu zatrzymuje budowę');
 }
 
+// 2a. Załączniki e-maila zakupu: PDF-y z worker/wrangler.toml muszą być w src/publiczne/umowa/ (nowa wersja Regulaminu = najpierw tools/pdf_umowy.sh)
+{
+  const toml = fs.readFileSync(path.join(R, 'worker', 'wrangler.toml'), 'utf8'), wersja = (toml.match(/^REGULAMIN_WERSJA = "([^"]+)"/m) || [])[1];
+  for (const [, klucz, plik] of toml.matchAll(/^(\w+_PDF) = "https:\/\/houseofebm\.com\/umowa\/([^"]+)"/gm))
+    ok(fs.existsSync(path.join(R, 'src', 'publiczne', 'umowa', plik)), `wrangler.toml ${klucz}: brak pliku src/publiczne/umowa/${plik} (uruchom sh tools/pdf_umowy.sh ${wersja})`);
+  for (const k of ['REGULAMIN_PDF', 'TERMS_PDF']) ok(new RegExp(`^${k} = "[^"]*-${wersja}\\.pdf"`, 'm').test(toml), `wrangler.toml ${k}: nazwa pliku ma mieć wersję ${wersja} (REGULAMIN_WERSJA)`);
+}
+
 // 3. Logika postępu i tras w przeglądarce bez przeglądarki (minimalny DOM)
 const ls = {};
 global.localStorage = { getItem: k => ls[k] ?? null, setItem: (k, v) => { ls[k] = String(v); } };

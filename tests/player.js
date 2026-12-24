@@ -25,6 +25,7 @@ ok(api.rozdzialowSlownie(1) === '1 rozdział' && api.rozdzialowSlownie(3) === '3
 ok(api.kwota(9900, 'pln') === '99 zł' && api.kwota(9950) === '99,50 zł' && api.rozmiar(1572864) === '1,5 MB', 'kwota(), rozmiar(): po polsku');
 api.ustawJezyk('en');
 ok(api.kwota(9900, 'pln') === 'PLN 99' && api.kwota(9950) === 'PLN 99.50' && api.rozmiar(1572864) === '1.5 MB', 'kwota(), rozmiar(): po angielsku');
+ok(api.kwota(2900, 'eur') === '€29' && api.kwota(1250, 'EUR') === '€12.50', 'kwota(): euro po angielsku („€29”)');
 api.ustawJezyk('pl');
 
 // Adres: uszkodzone kodowanie nie przerywa skryptu

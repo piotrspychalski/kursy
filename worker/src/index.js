@@ -107,12 +107,14 @@ const zakupTestowy = id => /^cs_test_/.test(id);
 // Kody rabatowe użyte przez konto (bez powtórzeń, od najnowszego, także z zakupów zwróconych); 10, bo metadane KV mają limit 1024 B
 const uzyteKody = zakupy => [...new Set(Object.entries(zakupy || {}).filter(([id, x]) => !zakupTestowy(id) && x.rabat)
   .sort(([, a], [, b]) => (b.kiedy || 0) - (a.kiedy || 0)).map(([, x]) => x.rabat))].slice(0, 10);
-function skrot(r) {
+export function skrot(r) {
   // Sprzedaż bez zakupów testowych, zwróconych (charge.refunded) i odstąpionych
   const z = Object.entries(r.zakupy || {}).filter(([id, x]) => !zakupTestowy(id) && !x.zwrot && !x.odstapiono).map(([, x]) => x), a = r.abonament;
+  // s = suma w PLN, se = suma w EUR (tylko gdy są zakupy w euro; metadane KV mają limit 1024 B); waluty nie dodajemy
+  const eur = y => String(y.waluta || 'pln').toLowerCase() === 'eur', suma = l => l.reduce((x, y) => x + (y.kwota || 0), 0);
   return { k: Object.keys(r.kursy || {}).filter(sl => r.kursy[sl].zrodlo !== 'admin'),
     w: r.wszystkie ? r.wszystkie.do || 0 : -1, a: a ? { s: a.status || null, d: a.do || null, k: kursyAbonamentu(a) } : null,
-    z: z.length, s: z.reduce((x, y) => x + (y.kwota || 0), 0), p: z.length ? Math.min(...z.map(y => y.kiedy || 0)) : null,
+    z: z.length, s: suma(z.filter(y => !eur(y))), ...(z.some(eur) ? { se: suma(z.filter(eur)) } : {}), p: z.length ? Math.min(...z.map(y => y.kiedy || 0)) : null,
     t: Object.keys(r.zakupy || {}).filter(zakupTestowy).length, r: uzyteKody(r.zakupy), v: 3 };
 }
 async function zapisz(env, email, rek) {
@@ -166,18 +168,24 @@ function podsumowanie(email, rek) {
       ...nazwy(produkt(rek.abonament.produkt)), kursy: kursyAbonamentu(rek.abonament) } : null,
     konsultacje: rek.konsultacje ? { kupione: rek.konsultacje.kupione, wykorzystane: rek.konsultacje.wykorzystane,
       zostalo: Math.max(0, rek.konsultacje.kupione - rek.konsultacje.wykorzystane) } : null,
-    portal: !!rek.klient };
+    portal: !!(rek.klient || rek.klientEur) };
 }
 
-// Produkt z cennika: "kurs:ebm-302", "pakiet:rok", "abonament:…", "usluga:konsultacja"
-export function produkt(id) {
+// Ceny w euro na stronach angielskich (PRICING, 24.12.2026): włącza je "cenyEUR": true w produkty.json, dopiero po zmianie
+// Regulaminu. Walutę wybiera Worker według języka strony kursu; kwota zawsze z cennika, nigdy z przeglądarki.
+export const walutaDla = jezyk => PRODUKTY.cenyEUR === true && jezyk === 'en' ? 'eur' : 'pln';
+
+// Produkt z cennika: "kurs:ebm-302", "pakiet:rok", "abonament:…", "usluga:konsultacja"; waluta 'eur' → cena_eur (bez niej: brak produktu)
+export function produkt(id, waluta = 'pln') {
   const [rodzaj, klucz] = String(id || '').split(':');
   const z = { kurs: PRODUKTY.produkty, pakiet: PRODUKTY.pakiety, abonament: PRODUKTY.abonamenty, usluga: PRODUKTY.uslugi }[rodzaj];
   const p = z && Object.prototype.hasOwnProperty.call(z, klucz) ? z[klucz] : null;
   if (rodzaj === 'kurs' && !platne().includes(klucz)) return null;
   if (p && rodzaj === 'usluga' && !(p.konsultacje > 0)) return null;
   if (p && p.kursy && !(Array.isArray(p.kursy) && p.kursy.length && p.kursy.every(s => platne().includes(s)))) return null;
-  return p && p.cena > 0 ? { id: `${rodzaj}:${klucz}`, rodzaj, klucz, waluta: 'pln', ...p } : null;
+  if (!(p && p.cena > 0)) return null;
+  if (waluta === 'eur') return p.cena_eur > 0 ? { id: `${rodzaj}:${klucz}`, rodzaj, klucz, ...p, cena: p.cena_eur, waluta: 'eur' } : null;
+  return { id: `${rodzaj}:${klucz}`, rodzaj, klucz, waluta: 'pln', ...p };
 }
 
 // ── Stripe (REST, application/x-www-form-urlencoded)
@@ -237,7 +245,8 @@ async function przyznaj(env, sesja) {
   // Zakup z usuniętego konta: ponowione zdarzenie Stripe albo stary adres ?kupiono= nie może przywrócić dostępu
   if (/^cs_/.test(sesja.id) && await wArchiwum(env, email, a => a.zakupy[sesja.id])) return { email, przyznano: false, usuniete: true };
   const od = teraz(), zrodlo = sesja.id;
-  if (sesja.customer) rek.klient = sesja.customer;
+  // Klient Stripe osobno dla każdej waluty: Stripe nie łączy walut w abonamentach jednego klienta (ceny w EUR, 24.12)
+  if (sesja.customer) rek[String(sesja.currency || '').toLowerCase() === 'eur' ? 'klientEur' : 'klient'] = sesja.customer;
   // Zakup zastępuje dostęp nadany ręcznie w /admin/ (ten mógł mieć termin); wcześniejszy zakup zostaje
   const kup = sl => { const k = rek.kursy[sl]; rek.kursy[sl] = k && k.zrodlo !== 'admin' ? k : { od, zrodlo }; };
   if (p.rodzaj === 'kurs') kup(p.klucz);
@@ -301,7 +310,7 @@ export function trescPotwierdzenia(env, z) {
     '',
     String(z.produkt || '').startsWith('usluga:') ? 'Potwierdzamy zawarcie umowy o świadczenie usługi:' : 'Potwierdzamy zawarcie umowy o dostarczanie treści cyfrowych:',
     `- produkt: ${z.nazwa}`,
-    z.kwota === 0 && z.rabat ? `- cena: 0,00 zł (${(produkt(z.produkt) || {}).cena ? `cena regularna ${zlote(produkt(z.produkt).cena, z.waluta)}, ` : ''}kod rabatowy ${z.rabat}, bez płatności)` : `- cena: ${zlote(z.kwota, z.waluta)} (zapłacono)`,
+    z.kwota === 0 && z.rabat ? `- cena: ${zlote(0, z.waluta)} (${(produkt(z.produkt, z.waluta) || {}).cena ? `cena regularna ${zlote(produkt(z.produkt, z.waluta).cena, z.waluta)}, ` : ''}kod rabatowy ${z.rabat}, bez płatności)` : `- cena: ${zlote(z.kwota, z.waluta)} (zapłacono)`,
     ...(z.rabatWarunki ? [`- kod rabatowy ${z.rabat}: ${z.rabatWarunki}`, `- zasady kodu: ${ZASADY_KODU_ABONAMENTU.pl}`] : []),
     `- data zawarcia umowy: ${data(z.kiedy)}`,
     String(z.produkt || '').startsWith('usluga:') ? null : z.abonament ? `- abonament odnawiany automatycznie co ${OKRES_TXT[z.abonament] || z.abonament}; anulujesz go w każdej chwili w Koncie („Zarządzaj abonamentem”), ze skutkiem na koniec opłaconego okresu`
@@ -326,19 +335,19 @@ export function trescPotwierdzenia(env, z) {
   return { subject: `Potwierdzenie zakupu: ${z.nazwa}`, text: linie.filter(x => x !== null).join('\n').replace(/\n{3,}/g, '\n\n'), zalaczniki: zalacznikiUmowy(env) };
 }
 // Potwierdzenie po angielsku (zakup ze strony wersji EN): tekst dosłownie z zgody-en.md pkt 3 (PRAWNE, 16.12),
-// daty i kwoty po angielsku („PLN 249.00”, „16 December 2026”). Wiąże polski Regulamin, więc w załącznikach oba języki.
-const kwotaEn = gr => `PLN ${(gr / 100).toFixed(2)}`;
+// daty i kwoty po angielsku („PLN 249.00”, „€79.00”, „16 December 2026”). Wiąże polski Regulamin, więc w załącznikach oba języki.
+const kwotaEn = (gr, waluta) => String(waluta || 'pln').toLowerCase() === 'eur' ? `€${(gr / 100).toFixed(2)}` : `PLN ${(gr / 100).toFixed(2)}`;
 const dataEn = (d, czas) => new Date(d * 1000).toLocaleString('en-GB', { timeZone: 'Europe/Warsaw', day: 'numeric', month: 'long', year: 'numeric', ...(czas ? { hour: '2-digit', minute: '2-digit' } : {}) });
 export function trescPotwierdzeniaEn(env, z) {
-  const p = produkt(z.produkt) || {}, usluga = String(z.produkt || '').startsWith('usluga:'), nazwa = nazwaWJezyku({ nazwa: z.nazwa, ...p }, 'en');
+  const p = produkt(z.produkt, String(z.waluta || 'pln').toLowerCase()) || {}, usluga = String(z.produkt || '').startsWith('usluga:'), nazwa = nazwaWJezyku({ nazwa: z.nazwa, ...p }, 'en');
   const sprzedawca = env.SPRZEDAWCA_EN || env.SPRZEDAWCA || 'House of EBM';
   const linie = [
     'Hello,',
     '',
     'thank you for your purchase. We confirm that the contract has been concluded:',
     `- Product: ${nazwa}`,
-    z.kwota === 0 && z.rabat ? `- Price: PLN 0.00 (regular price ${kwotaEn(p.cena || 0)}, discount code ${z.rabat}, no payment)`
-      : `- Price: ${kwotaEn(z.kwota)} (final price; the Seller is exempt from VAT under Article 113(1) of the Polish VAT Act), paid on ${dataEn(z.kiedy)}`,
+    z.kwota === 0 && z.rabat ? `- Price: ${kwotaEn(0, z.waluta)} (regular price ${kwotaEn(p.cena || 0, z.waluta)}, discount code ${z.rabat}, no payment)`
+      : `- Price: ${kwotaEn(z.kwota, z.waluta)} (final price; the Seller is exempt from VAT under Article 113(1) of the Polish VAT Act), paid on ${dataEn(z.kiedy)}`,
     ...(z.rabatWarunki ? [`- Discount code ${z.rabat}: ${z.rabatWarunki}`, `- Code terms: ${ZASADY_KODU_ABONAMENTU.en}`] : []),
     `- Date of the contract: ${dataEn(z.kiedy)}`,
     usluga ? null : z.abonament ? `- Access: Subscription renewing automatically every ${z.abonament === 'year' ? 'year' : 'month'}; cancel at any time in your Account (“Manage subscription”), effective at the end of the paid period`
@@ -378,7 +387,7 @@ export function doOdstapienia(rek) {
 export function trescOdstapienia(env, z) {
   // Po angielsku: zgody-en.md pkt 4 (PRAWNE, 16.12)
   if (z.jezyk === 'en') return { subject: 'We have received your withdrawal from the contract – House of EBM',
-    text: [`On ${dataEn(z.odstapiono)} we received your notice of withdrawal from the contract: ${nazwaWJezyku({ nazwa: z.nazwa, ...(produkt(z.produkt) || {}) }, 'en')}, concluded on ${dataEn(z.kiedy)}. The consultations from this purchase have been cancelled. We will refund ${kwotaEn(z.kwota)} using the same payment method no later than 14 days after receiving your notice.`,
+    text: [`On ${dataEn(z.odstapiono)} we received your notice of withdrawal from the contract: ${nazwaWJezyku({ nazwa: z.nazwa, ...(produkt(z.produkt) || {}) }, 'en')}, concluded on ${dataEn(z.kiedy)}. The consultations from this purchase have been cancelled. We will refund ${kwotaEn(z.kwota, z.waluta)} using the same payment method no later than 14 days after receiving your notice.`,
       '', `Seller: ${env.SPRZEDAWCA_EN || env.SPRZEDAWCA || 'House of EBM'}`, 'Contact: info@houseofebm.com'].join('\n') };
   const data = d => new Date(d * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' });
   return { subject: 'Otrzymaliśmy odstąpienie od umowy – House of EBM',
@@ -423,7 +432,25 @@ const anulowanyNaKoniec = sub => sub.cancel_at_period_end || sub.cancel_at ? { k
 // E-maile abonamentu: potwierdzenie każdego pobrania opłaty (odnowienie) i informacja o nieudanej płatności
 const FAKTURA_NA_ZADANIE = 'Potwierdzenie płatności wyśle osobno Stripe. Fakturę (bez VAT – sprzedawca zwolniony z VAT na podstawie art. 113 ust. 1 ustawy o VAT) wystawimy na Twoje żądanie: napisz na info@houseofebm.com albo odpowiedz na tego e-maila i podaj dane do faktury (przy zakupie na firmę – NIP).';
 
-export function trescFaktury(env, typ, inv, nazwa) {
+// Po angielsku: kupujący ze strony EN (zakup z jezyk: 'en') albo abonament w euro. Treść jak wersja polska.
+export function trescFakturyEn(env, typ, inv, nazwa) {
+  const kwota = kwotaEn(typ === 'oplacona' ? inv.amount_paid : inv.amount_due, inv.currency);
+  const okres = inv.lines && inv.lines.data && inv.lines.data[0] && inv.lines.data[0].period;
+  const konto = env.ADRES_KURSOW || 'https://houseofebm.com/kursy/';
+  const stopka = ['', `You can cancel the Subscription at any time: ${konto} → Account → “Manage subscription”.`, `Seller: ${env.SPRZEDAWCA_EN || env.SPRZEDAWCA || 'House of EBM'}`, 'Contact: info@houseofebm.com'];
+  if (typ === 'oplacona') return { subject: `Subscription payment received: ${nazwa} – House of EBM`, text: [
+    `We have charged the payment for your subscription ${nazwa}: ${kwota} (final price; the Seller is exempt from VAT under Article 113(1) of the Polish VAT Act).`,
+    okres ? `Paid period: ${dataEn(okres.start)} – ${dataEn(okres.end)}.` : '',
+    'Stripe will also send a payment confirmation. We will issue an invoice (without VAT) on request: reply to this e-mail and give us your invoice details (for a company: VAT/tax number).', ...stopka].filter(x => x !== '').join('\n') };
+  return { subject: `Subscription payment failed: ${nazwa} – House of EBM`, text: [
+    `We could not charge the payment of ${kwota} for your subscription ${nazwa}.`,
+    'We will try again in the next few days. You can also change your card or pay right away in your Account (“Manage subscription”).',
+    inv.hosted_invoice_url ? `Pay now: ${inv.hosted_invoice_url}` : '',
+    'If the payment does not succeed within 14 days, the Subscription will end, and with it access to the courses it covers (courses bought separately, certificates and progress stay).',
+    ...stopka].filter(x => x !== '').join('\n') };
+}
+export function trescFaktury(env, typ, inv, nazwa, jezyk) {
+  if (jezyk === 'en' || String(inv.currency || '').toLowerCase() === 'eur') return trescFakturyEn(env, typ, inv, nazwa);
   const kwota = zlote(typ === 'oplacona' ? inv.amount_paid : inv.amount_due, inv.currency);
   const dzien = d => d ? new Date(d * 1000).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' }) : '';
   const okres = inv.lines && inv.lines.data && inv.lines.data[0] && inv.lines.data[0].period;
@@ -486,8 +513,10 @@ async function zdarzenieFaktury(env, typ, inv) {
   const znacznik = `fv:${inv.id}:${typ}`;
   if (await env.DOSTEP.get(znacznik)) return; // Stripe może powtórzyć zdarzenie
   const rek = await wczytaj(env, email);
-  const nazwa = (rek.abonament && produkt(rek.abonament.produkt) || {}).nazwa || 'House of EBM';
-  const m = trescFaktury(env, typ, inv, nazwa), klucz = await kluczResend(env);
+  // Język e-maila: z zakupu tej subskrypcji (zakup ze strony EN zapisuje jezyk: 'en'); abonament w euro zawsze po angielsku
+  const jezyk = (Object.values(rek.zakupy || {}).find(z => z.subskrypcja === subId) || {}).jezyk === 'en' ? 'en' : 'pl';
+  const nazwa = nazwaWJezyku(rek.abonament && produkt(rek.abonament.produkt) || { nazwa: 'House of EBM' }, jezyk) || 'House of EBM';
+  const m = trescFaktury(env, typ, inv, nazwa, jezyk), klucz = await kluczResend(env);
   if (!klucz) console.log('e-mail abonamentu (brak klucza Resend):', m.subject);
   else await mail(env, klucz, email, m.subject, m.text);
   await env.DOSTEP.put(znacznik, '1', { expirationTtl: 90 * DZIEN });
@@ -760,10 +789,10 @@ async function obsluz(req, env) {
   const kasaZamknieta = env.DEV !== '1' && !(env.SPRZEDAZ === 'wlaczona' && /^sk_live_/.test(env.STRIPE_KEY || ''));
 
   if (s === '/api/produkty' && M === 'GET') {
-    const lista = [];
+    const lista = [], waluta = walutaDla(url.searchParams.get('jezyk'));
     for (const [rodzaj, z] of [['kurs', PRODUKTY.produkty], ['pakiet', PRODUKTY.pakiety], ['abonament', PRODUKTY.abonamenty], ['usluga', PRODUKTY.uslugi]])
-      for (const klucz of Object.keys(z || {})) { const p = produkt(`${rodzaj}:${klucz}`); if (p) lista.push({ id: p.id, rodzaj, kurs: rodzaj === 'kurs' ? klucz : null, nazwa: p.nazwa, ...(p.nazwa_en ? { nazwa_en: p.nazwa_en } : {}), cena: p.cena, waluta: p.waluta, interwal: p.interwal || null, dni: p.dni || null, kursy: p.kursy || null, konsultacje: p.konsultacje || null }); }
-    return json({ produkty: lista, google: env.GOOGLE_CLIENT_ID || null, regulamin: wersjaRegulaminu(env), sprzedaz: !kasaZamknieta });
+      for (const klucz of Object.keys(z || {})) { const p = produkt(`${rodzaj}:${klucz}`, waluta); if (p) lista.push({ id: p.id, rodzaj, kurs: rodzaj === 'kurs' ? klucz : null, nazwa: p.nazwa, ...(p.nazwa_en ? { nazwa_en: p.nazwa_en } : {}), cena: p.cena, waluta: p.waluta, interwal: p.interwal || null, dni: p.dni || null, kursy: p.kursy || null, konsultacje: p.konsultacje || null }); }
+    return json({ produkty: lista, waluta, google: env.GOOGLE_CLIENT_ID || null, regulamin: wersjaRegulaminu(env), sprzedaz: !kasaZamknieta });
   }
 
   if (s === '/api/zaloguj' && M === 'POST') {
@@ -813,7 +842,7 @@ async function obsluz(req, env) {
 
   if (s === '/api/kup' && M === 'POST') {
     await limitIP(env, req, 'kup', 30);
-    const b = await cialo(req), p = produkt(b.produkt), wroc = adresPowrotu(env, b.wroc);
+    const b = await cialo(req), p = produkt(b.produkt, walutaDla(jezykKasy(b.jezyk))), wroc = adresPowrotu(env, b.wroc);
     if (kasaZamknieta) throw new Blad(503, 'sprzedaz_wkrotce');
     if (!p) throw new Blad(400, 'zly_produkt');
     wymagajRegulaminu(env, b);
@@ -825,12 +854,12 @@ async function obsluz(req, env) {
     // Kod −100% na kurs albo pakiet: dostęp od razu, bez kasy Stripe (decyzja 14.12). Tylko dla zalogowanego,
     // raz na konto i produkt (id zakupu z kodu i produktu); limit i termin kodu pilnuje sprawdzKod, użycie liczy przyznaj().
     if (b.kod && p.rodzaj !== 'abonament') {
-      const { r, cena } = await sprawdzKod(env, b.kod, p, Blad);
+      const { r, cena } = await sprawdzKod(env, b.kod, p, Blad, (PRODUKTY.historiaCenEur || {})[p.id]);
       if (cena === 0) {
         let konto;
         try { konto = await zalogowany(env, req); } catch (e) { throw new Blad(401, 'kod_wymaga_logowania'); }
         const wynik = await przyznaj(env, { id: `rabat_${r.kod}_${p.id.replace(':', '_')}`, status: 'complete', payment_status: 'no_payment_required',
-          customer_details: { email: konto }, amount_total: 0, currency: 'pln',
+          customer_details: { email: konto }, amount_total: 0, currency: p.waluta,
           metadata: { produkt: p.id, konto, regulamin: b.regulamin, rabat: r.kod, zgoda_14dni: new Date().toISOString() } });
         if (!wynik.nowy) throw new Blad(409, 'kod_uzyty');
         return json({ ok: true, przyznano: true, ...podsumowanie(konto, await wczytaj(env, konto)) });
@@ -848,24 +877,34 @@ async function obsluz(req, env) {
       cancel_url: `${wroc}${powrot}`,
       metadata: { produkt: p.id, regulamin: b.regulamin, ...(email ? { konto: email } : {}), ...(usluga ? {} : { zgoda_14dni: new Date().toISOString() }), ...(zgUsl ? { zgoda_usluga: zgUsl } : {}), ...(en ? { jezyk: 'en' } : {}) },
       // Tekst przy przycisku „Zapłać”; po angielsku dosłownie z zgody-en.md (PRAWNE, 16.12)
-      custom_text: { submit: { message: en ? 'By clicking “Pay”, you place an order with an obligation to pay.' : 'Klikając „Zapłać”, składasz zamówienie z obowiązkiem zapłaty.'
-        + (usluga ? ' Termin konsultacji ustalimy e-mailem.' : ' Dostęp do kursu zaczyna się od razu po zapłacie, zgodnie z Twoim żądaniem złożonym na stronie. Prawo odstąpienia od umowy wygasa z chwilą rozpoczęcia dostępu.')
-        + (!usluga && p.konsultacje ? ` W Pakiecie bezpłatnie dodajemy ${p.konsultacje} h konsultacji; termin ustalimy e-mailem.` : '')
-        + (abon ? ` Abonament odnawia się automatycznie co ${OKRES_TXT[p.interwal] || p.interwal}; anulujesz go w każdej chwili w Koncie, ze skutkiem na koniec opłaconego okresu.` : '') } },
+      // Pełny tekst EN: raporty/ITERACJE-2026-12-16/runda-2/PRAWNE-teksty.md pkt 3
+      custom_text: { submit: { message: en
+        ? 'By clicking “Pay”, you place an order with an obligation to pay.'
+          + (usluga ? ' We will arrange the consultation date by e-mail.' : ' Access to the course starts immediately after payment, as you requested on our page. Your right of withdrawal expires when access starts.')
+          + (!usluga && p.konsultacje ? ` With the Package we add ${p.konsultacje} h of consultation free of charge; we will arrange the date by e-mail.` : '')
+          + (abon ? ` The Subscription renews automatically every ${p.interwal === 'year' ? 'year' : 'month'}; you can cancel it at any time in your Account, effective at the end of the paid period.` : '')
+        : 'Klikając „Zapłać”, składasz zamówienie z obowiązkiem zapłaty.'
+          + (usluga ? ' Termin konsultacji ustalimy e-mailem.' : ' Dostęp do kursu zaczyna się od razu po zapłacie, zgodnie z Twoim żądaniem złożonym na stronie. Prawo odstąpienia od umowy wygasa z chwilą rozpoczęcia dostępu.')
+          + (!usluga && p.konsultacje ? ` W Pakiecie bezpłatnie dodajemy ${p.konsultacje} h konsultacji; termin ustalimy e-mailem.` : '')
+          + (abon ? ` Abonament odnawia się automatycznie co ${OKRES_TXT[p.interwal] || p.interwal}; anulujesz go w każdej chwili w Koncie, ze skutkiem na koniec opłaconego okresu.` : '') } },
       locale: jezyk,
       billing_address_collection: 'auto',
       tax_id_collection: { enabled: 'true' },
       // Abonament tylko kartą (metoda płatności cyklicznej); jednorazowo: metody z ustawień Stripe (BLIK, karta, portfele)
       ...(abon ? { subscription_data: { metadata: { produkt: p.id } }, payment_method_types: { 0: 'card' } } : { customer_creation: 'always' }),  // bez faktur Stripe: fakturę wystawia księgowa na żądanie (Regulamin § 10)
       ...(email ? { customer_email: email } : {}),
+      // Kasa w euro: bez Adaptive Pricing (Stripe nie przelicza euro na walutę kupującego), niezależnie od ustawienia w panelu.
+      // Włączysz je w produkty.json: "adaptivePricingEur": true. Kasa w złotych: ustawienie z panelu Stripe.
+      ...(p.waluta === 'eur' && PRODUKTY.adaptivePricingEur !== true ? { adaptive_pricing: { enabled: 'false' } } : {}),
     };
     // Kod rabatowy (zakładany w /admin/): kupon Stripe na tę sesję; bez kodu pełna cena
-    if (b.kod) await rabatWKasie(env, b.kod, p, dane, Blad);
+    if (b.kod) await rabatWKasie(env, b.kod, p, dane, Blad, (PRODUKTY.historiaCenEur || {})[p.id]);
     if (b.kod && abon) { await wymagajRabatuAbonamentu(env, email); await zamknijKaseAbonamentu(env, email); }
-    // Klient z wcześniejszego zakupu: ta sama karta i dane, jeden portal
-    if (email) { const rek = await wczytaj(env, email); if (rek.klient) { delete dane.customer_email; delete dane.customer_creation; dane.customer = rek.klient; dane.customer_update = { name: 'auto', address: 'auto' };
+    // Klient z wcześniejszego zakupu w tej samej walucie (klient / klientEur): ta sama karta i dane, jeden portal
+    const klient = email ? (await wczytaj(env, email))[p.waluta === 'eur' ? 'klientEur' : 'klient'] || null : null;
+    if (klient) { delete dane.customer_email; delete dane.customer_creation; dane.customer = klient; dane.customer_update = { name: 'auto', address: 'auto' };
       // Paragon idzie w języku zapisanym u klienta Stripe: ustawiamy go przed kasą (błąd nie blokuje zakupu)
-      try { await stripe(env, 'POST', `customers/${rek.klient}`, { preferred_locales: { 0: jezyk } }); } catch (e) { console.error('preferred_locales', e.message); } } }
+      try { await stripe(env, 'POST', `customers/${klient}`, { preferred_locales: { 0: jezyk } }); } catch (e) { console.error('preferred_locales', e.message); } }
     const ses = await stripe(env, 'POST', 'checkout/sessions', dane);
     if (b.kod && abon) await env.DOSTEP.put('ab:' + email, ses.id, { expirationTtl: 25 * 3600 });
     return json({ url: ses.url });
@@ -897,8 +936,10 @@ async function obsluz(req, env) {
   if (s === '/api/konto/portal' && M === 'POST') {
     const email = await zalogowany(env, req), b = await cialo(req), wroc = adresPowrotu(env, b.wroc);
     const rek = await wczytaj(env, email);
-    if (!rek.klient) throw new Blad(404, 'brak_klienta');
-    const p = await stripe(env, 'POST', 'billing_portal/sessions', { customer: rek.klient, return_url: wroc, locale: jezykKasy(b.jezyk) });
+    // Portal klienta w walucie strony (EN → klient w EUR, jeśli jest), inaczej ten, który jest
+    const eur = walutaDla(jezykKasy(b.jezyk)) === 'eur', klient = (eur ? rek.klientEur || rek.klient : rek.klient || rek.klientEur);
+    if (!klient) throw new Blad(404, 'brak_klienta');
+    const p = await stripe(env, 'POST', 'billing_portal/sessions', { customer: klient, return_url: wroc, locale: jezykKasy(b.jezyk) });
     return json({ url: p.url });
   }
 
@@ -958,7 +999,7 @@ async function obsluz(req, env) {
     if (!admini(env).includes(email) && !maDostep(await wczytaj(env, email), mt[1])) throw new Blad(403, 'brak_dostepu');
     return json(await trescKursu(env, mt[1], url.origin));
   }
-  const rab = await obsluzRabaty(req, env, s, M, { Blad, json, cialo, zalogowany, produkt, stripe, limitIP, wymagajRabatuAbonamentu, admini, historiaCen: id => (PRODUKTY.historiaCen || {})[id] || null });
+  const rab = await obsluzRabaty(req, env, s, M, { Blad, json, cialo, zalogowany, produkt, walutaDla, stripe, limitIP, wymagajRabatuAbonamentu, admini, historiaCen: (id, waluta) => (PRODUKTY[waluta === 'eur' ? 'historiaCenEur' : 'historiaCen'] || {})[id] || null });
   if (rab) return rab;
   // przed admin.js, który kończy każde inne /api/admin/* błędem 404
   const rec = await obsluzRecenzje(req, env, s, M, { Blad, json, cialo, zalogowany, wczytaj, maDostep, limitIP, admini,
