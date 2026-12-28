@@ -90,7 +90,7 @@ footer a { color: var(--muted); }
   const el = (tag, cls, tekst) => { const e = document.createElement(tag); if (cls) e.className = cls; if (tekst != null) e.textContent = tekst; return e; };
   const wynik = $('#wynik'), pole = $('#nrPole');
   // Arkusz w języku wersji kursu, którą kursant ukończył (c.lang z Workera: pl albo en). Reszta strony w języku czytającego:
-  // wybór PL/EN ze wspólnego paska, a bez wyboru język certyfikatu
+  // wybór PL/EN ze wspólnego paska; bez wyboru angielski w przeglądarce innej niż polska, a w polskiej język certyfikatu
   const T = {
     pl: { data: 'pl-PL', wideo: 'materiału wideo', tytul: 'Certyfikat', prawdziwy: 'Certyfikat prawdziwy.', uniewazniony: 'Certyfikat unieważniony.',
       wystawiony: (d, imie, t) => ` Wystawiony ${d} dla: ${imie}, kurs „${t}”.`, cofniety: ' Ten numer istniał, ale certyfikat cofnięto. W razie pytań: info@houseofebm.com.',
@@ -117,6 +117,7 @@ footer a { color: var(--muted); }
   if (window.goatcounter) window.goatcounter.title = document.title; // licznik odwiedzin dostaje stały tytuł, bez numeru certyfikatu
   let wybrany = null, rysuj = null; // język wybrany w pasku; ostatni wynik, rysowany od nowa po zmianie języka
   try { wybrany = localStorage.getItem('hoebm-lang'); } catch (e) { /* prywatne okno */ }
+  if (!T[wybrany]) wybrany = /^pl\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || 'pl') ? null : 'en';
   const strona = () => T[document.documentElement.lang] || T.pl;
   function jezyk(l) {
     const u = T[l].ui;

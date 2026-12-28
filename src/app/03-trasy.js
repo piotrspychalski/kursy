@@ -76,12 +76,36 @@ function brakKursu(slug) {
 window.addEventListener('hashchange', trasa);
 // PL/EN we wspólnym pasku (src/publiczne/pasek.js): w kursie przejście do jego drugiej wersji językowej, jeśli jest.
 // Bez niej pasek otwiera stronę z <link hreflang>: /kursy/ po polsku, /courses/ po angielsku.
-document.addEventListener('pasek:jezyk', e => {
+// Adres (#/…) tego samego kursu w drugim języku albo null
+function wDrugimJezyku(l) {
   const [slug, id] = czesciAdresu(), wKatalogu = s => KATALOG.kursy.find(k => k.slug === s);
-  const druga = slug && wKatalogu(e.detail === 'en' ? `${slug}-en` : slug.replace(/-en$/, ''));
-  if (!druga || druga.slug === slug) return;
-  e.preventDefault();
+  const druga = slug && wKatalogu(l === 'en' ? `${slug.replace(/-en$/, '')}-en` : slug.replace(/-en$/, ''));
+  if (!druga || druga.slug === slug) return null;
   // Ta sama lekcja tylko przy równej liczbie lekcji (EBM 101, 201): w EBM 001 numery w PL i EN się rozjeżdżają
   const teSame = id && (wKatalogu(slug) || {}).lessons === druga.lessons;
-  location.hash = `#/${druga.slug}${teSame ? `/${id}` : ''}`;
+  return `#/${druga.slug}${teSame ? `/${id}` : ''}`;
+}
+document.addEventListener('pasek:jezyk', e => {
+  const cel = wDrugimJezyku(e.detail);
+  if (!cel) return;
+  e.preventDefault();
+  location.hash = cel;
 });
+// Wejście z przeglądarki w innym języku niż polski (src/jezyk.js): lista kursów → /courses/, polski kurs → jego wersja
+// angielska, jeśli jest. Kto jest zalogowany albo zaczął już polski kurs, zostaje w nim. true = otwiera się inna strona.
+// OD_RAZU_EN liczone tu, na starcie: KONTO usuwa z adresu ?zaloguj= i ?kupiono= przed pierwszą trasą.
+const OD_RAZU_EN = JEZYK_LISTY === 'pl' && wolnaAngielska();
+function startPoAngielsku() {
+  if (!OD_RAZU_EN) return false;
+  const [slug] = czesciAdresu();
+  if (!slug) {
+    if (zTejDomeny()) return false;
+    location.replace('../courses/' + location.search);
+    return true;
+  }
+  const p = Postep.wczytaj(slug), cel = wDrugimJezyku('en');
+  let konto = null;
+  try { konto = localStorage.getItem('hoebm-kursy:konto'); } catch (e) { /* tryb prywatny */ }
+  if (cel && !konto && !p.last && !p.done.length) history.replaceState(null, '', location.pathname + location.search + cel);
+  return false;
+}

@@ -10,7 +10,7 @@ global.localStorage = { getItem: k => ls[k] ?? null, setItem: (k, v) => { ls[k] 
 global.document = { querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, documentElement: {}, body: { classList: { add() {}, remove() {}, toggle() {}, contains: () => false } } };
 global.window = { addEventListener() {}, scrollTo() {} };
 global.location = { hash: '' };
-const kod = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js') && f !== '10-start.js').sort()
+const kod = fs.readFileSync(path.join(R, 'src/jezyk.js'), 'utf8') + fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js') && f !== '10-start.js').sort()
   .map(f => fs.readFileSync(path.join(R, 'src/app', f), 'utf8')).join('\n');
 const KATALOG = { kursy: [], zapowiedzi: [], bunnyLibrary: null };
 const api = new Function('KATALOG', kod + '\nreturn { Postep, Ustawienia, kolejna, czas, rozdzialowSlownie, KURSY, powiekszanieObrazkow, ramkiKopiowania, bunnyUrl, POSTEP_SERWER, kwota, rozmiar, ustawJezyk, czesciAdresu, wSprzedazy, etykietaDostepu };')(KATALOG);

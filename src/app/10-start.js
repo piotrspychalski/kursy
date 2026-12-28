@@ -1,2 +1,2 @@
 // Start
-trasa();
+if (!startPoAngielsku()) trasa();
