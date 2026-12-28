@@ -434,7 +434,7 @@ test('potwierdzenie zakupu e-mailem: raz, z oświadczeniem o 14 dniach', async (
   await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_test_m' });
   const cialoW = JSON.stringify({ type: 'checkout.session.completed', data: { object: ses } });
   await zapytanie(env, 'POST', '/api/stripe/webhook', cialoW, { 'Stripe-Signature': await podpisStripe('whsec_test', cialoW) });
-  const maile = zadania.filter(z => z.u.includes('resend')).map(z => JSON.parse(z.o.body));
+  const maile = zadania.filter(z => z.u.includes('resend')).map(z => JSON.parse(z.o.body)).filter(m => m.to[0] !== 'info@houseofebm.com');
   assert.equal(maile.length, 1, 'jeden e-mail mimo powrotu z kasy i webhooka');
   assert.equal(zadania.find(z => z.u.includes('resend')).o.headers.Authorization, 'Bearer re_ze_store', 'klucz z Secrets Store');
   assert.equal(maile[0].subject, 'Potwierdzenie zakupu: Kurs testowy');
@@ -447,6 +447,45 @@ test('potwierdzenie zakupu e-mailem: raz, z oświadczeniem o 14 dniach', async (
   assert.match(maile[0].text, /Sprzedawca: Firma Testowa/);
   const rek = await env.DOSTEP.get('u:kursant@example.com', 'json');
   assert.ok(rek.zakupy.cs_test_m.zgoda14);
+});
+
+test('powiadomienia właściciela: nowe konto raz, zakup raz, awaria poczty nie blokuje', async () => {
+  const env = srodowisko({ RESEND_KEY: 're_x' });
+  const info = () => maileDo().filter(m => m.to[0] === 'info@houseofebm.com');
+  zadania = [];
+  await zaloguj(env, 'nowy@example.com');
+  let m = info();
+  assert.equal(m.length, 1); assert.equal(m[0].subject, 'Nowe konto: nowy@example.com'); assert.equal(m[0].reply_to, 'nowy@example.com'); assert.match(m[0].text, /Newsletter: nie/);
+  zadania = []; await zaloguj(env, 'nowy@example.com');
+  assert.equal(info().length, 0, 'kolejne logowanie bez powiadomienia');
+  // Konto sprzed wprowadzenia k: (ślad starej akceptacji Regulaminu) nie jest nowe
+  await env.DOSTEP.put('u:dawny@example.com', JSON.stringify({ regulamin: { wersja: '2026-12-13', data: '2026-12-14T10:00:00.000Z' } }));
+  zadania = []; await zaloguj(env, 'dawny@example.com');
+  assert.equal(info().length, 0, 'dawne konto');
+  // Zakup: powrót z kasy i webhook = jedno powiadomienie; kupujący przy pierwszym logowaniu nie jest zgłaszany drugi raz
+  const ses = sesjaCheckout({ id: 'cs_live_p1', amount_total: 7900, currency: 'eur', customer_details: { email: 'kupiec@example.com' }, metadata: { produkt: 'kurs:test-platny', jezyk: 'en', rabat: 'KOD-X' } });
+  stripeOdp['checkout/sessions/cs_live_p1'] = ses;
+  zadania = [];
+  await zapytanie(env, 'POST', '/api/kupiono', { s: 'cs_live_p1' });
+  assert.equal((await webhook(env, { type: 'checkout.session.completed', data: { object: ses } })).status, 200);
+  await zaloguj(env, 'kupiec@example.com');
+  m = info();
+  assert.equal(m.length, 1); assert.equal(m[0].subject, 'Nowy zakup: Kurs testowy, 79,00 EUR');
+  for (const w of [/Kupujący: kupiec@example\.com \(pierwszy zakup\)/, /Kod rabatowy: KOD-X/, /Strona: angielska/, /cs_live_p1/]) assert.match(m[0].text, w);
+  const idem = zadania.filter(z => z.u.includes('resend')).map(z => z.o.headers['Idempotency-Key']).find(k => /^powiadomienie\//.test(k || ''));
+  assert.match(idem, /^powiadomienie\/[0-9a-f]{32}$/, 'klucz bez adresu e-mail');
+  // Zakup testowy Stripe jest oznaczony
+  zadania = [];
+  await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_p2', customer_details: { email: 'kupiec@example.com' } }) } });
+  assert.match(info()[0].subject, /^TEST · Nowy zakup/); assert.match(info()[0].text, /kolejny zakup/);
+  // Awaria Resend: konto i dostęp powstają
+  const f0 = globalThis.fetch, e0 = console.error; console.error = () => {};
+  try {
+    globalThis.fetch = async (u, o) => String(u).includes('resend') && /Now[ey] /.test(JSON.parse(o.body).subject) ? new Response('x', { status: 500 }) : f0(u, o);
+    assert.ok((await zaloguj(env, 'awaria@example.com')).sesja);
+    await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_live_p3', customer_details: { email: 'awaria@example.com' } }) } });
+    assert.ok((await env.DOSTEP.get('u:awaria@example.com', 'json')).zakupy.cs_live_p3);
+  } finally { globalThis.fetch = f0; console.error = e0; }
 });
 
 test('zgody: jedna (newsletter), niezaznaczona domyślnie, zapisana z datą i wersją; cofnięcie z konta', async () => {
@@ -601,7 +640,7 @@ test('konsultacje: usługa bez pola 14 dni treści, dobrowolne pole usługi, pra
   assert.equal(rek.konsultacje.wykorzystane, 0);
   assert.equal(Object.keys(rek.kursy).length, 0, 'sama konsultacja nie daje kursów');
   assert.ok(maDostep(rek, KURS), 'pakiet roczny daje kursy');
-  const m = maileDo();
+  const m = maileDo().filter(x => x.to[0] !== 'info@houseofebm.com');
   assert.equal(m.length, 2);
   assert.ok(!/treści cyfrowych/.test(m[0].text), 'usługa: bez oświadczenia o treści cyfrowej');
   assert.match(m[0].text, /Pierwszą konsultację wyznaczymy po upływie tych 14 dni/);
@@ -844,7 +883,7 @@ test('potwierdzenie zakupu z kluczem idempotencji Resend (webhook i powrót z Ch
   const env = srodowisko({ RESEND_KEY: 're_test' });
   zadania = [];
   await webhook(env, { type: 'checkout.session.completed', data: { object: sesjaCheckout({ id: 'cs_test_idem', metadata: { produkt: 'kurs:test-platny', zgoda_14dni: new Date().toISOString() }, customer_details: { email: 'idem@example.com' } }) } });
-  const m = zadania.filter(z => z.u.includes('resend'));
+  const m = zadania.filter(z => z.u.includes('resend') && JSON.parse(z.o.body).to[0] !== 'info@houseofebm.com');
   assert.equal(m.length, 1);
   assert.equal(m[0].o.headers['Idempotency-Key'], 'potwierdzenie/cs_test_idem');
 });

@@ -298,6 +298,7 @@ async function przyznaj(env, sesja) {
   const kl = typeof sesja.customer === 'string' ? sesja.customer : sesja.customer && sesja.customer.id;
   if (kl) try { await stripe(env, 'POST', `customers/${kl}`, { preferred_locales: { 0: jezykKasy(md.jezyk) } }); } catch (e) { console.error('preferred_locales', e.message); }
   try { await potwierdzenieZakupu(env, email, rek.zakupy[sesja.id], sesja.id); } catch (e) { console.error('potwierdzenie', e.message); }
+  await powiadomOZakupie(env, email, rek.zakupy[sesja.id], sesja.id, Object.keys(rek.zakupy).length === 1);
   return { email, przyznano: true, nowy: true };
 }
 
@@ -413,6 +414,28 @@ async function potwierdzenieZakupu(env, email, z, id) {
   if (!klucz) { console.log('potwierdzenie zakupu (brak klucza Resend):', m.subject); return; }
   await mail(env, klucz, email, m.subject, m.text, null, m.zalaczniki, id ? `potwierdzenie/${id}` : null);
 }
+// ── powiadomienia dla właściciela o nowym koncie i nowym zakupie (Piotr, 28.12.2026) na info@. Błąd wysyłki nigdy nie blokuje
+// logowania ani dostępu. W logach bez adresów e-mail. Odnowień abonamentu nie zgłaszamy (to nie nowy zakup).
+const czasPL = t => new Date(t * 1000).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw', dateStyle: 'short', timeStyle: 'short' });
+async function powiadom(env, email, subject, wiersze, idem) {
+  try {
+    const klucz = await kluczResend(env);
+    if (!klucz) return;
+    const skrotId = hex(await crypto.subtle.digest('SHA-256', enc.encode(idem))).slice(0, 32);
+    await mail(env, klucz, env.POWIADOMIENIA || 'info@houseofebm.com', subject, wiersze.filter(Boolean).join('\n'), null, null, `powiadomienie/${skrotId}`, { odpowiedz: email, cicho: true });
+  } catch (e) { console.error('powiadomienie', e && e.message); }
+}
+const powiadomOKoncie = (env, email, rek, t) => powiadom(env, email, `Nowe konto: ${email}`, [
+  `E-mail: ${email}`, `Założone: ${czasPL(t)}`, `Newsletter: ${rek.zgody && rek.zgody.newsletter && rek.zgody.newsletter.tak ? 'tak' : 'nie'}`,
+  '', 'Lista kont: https://houseofebm.com/admin/'], `konto:${email}`);
+const powiadomOZakupie = (env, email, z, id, pierwszy) => {
+  const kwota = z.kwota === 0 ? '0 zł (kod)' : zlote(z.kwota, z.waluta), stripeId = /^cs_/.test(id);
+  return powiadom(env, email, `${zakupTestowy(id) ? 'TEST · ' : ''}Nowy zakup: ${z.nazwa}, ${kwota}`, [
+    `Produkt: ${z.nazwa}`, `Kwota: ${kwota}${z.abonament ? ` / ${OKRES_TXT[z.abonament] || z.abonament}` : ''}`, `Kupujący: ${email}${pierwszy ? ' (pierwszy zakup)' : ' (kolejny zakup)'}`,
+    `Kiedy: ${czasPL(z.kiedy)}`, z.rabat ? `Kod rabatowy: ${z.rabat}` : '', `Strona: ${z.jezyk === 'en' ? 'angielska' : 'polska'}`,
+    z.konsultacje ? `Konsultacje do umówienia: ${z.konsultacje} h` : '', stripeId ? `Zakup w Stripe: ${id}` : 'Bez płatności w Stripe',
+  ], `zakup:${id}`);
+};
 // Klucz Resend: sekret Workera RESEND_KEY (tekst, też .dev.vars) albo powiązanie RESEND z Cloudflare Secrets Store (.get())
 async function kluczResend(env) {
   if (env.RESEND_KEY) return env.RESEND_KEY;
@@ -647,7 +670,11 @@ async function sesja(env, email) {
   const rek = await wczytaj(env, email), t = teraz();
   try {
     const k = await env.DOSTEP.getWithMetadata('k:' + email);
+    // Nowe konto: brak k: i żadnego śladu sprzed chwili (konta sprzed wprowadzenia k:). Kupującego zgłosił już e-mail o zakupie.
+    const dawne = [rek.regulamin && rek.regulamin.data, ...Object.values(rek.zgody || {}).map(z => z && z.kiedy)].some(d => d && Date.parse(d) / 1000 < t - 300);
+    const nowe = k.value === null && !k.metadata && !rek.konto && !dawne && !Object.keys(rek.zakupy).length;
     await env.DOSTEP.put('k:' + email, '', { metadata: { u: (k.metadata && k.metadata.u) || (rek.konto && rek.konto.utworzone) || t, o: t } });
+    if (nowe) await powiadomOKoncie(env, email, rek, t);
   } catch (e) { console.error('konto', e && e.message); }
   return { sesja: await podpisz(env, { t: 'sesja', e: email, x: teraz() + SESJA_S, v: await wersjaSesji(env, email) }), ...podsumowanie(email, rek), ...rolaAdmina(env, email) };
 }
