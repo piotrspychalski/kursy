@@ -202,7 +202,8 @@ const csp = h => {
   return must(h, '<meta charset="utf-8">', `<meta charset="utf-8">\n${meta}`, 'meta charset (CSP)');
 };
 
-const app = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js')).sort()
+const JEZYK_JS = read('src/jezyk.js');
+const app = `// ── src/jezyk.js\n${JEZYK_JS}\n` + fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js')).sort()
   .map(f => `// ── src/app/${f}\n` + read(`src/app/${f}`)).join('\n');
 let html = read('src/shell.html');
 html = must(html, '/*APP*/', () => app, '/*APP*/');
@@ -239,6 +240,9 @@ for (const f of fs.readdirSync(path.join(R, 'src/strony')).sort())
 for (const [src, dst] of strony) {
   let h = terminy(read(src));
   h = h.replaceAll('%LOGO%', LOGO).replaceAll('%FAVICON%', FAVICON).replaceAll('%VERSION%', WERSJA);
+  // Dokumenty po polsku: przeglądarka w innym języku przechodzi do wersji angielskiej (src/jezyk.js), z tą samą kotwicą
+  const enAdres = { regulamin: 'terms', prywatnosc: 'privacy' }[path.basename(src, '.html')];
+  if (enAdres) h = must(h, '<meta charset="utf-8">', () => `<meta charset="utf-8">\n<script>\n(function () {\n${JEZYK_JS}\nif (wolnaAngielska() && !zTejDomeny()) location.replace('../${enAdres}/' + location.search + location.hash);\n})();\n</script>`, `<meta charset> w ${src}`);
   if (src.endsWith('dom.html')) h = must(h, '%KURSY_PL%', () => listaKursow, '%KURSY_PL%');
   if (!src.endsWith('/admin.html')) h = must(licznik(h), '<body>', () => `<body>\n${/<header class="top"/.test(h) ? PASEK.replace('%TELEFON%', /menu-btn/.test(h) ? '' : ' data-telefon="menu"') : PASEK_SAM}`, `<body> w ${src}`);   // licznik i wspólny pasek: wszędzie poza panelem
   else { // CSP panelu: skrót jedynego skryptu w treści strony

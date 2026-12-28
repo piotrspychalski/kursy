@@ -54,7 +54,7 @@
 (function () {
   var l = (/[?&]lang=(pl|en)(?:&|$)/.exec(location.search) || [])[1] || null;   // ?lang= ze wspólnego paska (src/publiczne/pasek.js)
   try { l = l || localStorage.getItem('hoebm-lang'); } catch (e) {}
-  if (l !== 'pl' && l !== 'en') l = /^pl\b/i.test(navigator.language || '') ? 'pl' : 'en';
+  if (l !== 'pl' && l !== 'en') l = /^pl\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '') ? 'pl' : 'en';
   document.documentElement.lang = l;
 })();
 </script>
@@ -411,7 +411,10 @@ footer span.v { font-family: var(--mono); }
 })();
 addEventListener('load', function () { setTimeout(function () { document.documentElement.classList.add('plynnie'); }, 300); });
 // PL/EN jest we wspólnym pasku (pasek.js, on też zapamiętuje wybór): obie wersje są w tej stronie, więc wystarczy zmienić lang
-document.addEventListener('pasek:jezyk', function (e) { e.preventDefault(); document.documentElement.lang = e.detail; });
+var tytulPl = document.title;   // tytuł karty w języku strony; roboty (Googlebot ma en-US) dostają ten z <title>
+function tytul() { document.title = document.documentElement.lang === 'en' && !/bot|crawl|spider/i.test(navigator.userAgent) ? 'House of EBM · EBM courses, research consulting and grants' : tytulPl; }
+tytul();
+document.addEventListener('pasek:jezyk', function (e) { e.preventDefault(); document.documentElement.lang = e.detail; tytul(); });
 </script>
 </body>
 </html>

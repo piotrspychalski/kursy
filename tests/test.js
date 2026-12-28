@@ -140,7 +140,7 @@ global.localStorage = { getItem: k => ls[k] ?? null, setItem: (k, v) => { ls[k] 
 global.document = { querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, body: { classList: { add() {}, remove() {}, toggle() {}, contains: () => false } } };
 global.window = { addEventListener() {}, scrollTo() {} };
 global.location = { hash: '' };
-const kod = fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js') && f !== '10-start.js').sort()
+const kod = fs.readFileSync(path.join(R, 'src/jezyk.js'), 'utf8') + fs.readdirSync(path.join(R, 'src/app')).filter(f => f.endsWith('.js') && f !== '10-start.js').sort()
   .map(f => fs.readFileSync(path.join(R, 'src/app', f), 'utf8')).join('\n');
 const api = new Function('KATALOG', kod + '\nreturn { Postep, czas, lekcjiSlownie, KURSY, pozycjeKatalogu };')(KATALOG);
 ok(api.czas(89) === '1:29' && api.czas(3416) === '56:56', 'czas() formatowanie');
@@ -152,6 +152,31 @@ ok(p.done.length === 1 && p.quiz['08-01'] === 4, 'postęp: bez duplikatów, najl
 ls['hoebm-kursy:y'] = '{zepsute';
 ok(Array.isArray(api.Postep.wczytaj('y').done), 'postęp: uszkodzony zapis nie psuje strony');
 
+{ // Język przeglądarki (src/jezyk.js): polskie adresy z przeglądarki w innym języku otwierają wersję angielską
+  const start = fs.readFileSync(path.join(R, 'src/app/10-start.js'), 'utf8');
+  const wejdz = ({ jezyki = ['it-IT'], hash = '', search = '', zapis = {}, ua = 'Mozilla/5.0', skad = '', lista = 'pl' }) => {
+    let cel = null;
+    const loc = { hash, search, host: 'houseofebm.com', pathname: '/kursy/', replace: u => { cel = u; } };
+    const doc = { ...document, referrer: skad, documentElement: { lang: lista } };
+    const hist = { replaceState: (a, b, u) => { cel = u; } };
+    new Function('KATALOG', 'location', 'document', 'navigator', 'localStorage', 'history', `${kod}\nstartPoAngielsku();`)(
+      KATALOG, loc, doc, { languages: jezyki, language: jezyki[0], userAgent: ua }, { getItem: k => zapis[k] ?? null, setItem() {} }, hist);
+    return cel;
+  };
+  ok(/if \(!startPoAngielsku\(\)\) trasa\(\);/.test(start), 'język: start odtwarzacza sprawdza język przeglądarki');
+  ok(wejdz({}) === '../courses/' && wejdz({ jezyki: ['en-US', 'pl'] }) === '../courses/', 'język: lista kursów → /courses/');
+  ok(wejdz({ search: '?utm_source=ig' }) === '../courses/?utm_source=ig', 'język: parametry kampanii przechodzą dalej');
+  ok(wejdz({ jezyki: ['pl-PL', 'en'] }) === null && wejdz({ jezyki: ['pl'], hash: '#/ebm-001' }) === null, 'język: polska przeglądarka zostaje');
+  ok(wejdz({ zapis: { 'hoebm-lang': 'pl' } }) === null && wejdz({ jezyki: ['pl'], zapis: { 'hoebm-lang': 'en' } }) === '../courses/', 'język: wybór z paska ma pierwszeństwo');
+  ok(wejdz({ search: '?lang=pl' }) === null && wejdz({ search: '?zaloguj=x' }) === null && wejdz({ search: '?kupiono=x', hash: '#/ebm-001' }) === null, 'język: ?lang=, logowanie i powrót z kasy bez przekierowania');
+  ok(wejdz({ skad: 'https://houseofebm.com/terms/' }) === null, 'język: link z tej samej strony');
+  ok(wejdz({ ua: 'Mozilla/5.0 (compatible; Googlebot/2.1)' }) === null, 'język: robot wyszukiwarki widzi polską stronę');
+  ok(wejdz({ hash: '#/ebm-001' }) === '/kursy/#/ebm-001-en' && wejdz({ hash: '#/ebm-001-en' }) === null, 'język: kurs → wersja angielska');
+  ok(wejdz({ hash: '#/ebm-001', zapis: { 'hoebm-kursy:konto': '{}' } }) === null && wejdz({ hash: '#/ebm-001', zapis: { 'hoebm-kursy:ebm-001': '{"done":["01-01"]}' } }) === null, 'język: rozpoczęty kurs i zalogowany bez zmiany');
+  ok(wejdz({ lista: 'en' }) === null, 'język: /courses/ bez zmian');
+  for (const [z, na] of [['regulamin', 'terms'], ['prywatnosc', 'privacy']])
+    ok(fs.readFileSync(path.join(D, z, 'index.html'), 'utf8').includes(`location.replace('../${na}/'`) && fs.existsSync(path.join(D, na, 'index.html')), `język: ${z} → ${na}`);
+}
 { // Katalog: bez filtra każdy kurs dokładnie raz (wersja EN przy polskim), po wybraniu języka tylko ten język
   const slugi = f => api.pozycjeKatalogu({ grupa: '', jezyk: '', ...f }).flatMap(g => g.pozycje).flatMap(x => [x.kurs, x.druga]).filter(Boolean).map(k => k.slug).sort().join();
   const oczekiwane = war => KATALOG.kursy.filter(war).map(k => k.slug).sort().join();

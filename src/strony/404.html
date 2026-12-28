@@ -10,6 +10,10 @@
 // Stare adresy z Thinkific (courses.houseofebm.com/courses/<kurs>, /courses/take/<kurs>/…) i adresy bez # prowadzą
 // do odpowiedniego kursu na nowej stronie (po polsku i po angielsku: /kursy/#/<kurs>), a nieznane na listę kursów.
 (function () {
+  var pl = null;
+  try { pl = localStorage.getItem('hoebm-lang'); } catch (e) {}
+  pl = pl === 'pl' || (pl !== 'en' && /^pl\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || 'pl'));
+  if (!pl) { document.documentElement.lang = 'en'; document.title = 'Page not found · House of EBM'; }
   var p = location.pathname.replace(/\/+$/, '');
   var KURS = { 'ai-001': 1, 'ebm-001': 1, 'ebm-101': 1, 'ebm-201': 1, 'ebm-302': 1, 'ebm-001-en': 1, 'ebm-101-en': 1, 'ebm-201-en': 1,
     'ebm-101-theorecticalconcepts': 'ebm-101-en', 'ebm-201-practicalconcepts': 'ebm-201-en',
@@ -17,8 +21,8 @@
   var m = p.match(/^\/courses\/(?:take\/)?([\w-]+)/) || p.match(/^\/kursy\/([\w-]+)/), k = m && KURS.hasOwnProperty(m[1]) && KURS[m[1]];
   var cel = null;
   if (k) cel = '/kursy/#/' + (k === 1 ? m[1] : k);
-  else if (/^\/kursy\//.test(p)) cel = '/kursy/';
-  else if (/^\/(courses|collections|enrollments|users|pages|bundles)(\/|$)/.test(p)) cel = '/kursy/';
+  else if (/^\/kursy\//.test(p)) cel = pl ? '/kursy/' : '/courses/';
+  else if (/^\/(courses|collections|enrollments|users|pages|bundles)(\/|$)/.test(p)) cel = pl ? '/kursy/' : '/courses/';
   if (cel) location.replace(cel);
 })();
 </script>
@@ -28,14 +32,16 @@ main { max-width: 640px; margin: 0 auto; padding: 60px 22px; }
 img { height: 32px; width: auto; display: block; margin-bottom: 34px; }
 h1 { font: 800 28px/1.2 "Montserrat", Arial, sans-serif; color: #1B5996; margin: 0 0 12px; }
 a { color: #1B5996; }
+html[lang="pl"] [lang="en"]:not(html), html[lang="en"] [lang="pl"]:not(html) { display: none; }
 </style>
 </head>
 <body>
 <main>
   <a href="/"><img src="%LOGO%" alt="House of EBM"></a>
-  <h1>Nie ma takiej strony</h1>
-  <p>Sprawdź adres albo przejdź do <a href="/kursy/">kursów po polsku</a>, <a href="/courses/" lang="en">courses in English</a> lub na <a href="/">stronę główną</a>.</p>
-  <p lang="en">Page not found.</p>
+  <div lang="pl"><h1>Nie ma takiej strony</h1>
+  <p>Sprawdź adres albo przejdź do <a href="/kursy/">kursów</a> lub na <a href="/">stronę główną</a>.</p></div>
+  <div lang="en"><h1>Page not found</h1>
+  <p>Check the address or go to the <a href="/courses/">courses</a> or the <a href="/">home page</a>.</p></div>
 </main>
 </body>
 </html>
