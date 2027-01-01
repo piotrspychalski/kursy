@@ -137,6 +137,7 @@ test('prawdziwy cennik (worker/produkty.json): format wspólny z build.js', () =
       const h = (P.historiaCenEur || {})[`${rodzaj}:${k}`];
       if (P.cenyEUR === true) assert.ok(Array.isArray(h) && h.length && h[h.length - 1].cena === x.cena_eur, `historiaCenEur ${rodzaj}:${k}: dopisz start sprzedaży w EUR (data i cena)`);
       for (const w of h || []) assert.ok(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+0[12]:00$/.test(w.od) && w.cena > 0, `historiaCenEur ${k}: ${JSON.stringify(w)}`);
+      for (let i = 1; i < (h || []).length; i++) assert.ok(Date.parse(h[i].od) > Date.parse(h[i - 1].od), `historiaCenEur ${k}: kolejność dat`);
     }
 });
 

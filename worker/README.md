@@ -60,7 +60,7 @@ Produkcja: `https://kursy-dostep.kursy-dostep.workers.dev` (Stripe live od 14.12
 - Kursy: EBM 101 i 201 po 99 zł, EBM 302 249 zł (certyfikat w cenie). EBM 001 i kursy AI bez ceny (publiczne).
 - „Ścieżka EBM” (101 + 201 + 302): jednorazowo 299 zł, bezterminowo (`pakiety.sciezka`, pole `kursy`).
 - Pakiet roczny: wszystkie kursy płatne przez 365 dni, 499 zł jednorazowo, bez odnawiania, z bezpłatną konsultacją 1 h (`pakiety.rok`, `dni: 365`, `konsultacje: 1`; kolejny zakup przedłuża od końca obecnego).
-- Abonament „wszystkie kursy (EBM i AI)”: 39 zł/mies. (`abonamenty.wszystko`), tylko kartą, odnawiany automatycznie, anulowanie w Customer Portal (Konto → „Zarządzaj abonamentem”) ze skutkiem na koniec opłaconego okresu.
+- Abonament „wszystkie kursy (EBM i AI)”: 59 zł/mies., na stronach angielskich €19/mies. (`abonamenty.wszystko`, `cena_eur`), tylko kartą, odnawiany automatycznie, anulowanie w Customer Portal (Konto → „Zarządzaj abonamentem”) ze skutkiem na koniec opłaconego okresu.
 - Konsultacje: 1 h 399 zł, pakiet 5 × 1 h 1499 zł (`uslugi`); własne, dobrowolne pole 14 dni (`zgodaUsluga`); zużycie odnotowuje właściciel (`tools/konsultacje.cjs`).
 
 Ceny ustalają sesje PRICING i NADZÓR; ten plik tylko je opisuje. Wymogi z regulaminu, które spełnia kod: e-mail przy każdym pobraniu opłaty (`invoice.paid`) i przy nieudanej płatności (`invoice.payment_failed`); przy statusie `past_due` dostęp do 14 dni po terminie; usunięcie konta anuluje abonament od razu; po końcu abonamentu zostają kursy kupione osobno. Stripe nie wystawia faktur (sprzedawca zwolniony z VAT); e-mail mówi o fakturze na żądanie.
